@@ -66,6 +66,11 @@ object HomeCtl {
 
 @Composable
 fun HomeScreen(app: AppState) {
+    val online by app.platform.online.collectAsState()
+    if (!online) {
+        DownloadsScreen(app, offlineHome = true)
+        return
+    }
     Column(Modifier.fillMaxSize()) {
         app.update?.let { release ->
             androidx.compose.material3.Card(

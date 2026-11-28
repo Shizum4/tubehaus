@@ -134,7 +134,7 @@ class Offline(private val app: AppState) {
     }
 
     fun start(v: Video, maxHeight: Int, track: String? = null, caption: Caption? = null) {
-        enqueue(listOf(DownloadTask(v, maxHeight, track, caption)))
+        if (enqueue(listOf(DownloadTask(v, maxHeight, track, caption))) > 0) app.toast("Download queued")
     }
 
     fun startAll(videos: List<Video>, height: Int): Int = enqueue(videos.map { DownloadTask(it, height) })

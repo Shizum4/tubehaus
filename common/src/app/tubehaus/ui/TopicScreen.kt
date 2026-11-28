@@ -104,8 +104,8 @@ fun TopTabs(app: AppState) {
         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
     ) {
         if (onHome) {
+            Chip(app.discover, onClick = { HomeCtl.show(true) }, label = "", icon = Sym.Explore.outline, iconLabel = tr("Discover"))
             Chip(!app.discover, onClick = { HomeCtl.show(false) }, label = tr("All"))
-            Chip(app.discover, onClick = { HomeCtl.show(true) }, label = tr("Discover"), icon = Sym.Explore.outline)
         }
         screens.forEachIndexed { i, (s, label) -> TopTab(i == open, label) { app.go(s) } }
         if (discover) Box {
@@ -118,15 +118,7 @@ fun TopTabs(app: AppState) {
                 )
             }
         }
-        // the desktop keeps the row to the pages, as YouTube's site: region and profiles are in Settings, and All again is a fresh feed
-        if (onHome && (app.platform.touch || app.platform.tv)) {
-            // a thin line between the pages and the feed's own settings
-            Box(Modifier.width(1.dp).height(22.dp).background(MaterialTheme.colorScheme.outline))
-            RegionPicker(app) { HomeCtl.changed() }
-            ProfilePicker(app) { HomeCtl.changed() }
-            // a touch screen pulls the list down (or taps Home again) for a fresh one
-            if (!app.platform.touch || app.platform.tv) Chip(false, onClick = { HomeCtl.fresh() }, label = tr("Refresh"), icon = Sym.Replay.outline)
-        }
+
     }
 }
 

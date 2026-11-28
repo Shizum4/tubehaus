@@ -32,7 +32,13 @@ import kotlin.io.encoding.ExperimentalEncodingApi
  * opens and every five minutes, which also brings over what other devices changed or removed.
  * Nothing here runs unless the user connects a server in Settings.
  */
-class ServerSync(private val store: Store, private val scope: CoroutineScope) {
+class ServerSync(
+    private val store: Store,
+    private val scope: CoroutineScope,
+    private val online: kotlinx.coroutines.flow.StateFlow<Boolean>,
+    private val onReconnect: () -> Unit,
+    private val afterSync: () -> Unit,
+) {
     /** what Settings shows: null while not connected, "" when the last sync worked, else why it didn't */
     val problem = MutableStateFlow<String?>(null)
     /** when the server's library last arrived, epoch ms */
@@ -47,6 +53,16 @@ class ServerSync(private val store: Store, private val scope: CoroutineScope) {
 
     init {
         store.onQueued = { kick.trySend(Unit) }
+        scope.launch {
+            var wasOffline = false
+            online.collect {
+                if (it) {
+                    if (wasOffline) onReconnect()
+                    refreshSoon()
+                }
+                wasOffline = !it
+            }
+        }
         // with a server connected, videos play through it (ServerVideo)
         store.settings.value.let {
             ServerVideo.set(it.server, it.serverUser, it.serverPass, it.serverToken)
@@ -86,11 +102,13 @@ class ServerSync(private val store: Store, private val scope: CoroutineScope) {
 
     /** sends the changes that are waiting, then (if [pull]) takes the server's library */
     suspend fun sync(pull: Boolean = true) = mutex.withLock {
+        if (!online.value) return@withLock
         val base = store.settings.value.server.ifEmpty { return@withLock }
         try {
             flush(base)
             if (pull) pull(base)
             problem.value = ""
+            afterSync()
         } catch (e: Exception) {
             problem.value = reason(e)
             throw e

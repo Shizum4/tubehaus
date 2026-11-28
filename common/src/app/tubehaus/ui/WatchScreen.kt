@@ -22,6 +22,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -96,6 +97,7 @@ import kotlinx.coroutines.launch
 
 @Composable
 fun WatchScreen(app: AppState) {
+    val localRelated = offlineRelated(app)
     val pb = app.playback
     val v = pb.video
     if (v == null) {
@@ -183,7 +185,7 @@ fun WatchScreen(app: AppState) {
                             shown == "comments" && token != null -> Comments(app, token)
                             shown == "details" -> LazyColumn(Modifier.fillMaxSize()) { item { Info(app, v) } }
                             shown == "transcript" -> TranscriptPanel(app, if (tabs.size == 1) ({ transcriptOpen = false }) else null)
-                            else -> LazyColumn(Modifier.fillMaxSize()) { related(app, big = false, thumb = if (sideWidth < 340.dp) 128.dp else 200.dp) }
+                            else -> LazyColumn(Modifier.fillMaxSize()) { related(app, localRelated, big = false, thumb = if (sideWidth < 340.dp) 128.dp else 200.dp) }
                         }
                     }
                 }
@@ -219,7 +221,7 @@ fun WatchScreen(app: AppState) {
                         under(app, v, openDescription = { commentsOpen = false; transcriptOpen = false; descOpen = true })
                         if (token != null) item { CommentsTeaser(token) { commentsOpen = true } }
                         // phones: full-width cards; an upright tablet: rows with a larger picture
-                        if (narrow) related(app, big = true) else related(app, big = false, thumb = 240.dp)
+                        if (narrow) related(app, localRelated, big = true) else related(app, localRelated, big = false, thumb = 240.dp)
                     }
                     // the comments slide up over the space under the video, as on YouTube, and back
                     // down when closed; the video keeps playing above
@@ -680,7 +682,25 @@ private fun Comments(app: AppState, token: String, info: Details? = app.playback
 }
 
 /** big: phones show related videos as full-width cards, wide screens as rows with larger pictures */
-private fun LazyListScope.related(app: AppState, big: Boolean, thumb: Dp = 200.dp) {
+@Composable
+private fun offlineRelated(app: AppState): List<Video>? {
+    val online by app.platform.online.collectAsState()
+    if (online) return null
+    val saved by app.offline.saved.collectAsState()
+    val current = app.playback.video
+    return saved.items.values.filter { it.id != current?.id }
+        .sortedWith(compareByDescending<SavedVideo> { it.channelId == current?.channelId }.thenByDescending { it.at })
+        .map { it.asVideo() }
+}
+
+private fun LazyListScope.related(app: AppState, local: List<Video>?, big: Boolean, thumb: Dp = 200.dp) {
+    if (local != null) {
+        item { SectionTitle(if (local.isEmpty()) tr("No other downloads") else tr("More downloads")) }
+        items(local, key = { "local" + it.id }) { v ->
+            if (big) VideoCard(v, app, local) else VideoRow(v, app, local, thumbWidth = thumb)
+        }
+        return
+    }
     val pb = app.playback
     val queue = pb.queue
     if (queue.isNotEmpty()) {
@@ -820,7 +840,6 @@ private fun CommentView(app: AppState, c: Comment, reply: Boolean = false) {
 
 // ---------------------------------------------------------------------- the phone's watch sheet
 
-private val MINI_H = 60.dp
 /** the mini player floats: this far in from the sides and up from the tabs, its corners this round */
 private val MINI_SIDE = 8.dp
 private val MINI_GAP = 6.dp
@@ -859,11 +878,12 @@ fun WatchSheet(app: AppState, expanded: Boolean, barPx: Int) {
     val mini by remember { androidx.compose.runtime.derivedStateOf { f.value > 0.98f } }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val w = constraints.maxWidth.toFloat()
-        val miniH = with(d) { MINI_H.toPx() }
-        val miniW = miniH * 16f / 9f
+        val miniW = minOf(w * 0.53f, with(d) { 260.dp.toPx() })
+        val miniH = miniW * 9f / 16f
         val videoH = w * 9f / 16f
         val side = with(d) { MINI_SIDE.toPx() }
-        val radius = with(d) { MINI_R.toPx() }
+        val radius = MINI_R
+        val miniLeft = (w - side - miniW).coerceAtLeast(0f)
         val miniTop = constraints.maxHeight - maxOf(barPx, nav) - miniH - with(d) { MINI_GAP.toPx() }
         val range = (miniTop - top).coerceAtLeast(1f)
         val fling = with(d) { 900.dp.toPx() }
@@ -938,52 +958,44 @@ fun WatchSheet(app: AppState, expanded: Boolean, barPx: Int) {
             Modifier.fillMaxSize().padding(top = with(d) { (top + videoH).toDp() })
                 .graphicsLayer { translationY = f.value * range; alpha = (1f - f.value * 2.5f).coerceIn(0f, 1f) },
         ) { PhoneBody(app, v, list) }
-        // the mini player's bar; the video sits on its left end
-        if (!full) Column(
-            Modifier.fillMaxWidth().padding(horizontal = MINI_SIDE).height(MINI_H)
-                .graphicsLayer {
-                    translationY = miniTop
-                    translationX = swipe.value
-                    alpha = ((f.value - 0.6f) / 0.4f).coerceIn(0f, 1f) * fade()
-                    shadowElevation = 6.dp.toPx() * alpha
-                    shape = RoundedCornerShape(MINI_R); clip = true
-                }
-                .background(c.surfaceContainerHigh)
-                .drag().clickable(enabled = mini) { app.go(Screen.Watch(v.id)) },
-        ) {
-            val st by app.player.state.collectAsState()
-            Row(Modifier.weight(1f).fillMaxWidth().padding(start = with(d) { miniW.toDp() }, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                    Text(v.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(v.author, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                IconButton(onClick = { if (st.playing) app.player.pause() else app.player.play() }) {
-                    Icon(if (st.playing) Sym.Pause.fill else Sym.PlayArrow.fill, tr(if (st.playing) "Pause" else "Play"))
-                }
-                IconButton(onClick = { pb.close() }) { Icon(Sym.Close.fill, tr("Close")) }
-            }
-            if (st.durationMs > 0) Box(Modifier.fillMaxWidth().height(2.dp).background(c.outlineVariant)) {
-                Box(Modifier.fillMaxWidth((st.positionMs.toFloat() / st.durationMs).coerceIn(0f, 1f)).height(2.dp).background(Red))
-            }
-        }
         // the video: its size and place for this frame, worked out while laying out (nothing recomposes)
         val box = Modifier.layout { m, _ ->
             val k = f.value
             val bw = (w + (miniW - w) * k).toInt().coerceAtLeast(1)
-            val bh = (videoH + (miniH - 2.dp.toPx() - videoH) * k).toInt().coerceAtLeast(1)
+            val bh = (videoH + (miniH - videoH) * k).toInt().coerceAtLeast(1)
             val p = m.measure(androidx.compose.ui.unit.Constraints.fixed(bw, bh))
             layout(p.width, p.height) {
                 // in from the side and its left corners rounding as it folds into the floating card
-                p.placeWithLayer((side * k).toInt(), (top + (miniTop - top) * k).toInt()) {
+                p.placeWithLayer((miniLeft * k).toInt(), (top + (miniTop - top) * k).toInt()) {
                     translationX = swipe.value; alpha = fade()
-                    if (k > 0f) { shape = RoundedCornerShape(topStart = radius * k, bottomStart = radius * k); clip = true }
+                    if (k > 0f) {
+                        shape = RoundedCornerShape(radius * k); clip = true
+                        shadowElevation = 6.dp.toPx() * k
+                    }
                 }
             }
         }
         Box(box.drag()) {
             PlayerBox(app, sheet = Modifier.fillMaxSize(), controls = full)
-            // folded away: the picture is part of the mini player (a tap opens it)
-            if (!full) Box(Modifier.fillMaxSize().clickable(enabled = mini) { app.go(Screen.Watch(v.id)) })
+            if (!full) Box(Modifier.fillMaxSize().clickable(enabled = mini) { app.go(Screen.Watch(v.id)) }) {
+                if (mini) {
+                    val st by app.player.state.collectAsState()
+                    val button = Modifier.padding(4.dp).size(36.dp).background(Color(0x90000000), CircleShape)
+                    IconButton(onClick = { if (st.playing) app.player.pause() else app.player.play() },
+                        modifier = button.align(Alignment.BottomStart)) {
+                        Icon(if (st.playing) Sym.Pause.fill else Sym.PlayArrow.fill, tr(if (st.playing) "Pause" else "Play"), tint = Color.White)
+                    }
+                    IconButton(onClick = { pb.close() }, modifier = button.align(Alignment.TopEnd)) {
+                        Icon(Sym.Close.fill, tr("Close"), tint = Color.White)
+                    }
+                    if (st.durationMs > 0) {
+                        val progress = (st.positionMs.toFloat() / st.durationMs).coerceIn(0f, 1f)
+                        Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(2.dp).background(Color(0x55FFFFFF))) {
+                            Box(Modifier.fillMaxWidth(progress).height(2.dp).background(MaterialTheme.colorScheme.primary))
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -991,6 +1003,7 @@ fun WatchSheet(app: AppState, expanded: Boolean, barPx: Int) {
 /** Under the video on a phone: the details, the comments' card, what's next; comments and transcript slide up over it. */
 @Composable
 private fun PhoneBody(app: AppState, v: Video, list: androidx.compose.foundation.lazy.LazyListState) {
+    val localRelated = offlineRelated(app)
     val pb = app.playback
     val set = app.store.settings.value
     val token = pb.details?.commentsToken?.takeIf { !set.hideComments }
@@ -1023,7 +1036,7 @@ private fun PhoneBody(app: AppState, v: Video, list: androidx.compose.foundation
             item { PlayerNotes(app) }
             under(app, v, openDescription = { commentsOpen = false; transcriptOpen = false; descOpen = true })
             if (token != null) item { CommentsTeaser(token) { commentsOpen = true } }
-            related(app, big = true)
+            related(app, localRelated, big = true)
         }
         androidx.compose.animation.AnimatedVisibility(
             commentsOpen && token != null,

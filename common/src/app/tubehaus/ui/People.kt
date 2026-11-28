@@ -11,6 +11,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -193,6 +194,11 @@ fun ViewerProfileButton(app: AppState) {
                     }
                     OutlinedTextField(draftName, { draftName = it.take(40) },
                         label = { Text("Display name") }, singleLine = true)
+                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
+                        ProfilePicker(app) { HomeCtl.changed() }
+                        Text("Recommendation profile")
+                    }
                 }
             },
             confirmButton = {

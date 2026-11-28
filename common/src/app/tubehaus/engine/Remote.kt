@@ -61,25 +61,33 @@ object Remote {
     /** [notes]: its "What's new" lines (see [whatsNew]) */
     data class Release(val version: String, val page: String, val download: String?, val notes: List<String> = emptyList())
 
-    /** Hikari builds come from the owner’s local APK feed. */
-    suspend fun hikariRelease(current: String, includeCurrent: Boolean = false): Release? {
-        val feeds = listOf(
-            "http://shizu.tail957e27.ts.net:7720/hikari/",
-            "http://100.116.121.87:7720/hikari/",
-            "http://192.168.100.163:7720/hikari/",
-        )
+    const val HIKARI_RELEASES = "https://github.com/Shizum4/hikari-updates/releases"
+
+    /** Read the signed APK manifest from GitHub, with the configured PC as a fallback. */
+    suspend fun hikariRelease(current: String, server: String, includeCurrent: Boolean = false): Release? {
+        val pcOrigin = Regex("""^https?://(?:\[[^]]+]|[^/:?#]+)""").find(server)?.value
+        val github = "$HIKARI_RELEASES/latest/download/"
+        val feeds = listOfNotNull(github, pcOrigin?.let { "$it:7720/hikari/" })
         for (base in feeds) {
-            val d = kotlinx.coroutines.withTimeoutOrNull(2500) {
-                runCatching { parse(Net.get(base + "latest.json")) }.getOrNull()
+            val d = kotlinx.coroutines.withTimeoutOrNull(if (base == github) 5_000 else 2_500) {
+                try {
+                    parse(Net.get(base + "latest.json"))
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    null
+                }
             } ?: continue
             val version = d.at("version").str ?: continue
             val name = d.at("url").str ?: continue
             val hash = d.at("sha256").str ?: continue
             if (!Regex("[0-9]+[.][0-9]+[.][0-9]+").matches(version)) continue
-            if (!Regex("[a-zA-Z0-9._-]+[.]apk").matches(name) || !Regex("[a-f0-9]{64}").matches(hash)) continue
+            if (name != "hikari-$version.apk" || !Regex("[a-f0-9]{64}").matches(hash)) continue
             if (!newer(version, current) && !(includeCurrent && version == current)) return null
             val notes = d.at("notes").str.orEmpty().lineSequence().filter { it.isNotBlank() }.toList()
-            return Release(version, base + "latest.json", base + name + "#" + hash, notes)
+            val page = if (base == github) "$HIKARI_RELEASES/tag/v$version" else base + "latest.json"
+            val download = if (base == github) "$HIKARI_RELEASES/download/v$version/$name" else base + name
+            return Release(version, page, "$download#$hash", notes)
         }
         return null
     }

@@ -1168,17 +1168,15 @@ internal fun BoxScope.SponsorPill(app: AppState, lifted: Boolean) {
     val seg = done ?: pb.skippable ?: return
     val name = tr(SponsorBlock.cat(seg.category)?.label ?: "Sponsor")
     Row(
-        Modifier.align(Alignment.BottomEnd).padding(end = 12.dp, bottom = if (lifted) 76.dp else 16.dp)
-            .clip(RoundedCornerShape(18.dp)).background(Color(0xD91F1F1F)).border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(18.dp))
+        Modifier.align(Alignment.BottomStart).padding(start = 10.dp, bottom = if (lifted) 76.dp else 12.dp)
+            .clip(RoundedCornerShape(7.dp)).background(Color(0xAA141414))
             .clickable { if (done != null) pb.undoSkip() else pb.skipSegment() }
-            .padding(horizontal = 14.dp, vertical = 8.dp),
+            .padding(horizontal = 9.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(8.dp).background(Color(SponsorBlock.color(seg.category)), CircleShape))
-        Spacer(Modifier.width(8.dp))
         val text = when {
             done != null -> tr("{n} skipped").replace("{n}", name)
-            seg.category == SponsorBlock.HIGHLIGHT -> tr("Jump to the highlight")
+            seg.category == SponsorBlock.HIGHLIGHT -> tr("Skip to highlight")
             else -> tr("Skip {n}").replace("{n}", name)
         }
         Text(text, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)

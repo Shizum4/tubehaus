@@ -284,16 +284,23 @@ object Profiles {
 class Feed(private val store: Store) {
     private val cache = Sys.concurrentMap<String, Pair<Long, List<Video>>>()
 
+    @Volatile private var serverUploads: List<Video> = emptyList()
+
+    private suspend fun sharedUploads(): List<Video> {
+        if (!ServerVideo.on) return emptyList()
+        return try {
+            ServerVideo.homeUploads().also { serverUploads = it }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            serverUploads
+        }
+    }
+
     suspend fun homeUploads(): List<Video> {
         val subs = store.lib.value.subs
-        if (ServerVideo.on) {
-            try {
-                val remote = ServerVideo.homeUploads()
-                if (remote.isNotEmpty()) return remote.map { it.copy(avatar = subs[it.channelId]?.thumb.orEmpty()) }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) { }
-        }
+        val remote = sharedUploads().filter { it.channelId in subs }
+        if (remote.isNotEmpty()) return remote
         // Home needs a sample. The Subscriptions screen can still load the complete list.
         val recent = store.lib.value.hist.map { it.authorId }.filter { it in subs }
         val channels = (recent + subs.entries.sortedByDescending { it.value.at }.map { it.key }).distinct().take(8)
@@ -314,20 +321,38 @@ class Feed(private val store: Store) {
         }
     }
 
-    suspend fun all(force: Boolean = false): List<Video> = withContext(Sys.IO) {
+    suspend fun all(force: Boolean = false, partial: (suspend (List<Video>) -> Unit)? = null): List<Video> = withContext(Sys.IO) {
         val subs = store.lib.value.subs
+        val remote = sharedUploads().filter { it.channelId in subs }
+        if (remote.isNotEmpty()) {
+            updated = now()
+            return@withContext remote.sortedByDescending { it.publishedAt }
+        }
         val gate = Semaphore(8)
-        val lists = coroutineScope {
-            subs.keys.map { cid -> async { gate.withPermit { channel(cid, if (force) 60 else 900) } } }.awaitAll()
+        val visible = cached().filter { it.channelId in subs }.associateByTo(LinkedHashMap()) { it.id }
+        val channels = subs.keys.sortedByDescending { subs[it]?.at }
+        val batches = if (partial != null) channels.chunked(8) else listOf(channels)
+        for (batch in batches) {
+            val videos = coroutineScope {
+                batch.map { cid -> async {
+                    gate.withPermit {
+                        kotlinx.coroutines.withTimeoutOrNull(6_000) { channel(cid, if (force) 60 else 900) }
+                            ?: cache[cid]?.second.orEmpty()
+                    }
+                } }.awaitAll().flatten()
+            }
+            for (video in videos) visible[video.id] = video
+            if (partial != null && videos.isNotEmpty()) {
+                val snapshot = visible.values.sortedByDescending { it.publishedAt }
+                withContext(kotlinx.coroutines.Dispatchers.Main) { partial(snapshot) }
+            }
         }
         updated = now()
-        lists.flatten().map { v ->
-            // the feed has no avatar; the subscription remembers one
-            if (v.avatar.isEmpty()) v.copy(avatar = subs[v.channelId]?.thumb ?: "") else v
-        }.sortedByDescending { it.publishedAt }
+        visible.values.sortedByDescending { it.publishedAt }
     }
 
-    fun cached(): List<Video> = cache.values.flatMap { it.second }.sortedByDescending { it.publishedAt }
+    fun cached(): List<Video> = (serverUploads + cache.values.flatMap { it.second })
+        .distinctBy { it.id }.sortedByDescending { it.publishedAt }
 }
 
 private data class Cand(val v: Video, val src: String, val tag: String? = null)

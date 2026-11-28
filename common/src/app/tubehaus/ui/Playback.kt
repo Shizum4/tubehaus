@@ -62,8 +62,14 @@ class Playback(private val app: AppState) {
     }
     /** "Up next" when there is no queue */
     val next: Video?
-        get() = if (music) (songs.getOrNull(songAt + 1) ?: songs.firstOrNull()?.takeIf { repeat == 1 })?.video()
-        else queue.firstOrNull() ?: round.firstOrNull()?.takeIf { loopList && round.size > 1 } ?: details?.related?.filterIsInstance<Video>()?.firstOrNull { !it.live && !it.short }
+        get() {
+            if (music) return (songs.getOrNull(songAt + 1) ?: songs.firstOrNull()?.takeIf { repeat == 1 })?.video()
+            val online = app.platform.online.value
+            return queue.firstOrNull { online || app.offline.has(it.id) }
+                ?: round.firstOrNull { loopList && round.size > 1 && (online || app.offline.has(it.id)) && it.id != video?.id }
+                ?: if (online) details?.related?.filterIsInstance<Video>()?.firstOrNull { !it.live && !it.short }
+                else app.offline.saved.value.items.values.filter { it.id != video?.id }.maxByOrNull { it.at }?.asVideo()
+        }
 
     /** the playlist or queue that was started, all of it: "Repeat playlist" (#91) starts it again after the last one */
     private var round: List<Video> = emptyList()
@@ -71,7 +77,7 @@ class Playback(private val app: AppState) {
     /** the videos after [n]: the queue, or the whole list again when it starts over */
     private fun rest(n: Video): List<Video> =
         if (queue.isEmpty() && loopList && round.firstOrNull()?.id == n.id) round.drop(1)
-        else queue.drop(if (queue.firstOrNull()?.id == n.id) 1 else 0)
+        else queue.filterNot { it.id == n.id }
 
     // ------------------------------------------------------------------ music
     /** what plays came from the music tab: the cover instead of the picture, songs one after another */
@@ -135,20 +141,27 @@ class Playback(private val app: AppState) {
     /** the button: past the part, or to the highlight */
     fun skipSegment() {
         val s = skippable ?: return
+        if (!seekSponsor(if (s.category == SponsorBlock.HIGHLIGHT) s.startMs else s.endMs)) return
         skipped += s.uuid
         skippable = null
-        player.seekTo(if (s.category == SponsorBlock.HIGHLIGHT) s.startMs else s.endMs)
     }
 
     /** back to where the skipped part began; it then plays through */
     fun undoSkip() {
         val s = justSkipped ?: return
-        justSkipped = null
-        player.seekTo(s.startMs)
+        if (seekSponsor(s.startMs)) justSkipped = null
+    }
+
+    private fun seekSponsor(position: Long): Boolean {
+        val state = player.state.value
+        if (state.videoId != video?.id || state.durationMs <= 0 || position !in 0..state.durationMs) return false
+        player.seekTo(position.coerceAtMost((state.durationMs - 250).coerceAtLeast(0)))
+        return true
     }
 
     private fun sponsorCheck(st: PlayerState) {
         val set = store.settings.value
+        if (st.durationMs <= 0 || st.buffering) return
         if (!set.sponsor || segments.isEmpty()) { skippable = null; return }
         val pos = st.positionMs
         // where parts overlap, one skipped by itself wins
@@ -165,9 +178,9 @@ class Playback(private val app: AppState) {
                 skippable = seg
                 return
             }
+            if (!seekSponsor(seg.endMs)) return
             skipped += seg.uuid
             skippable = null
-            player.seekTo(seg.endMs)
             justSkipped = seg
             noticeJob?.cancel()
             noticeJob = app.scope.launch { delay(5000); justSkipped = null }
@@ -230,7 +243,7 @@ class Playback(private val app: AppState) {
                 if (s.positionMs > watchedMs) watchedMs = s.positionMs
                 if (!prefetched && s.durationMs > 0 && s.positionMs > s.durationMs - 20_000 && !store.settings.value.calm) {
                     prefetched = true
-                    next?.let { n -> if (!app.platform.metered() || queue.isNotEmpty() || music) Streams.prefetch(app.scope, n.id) }
+                    next?.let { n -> if (app.platform.online.value && (!app.platform.metered() || queue.isNotEmpty() || music)) Streams.prefetch(app.scope, n.id) }
                 }
                 sponsorCheck(s)
                 if (abB > 0 && s.playing && s.positionMs >= abB) player.seekTo(abA.coerceAtLeast(0))
@@ -284,11 +297,12 @@ class Playback(private val app: AppState) {
         segments = emptyList(); skippable = null; justSkipped = null; skipped.clear(); lastSponsorPos = -1L
         job?.cancel()
         job = app.scope.launch {
-            if (store.settings.value.sponsor) launch {
+            val online = app.platform.online.value
+            if (online && store.settings.value.sponsor) launch {
                 val s = SponsorBlock.segments(v.id, store.settings.value.sponsorCats)
                 if (video?.id == v.id) segments = s
             }
-            launch {
+            if (online) launch {
                 try {
                     val d = Infos.get(app.scope, v.id)
                     if (video?.id == v.id) {
@@ -307,7 +321,8 @@ class Playback(private val app: AppState) {
             }
             try {
                 // a saved copy plays from the device, also without internet
-                val s = app.offline.stream(v.id) ?: Streams.get(app.scope, v.id)
+                val s = app.offline.stream(v.id) ?: if (online) Streams.get(app.scope, v.id)
+                    else throw IllegalStateException(tr("This video isn’t downloaded"))
                 if (video?.id != v.id) return@launch
                 // kids mode: only the picked channels, and nothing once today's time is used up
                 val up = app.kidsTimeUp()
@@ -458,10 +473,15 @@ class Playback(private val app: AppState) {
         )
     }
 
-    private fun finishCurrent() {
+    fun saveCurrentPosition() {
         val v = video ?: return
         val s = player.state.value
-        if (s.videoId == v.id && s.positionMs > 0) store.savePosition(v, s.positionMs / 1000, s.durationMs / 1000)
+        if (s.videoId == v.id && s.positionMs > 0 && !s.buffering && s.error == null)
+            store.savePosition(v, s.positionMs / 1000, s.durationMs / 1000)
+    }
+
+    private fun finishCurrent() {
+        saveCurrentPosition()
         if (watchedMs > 0) learnNow()
     }
 

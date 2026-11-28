@@ -2,11 +2,7 @@ package app.tubehaus.ui
 
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.getValue
@@ -93,12 +89,11 @@ fun AutoSaveButton(app: AppState, cid: String) {
 }
 
 @Composable
-fun ChannelDownloadActions(app: AppState, channelId: String) {
+fun ChannelDownloadActions(app: AppState, channelId: String, onSelect: () -> Unit) {
     if (!app.platform.canDownload || channelId.isEmpty()) return
-    var selecting by androidx.compose.runtime.remember(channelId) { androidx.compose.runtime.mutableStateOf(false) }
     var confirmAll by androidx.compose.runtime.remember(channelId) { androidx.compose.runtime.mutableStateOf(false) }
     OutlinedButton(onClick = { confirmAll = true }) { Text("Save all videos") }
-    OutlinedButton(onClick = { selecting = true }) { Text("Select videos") }
+    OutlinedButton(onClick = onSelect) { Text("Select videos") }
     if (confirmAll) AlertDialog(
         onDismissRequest = { confirmAll = false },
         title = { Text("Save all videos?") },
@@ -129,7 +124,6 @@ fun ChannelDownloadActions(app: AppState, channelId: String) {
         },
         dismissButton = { TextButton(onClick = { confirmAll = false }) { Text("Cancel") } },
     )
-    if (selecting) ChannelVideoSelection(app, channelId) { selecting = false }
 }
 
 private suspend fun channelVideoPage(id: String): Page<Item> {
@@ -140,59 +134,3 @@ private suspend fun channelVideoPage(id: String): Page<Item> {
 
 private fun downloadable(page: Page<Item>): List<Video> =
     page.items.filterIsInstance<Video>().filter { !it.short && !it.live && !it.members }
-
-@Composable
-private fun ChannelVideoSelection(app: AppState, id: String, close: () -> Unit) {
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
-    val videos = androidx.compose.runtime.remember(id) { androidx.compose.runtime.mutableStateListOf<Video>() }
-    val selected = androidx.compose.runtime.remember(id) { androidx.compose.runtime.mutableStateMapOf<String, Video>() }
-    var next by androidx.compose.runtime.remember(id) { androidx.compose.runtime.mutableStateOf<String?>(null) }
-    var loading by androidx.compose.runtime.remember(id) { androidx.compose.runtime.mutableStateOf(false) }
-    var error by androidx.compose.runtime.remember(id) { androidx.compose.runtime.mutableStateOf(false) }
-    suspend fun load(more: Boolean) {
-        if (loading) return
-        loading = true
-        try {
-            error = false
-            val page = if (more) next?.let { YouTube.browseMore(it) } ?: return else channelVideoPage(id)
-            val previous = videos.mapTo(HashSet()) { it.id }
-            videos.addAll(downloadable(page).filter { previous.add(it.id) })
-            next = page.next.takeUnless { more && it == next }
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            error = true
-        } finally { loading = false }
-    }
-    LaunchedEffect(id) { load(false) }
-    AlertDialog(
-        onDismissRequest = close,
-        title = { Text("Select videos") },
-        text = {
-            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 380.dp)) {
-                items(videos, key = { it.id }) { video ->
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(video.id in selected, onCheckedChange = { on ->
-                            if (on) selected[video.id] = video else selected.remove(video.id)
-                        })
-                        Text(video.title, style = MaterialTheme.typography.bodyMedium)
-                    }
-                }
-                item {
-                    if (loading) Text("Loading…")
-                    else if (error) TextButton(onClick = { scope.launch { load(videos.isNotEmpty()) } }) { Text("Retry") }
-                    else if (next != null) TextButton(onClick = { scope.launch { load(true) } }) { Text("Load more") }
-                    else if (videos.isEmpty()) Text("No videos to download")
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(enabled = selected.isNotEmpty(), onClick = {
-                val count = app.offline.startAll(selected.values.toList(), app.store.settings.value.offlineHeight)
-                app.toast(if (count == 0) "These videos are already saved or queued" else "Queued $count videos")
-                close()
-            }) { Text("Download ${selected.size}") }
-        },
-        dismissButton = { TextButton(onClick = close) { Text("Cancel") } },
-    )
-}

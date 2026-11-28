@@ -27,6 +27,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -240,7 +241,7 @@ private fun DownloadFolder(app: AppState) {
 
 /** Library → Downloads: what is being saved, and what is saved (it plays without internet). */
 @Composable
-fun DownloadsScreen(app: AppState) {
+fun DownloadsScreen(app: AppState, offlineHome: Boolean = false) {
     val saved by app.offline.saved.collectAsState()
     val tasks by app.offline.tasks.collectAsState()
     val active = tasks.filter { it.state == DownloadState.RUNNING || it.state == DownloadState.QUEUED }
@@ -251,8 +252,8 @@ fun DownloadsScreen(app: AppState) {
     LazyColumn(Modifier.fillMaxSize()) {
         item {
             Row(Modifier.fillMaxWidth().padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                SectionTitle(tr("Downloads"), Modifier.weight(1f))
-                if (completed.isNotEmpty()) TextButton(onClick = { app.offline.clearFinished() }) { Text("Clear finished") }
+                SectionTitle(if (offlineHome) tr("Offline downloads") else tr("Downloads"), Modifier.weight(1f))
+                if (!offlineHome && completed.isNotEmpty()) TextButton(onClick = { app.offline.clearFinished() }) { Text("Clear finished") }
             }
             Text(
                 if (items.isEmpty()) tr("Videos you download play here without internet.")
@@ -265,19 +266,19 @@ fun DownloadsScreen(app: AppState) {
             if (note.isNotEmpty()) Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp))
         }
-        if (active.isNotEmpty()) item { SectionTitle("In progress · ${active.size}") }
-        items(active, key = { "a" + it.video.id }) { task ->
+        if (!offlineHome && active.isNotEmpty()) item { SectionTitle("In progress · ${active.size}") }
+        items(if (offlineHome) emptyList() else active, key = { "a" + it.video.id }) { task ->
             DownloadTaskRow(app, task)
         }
-        if (failed.isNotEmpty()) item {
+        if (!offlineHome && failed.isNotEmpty()) item {
             Row(Modifier.fillMaxWidth().padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 SectionTitle("Failed · ${failed.size}", Modifier.weight(1f))
                 TextButton(onClick = { app.offline.retryFailed() }) { Text("Retry all") }
             }
         }
-        items(failed, key = { "f" + it.video.id }) { task -> DownloadTaskRow(app, task) }
-        if (completed.isNotEmpty()) item { SectionTitle("Finished") }
-        items(completed, key = { "d" + it.video.id }) { task -> DownloadTaskRow(app, task) }
+        items(if (offlineHome) emptyList() else failed, key = { "f" + it.video.id }) { task -> DownloadTaskRow(app, task) }
+        if (!offlineHome && completed.isNotEmpty()) item { SectionTitle("Finished") }
+        items(if (offlineHome) emptyList() else completed, key = { "d" + it.video.id }) { task -> DownloadTaskRow(app, task) }
         if (items.isNotEmpty()) item { SectionTitle("On this device") }
         items(items, key = { "s" + it.id }) { s ->
             VideoRow(s.asVideo(), app, extra = listOfNotNull(
@@ -293,6 +294,22 @@ fun DownloadsScreen(app: AppState) {
                 modifier = Modifier.padding(start = 16.dp, bottom = 6.dp),
             )
         }
+    }
+}
+
+@Composable
+internal fun DownloadProgressBanner(app: AppState) {
+    val tasks by app.offline.tasks.collectAsState()
+    val active = tasks.filter { it.state == DownloadState.QUEUED || it.state == DownloadState.RUNNING }
+    val task = active.firstOrNull { it.state == DownloadState.RUNNING } ?: active.firstOrNull() ?: return
+    val progress = app.offline.progress[task.video.id]
+    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerHigh)
+        .clickable { app.go(Screen.Downloads) }.padding(horizontal = 12.dp, vertical = 6.dp)) {
+        val label = if (active.size > 1) "Downloads · ${active.size} active" else
+            if (task.state == DownloadState.RUNNING) "Downloading · ${task.video.title}" else "Download queued"
+        Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (progress == null || progress <= 0f) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 4.dp))
+        else LinearProgressIndicator(progress = { progress.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
     }
 }
 

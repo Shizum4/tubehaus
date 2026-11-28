@@ -83,9 +83,10 @@ fun SubsScreen(app: AppState) {
     var loading by remember { mutableStateOf(false) }
     suspend fun load(force: Boolean) {
         loading = true
-        try { items = app.feed.all(force) } finally { loading = false }
+        try { items = app.feed.all(force) { items = it } } finally { loading = false }
     }
-    LaunchedEffect(lib.subs.size) { if (!app.store.settings.value.subsFeedOff) load(false) }
+    val online by app.platform.online.collectAsState()
+    LaunchedEffect(lib.subs.keys, online) { if (online && !app.store.settings.value.subsFeedOff) load(false) }
     // groups: one tab each; "All" first unless it's switched off
     val set by app.store.settings.state.collectAsState()
     val hideAll = set.subsHideAll && lib.groups.isNotEmpty()
@@ -114,6 +115,7 @@ fun SubsScreen(app: AppState) {
             }
             item {
                 TextButton(onClick = { app.go(Screen.ManageSubs) }, modifier = Modifier.padding(horizontal = 8.dp)) { Text(tr("Manage subscriptions")) }
+                TextButton(onClick = { app.go(Screen.SubsDirectory) }) { Text(tr("See all")) }
             }
             if (lib.groups.isNotEmpty()) item { tabs() }
             items(lib.subs.entries.filter { it.key in shown }.sortedBy { it.value.name.lowercase() }.toList(), key = { it.key }) { (cid, s) ->
@@ -121,7 +123,7 @@ fun SubsScreen(app: AppState) {
                     Modifier.fillMaxWidth().clickable { app.go(Screen.Channel(cid, s.name)) }.padding(horizontal = 16.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Avatar(s.thumb, 40)
+                    Avatar(channelAvatar(app, cid, s.thumb), 40)
                     Text(s.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 14.dp))
                 }
             }
@@ -133,25 +135,23 @@ fun SubsScreen(app: AppState) {
     val feed = if (group != null) groupFeed(base, lib.hist.mapTo(HashSet()) { it.id }, app.store.settings.value.groupDays) else base
     ItemGrid(
         feed.filter { v -> words.all { w -> w in v.title.lowercase() || w in v.author.lowercase() } }, app, loading = loading,
-        refresh = { load(true) },
+        refresh = { if (online && !loading) load(true) },
         header = {
             Column {
                 if (lib.groups.isNotEmpty()) tabs()
                 // above the search, where they're seen at once
                 Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (group != null) Text(
-                        tr(if (app.store.settings.value.groupDays >= 30) "Each channel's newest video from the last 30 days, if you haven't watched it" else "Each channel's newest video from the last 7 days, if you haven't watched it"),
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.weight(1f).padding(start = 4.dp, end = 8.dp),
-                    ) else Spacer(Modifier.weight(1f))
                     PillButton(tr("Manage"), Sym.Settings.outline, height = 36.dp) { app.go(Screen.ManageSubs) }
-                    PillButton(tr("Refresh"), Sym.Replay.outline, height = 36.dp, modifier = Modifier.padding(start = 8.dp)) { scope.launch { load(true) } }
+                    PillButton(tr("Refresh"), Sym.Replay.outline, height = 36.dp, modifier = Modifier.padding(start = 8.dp)) {
+                        if (online && !loading) scope.launch { load(true) }
+                    }
+                    TextButton(onClick = { app.go(Screen.SubsDirectory) }) { Text(tr("See all")) }
                 }
                 SearchField(query, { query = it }, tr("Search this feed"), Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
                 LazyRow(contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     items(lib.subs.entries.filter { it.key in shown }.sortedByDescending { it.value.at }.toList(), key = { it.key }) { (cid, s) ->
                         Column(Modifier.width(64.dp).tvClickable { app.go(Screen.Channel(cid, s.name)) }, horizontalAlignment = Alignment.CenterHorizontally) {
-                            Avatar(s.thumb, 56)
+                            Avatar(channelAvatar(app, cid, s.thumb), 56)
                             Text(s.name, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
@@ -159,6 +159,33 @@ fun SubsScreen(app: AppState) {
             }
         },
     )
+}
+
+@Composable
+internal fun SubscriptionDirectory(app: AppState) {
+    val lib by app.store.lib.state.collectAsState()
+    val channels = lib.subs
+    var query by remember { mutableStateOf("") }
+    var newest by remember { mutableStateOf(false) }
+    val matching = channels.entries.filter { (id, sub) -> sub.name.ifEmpty { id }.contains(query.trim(), ignoreCase = true) }
+    val ordered = if (newest) matching.sortedByDescending { it.value.at } else matching.sortedBy { it.value.name.lowercase() }
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(tr("Subscribed channels"), modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+            TextButton(onClick = { newest = !newest }) { Text(if (newest) tr("Newest") else "A–Z") }
+        }
+        SearchField(query, { query = it }, tr("Find a channel"), Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+        LazyColumn(Modifier.weight(1f)) {
+            items(ordered, key = { it.key }) { (id, sub) ->
+                Row(Modifier.fillMaxWidth().clickable { app.go(Screen.Channel(id, sub.name)) }.padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Avatar(channelAvatar(app, id, sub.thumb), 40)
+                    Text(sub.name.ifEmpty { id }, modifier = Modifier.padding(start = 12.dp))
+                }
+            }
+            if (ordered.isEmpty()) item { Empty(tr("No matching channels")) }
+        }
+    }
 }
 
 /**
@@ -251,7 +278,7 @@ fun ManageSubsScreen(app: AppState) {
                 Modifier.fillMaxWidth().clickable { app.go(Screen.Channel(cid, s.name)) }.padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Avatar(s.thumb, 40)
+                Avatar(channelAvatar(app, cid, s.thumb), 40)
                 Column(Modifier.padding(start = 14.dp).weight(1f)) {
                     Text(s.name.ifEmpty { cid }, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     val inGroups = lib.groups.filter { cid in it.channels }.joinToString(", ") { it.name }
@@ -340,9 +367,6 @@ fun LibraryScreen(app: AppState) {
         }
         item {
             RowGroup {
-                if (!app.store.settings.state.collectAsState().value.hideNotifications) {
-                    GroupRow(Sym.Bell.outline, "Notifications") { app.go(Screen.Notifications) }
-                }
                 GroupRow(Sym.QueueMusic.outline, "Queue", "${app.playback.queue.size}") { app.queueOpen = true }
                 GroupRow(Sym.Settings.outline, tr("Settings")) { app.go(Screen.Settings) }
             }

@@ -885,8 +885,7 @@ private fun ServerDialog(app: AppState, close: () -> Unit) {
                 Text("Connect to your PC to share subscriptions, history, playback positions, and playlists.",
                     style = MaterialTheme.typography.bodySmall)
                 OutlinedTextField(address, { address = it.trim() }, Modifier.fillMaxWidth().padding(top = 8.dp), singleLine = true,
-                    placeholder = { Text("http://100.116.121.87:8796") })
-                if (s.server.isEmpty()) TextButton(onClick = { address = "http://100.116.121.87:8796" }) { Text("Use my PC") }
+                    placeholder = { Text("http://hikari.local:8796") })
                 Text(tr("If the server asks for a login:"), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 12.dp))
                 OutlinedTextField(user, { user = it }, Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text(tr("User name")) })
                 PasswordField(app, pass, { pass = it }, Modifier.fillMaxWidth().padding(top = 4.dp))

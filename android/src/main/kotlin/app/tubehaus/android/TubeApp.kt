@@ -66,6 +66,30 @@ class AndroidPlatform(private val app: Application) : Platform {
     }
 
     override val name = "android"
+    override val online: kotlinx.coroutines.flow.StateFlow<Boolean> = run {
+        val manager = app.getSystemService(android.net.ConnectivityManager::class.java)
+        fun validated(caps: android.net.NetworkCapabilities?) =
+            caps?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
+        val state = kotlinx.coroutines.flow.MutableStateFlow(validated(manager.getNetworkCapabilities(manager.activeNetwork)))
+        if (android.os.Build.VERSION.SDK_INT >= 24) {
+            manager.registerDefaultNetworkCallback(object : android.net.ConnectivityManager.NetworkCallback() {
+                override fun onCapabilitiesChanged(network: android.net.Network, caps: android.net.NetworkCapabilities) {
+                    if (network == manager.activeNetwork) state.value = validated(caps)
+                }
+                override fun onLost(network: android.net.Network) {
+                    state.value = validated(manager.getNetworkCapabilities(manager.activeNetwork?.takeUnless { it == network }))
+                }
+            })
+        } else {
+            @Suppress("DEPRECATION")
+            app.registerReceiver(object : android.content.BroadcastReceiver() {
+                override fun onReceive(context: android.content.Context, intent: Intent) {
+                    state.value = validated(manager.getNetworkCapabilities(manager.activeNetwork))
+                }
+            }, android.content.IntentFilter(android.net.ConnectivityManager.CONNECTIVITY_ACTION))
+        }
+        state
+    }
     override val appVersion: String by lazy {
         app.packageManager.getPackageInfo(app.packageName, 0).versionName.orEmpty()
     }

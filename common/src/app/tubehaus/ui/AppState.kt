@@ -37,6 +37,7 @@ sealed interface Screen {
     data class Local(val key: String) : Screen
     /** the subscribed channels, to remove some or all */
     data object ManageSubs : Screen
+    data object SubsDirectory : Screen
     /** videos saved on this device */
     data object Downloads : Screen
     /** one of YouTube's topic pages (TOPICS): Music, Live, News... */
@@ -108,7 +109,7 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
     var discover by mutableStateOf(false)
 
     /** the library shared with a TubeHaus server, when one is connected in Settings */
-    val sync: app.tubehaus.data.ServerSync by lazy { parent?.sync ?: app.tubehaus.data.ServerSync(store, scope) }
+    val sync: app.tubehaus.data.ServerSync by lazy { parent?.sync ?: app.tubehaus.data.ServerSync(store, scope, platform.online, onReconnect = { playback.saveCurrentPosition() }) { checkForUpdates() } }
 
     /** a newer version to offer, found by [checkForUpdates] */
     var update by mutableStateOf<Remote.Release?>(null)
@@ -116,19 +117,22 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
     var queueOpen by mutableStateOf(false)
     var playerLocked by mutableStateOf(false)
 
-    /** each time the app opens (at most every 10 minutes) unless [now]; [quiet]: say nothing when there is nothing new */
+    /** each time the app opens or syncs (at most every 30 seconds) unless [now]; [quiet]: say nothing when there is nothing new */
+    private var updateCheck: kotlinx.coroutines.Job? = null
+
     fun checkForUpdates(now: Boolean = false, quiet: Boolean = true) {
         val set = store.settings.value
         // iOS: installed by hand (Sideloadly, AltStore), so a newer version opens its release page; the engine's fixes come here too
-        if (!now && (!set.checkUpdates || Sys.nowMs() - set.checkedAt < 10 * 60_000L)) return
-        scope.launch {
+        if (!platform.online.value || updateCheck?.isActive == true) return
+        if (!now && (!set.checkUpdates || Sys.nowMs() - set.checkedAt < 30_000L)) return
+        updateCheck = scope.launch {
             store.settings.update { it.copy(checkedAt = Sys.nowMs()) }
-            val r = Remote.hikariRelease(platform.appVersion)
+            val r = Remote.hikariRelease(platform.appVersion, store.settings.value.server)
             if (r != null && (now || r.version != store.settings.value.skipVersion)) {
                 update = r
                 if (now) updateDialogOpen = true
             }
-            else if (!quiet) toast("No Hikari update found on the PC")
+            else if (!quiet) toast("No Hikari update found")
         }
     }
 
@@ -142,7 +146,7 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
     fun showWhatsNew() {
         whatsNew = emptyList()
         scope.launch {
-            val all = Remote.hikariRelease(platform.appVersion, includeCurrent = true)?.let { listOf(Remote.Notes(it.version, it.notes)) }
+            val all = Remote.hikariRelease(platform.appVersion, store.settings.value.server, includeCurrent = true)?.let { listOf(Remote.Notes(it.version, it.notes)) }
             if (all == null) { whatsNew = null; toast("Couldn’t reach the Hikari release feed"); return@launch }
             whatsNew = all.filter { !Remote.newer(it.version, platform.appVersion) }.take(6).ifEmpty { null }
         }
@@ -163,7 +167,7 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
         }
         scope.launch {
             // no answer from GitHub: try again next time the app opens
-            val all = Remote.hikariRelease(platform.appVersion, includeCurrent = true)?.let { listOf(Remote.Notes(it.version, it.notes)) } ?: return@launch
+            val all = Remote.hikariRelease(platform.appVersion, store.settings.value.server, includeCurrent = true)?.let { listOf(Remote.Notes(it.version, it.notes)) } ?: return@launch
             store.settings.update { it.copy(seenVersion = platform.appVersion) }
             val since = s.seenVersion
             val list = all.filter { !Remote.newer(it.version, platform.appVersion) && (if (since.isEmpty()) it.version == platform.appVersion else Remote.newer(it.version, since)) }.take(5)

@@ -94,6 +94,15 @@ fun ChannelScreen(app: AppState, id: String, name: String) {
     var query by remember { mutableStateOf<String?>(null) }
     var draft by remember { mutableStateOf("") }
     var about by remember { mutableStateOf(false) }
+    var selecting by remember(id) { mutableStateOf(false) }
+    val selected = remember(id) { androidx.compose.runtime.mutableStateMapOf<String, Video>() }
+    fun stopSelecting() {
+        selecting = false
+        selected.clear()
+    }
+    val selection = if (selecting) VideoSelection(selected) { video ->
+        if (selected.remove(video.id) == null) selected[video.id] = video
+    } else null
     head?.let { h -> if (about) ChannelAboutSheet(app, h) { about = false } }
     val tabs = head?.tabs.orEmpty().filter { it.kind != "store" && !(app.noShorts && it.kind == "shorts") }
     val kind = when {
@@ -112,7 +121,7 @@ fun ChannelScreen(app: AppState, id: String, name: String) {
         return c
     }
     val header: @Composable () -> Unit = {
-        ChannelHeader(app, id, name, head, onAbout = { about = true })
+        ChannelHeader(app, id, name, head, onAbout = { about = true }, onSelect = { selecting = true })
         if (searching) Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { searching = false; query = null; draft = "" }) { Icon(Sym.ArrowBack.outline, tr("Back")) }
             OutlinedTextField(
@@ -135,26 +144,41 @@ fun ChannelScreen(app: AppState, id: String, name: String) {
             if (head?.searchable == true) IconButton(onClick = { searching = true }) { Icon(Sym.Search.outline, tr("Search this channel")) }
         }
     }
-    when (kind) {
-        "featured" -> ChannelHome(app, id, tab, ::load, header) { p -> tabs.firstOrNull { it.params == p }?.let(::pick) ?: run { tab = p } }
-        "posts" -> ChannelPosts(app, id, tab, ::load, header)
-        else -> {
-            val scope = rememberCoroutineScope()
-            val pager = rememberPager(Triple(id, tab, query), {
-                val q = query
-                if (q != null) YouTube.channelSearch(id, q) else load().items
-            }, { YouTube.browseMore(it) })
-            if (pager.items.isEmpty() && pager.error != null && head == null) Problem(pager.error!!) { scope.launch { pager.load() } }
-            else ItemGrid(
-                pager.items, app, loading = pager.loading, onEnd = { pager.loadMore() },
-                rows = kind in ROW_TABS,
-                header = {
-                    Column {
-                        header()
-                        if (pager.items.isEmpty() && pager.started && !pager.loading) Empty(tr(if (query != null) "No results" else "Nothing here"))
-                    }
-                },
-            )
+    Column(Modifier.fillMaxSize()) {
+        if (selection != null) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("${selected.size} selected", modifier = Modifier.weight(1f))
+                TextButton(onClick = ::stopSelecting) { Text(tr("Cancel")) }
+                TextButton(enabled = selected.isNotEmpty(), onClick = {
+                    val count = app.offline.startAll(selected.values.toList(), app.store.settings.value.offlineHeight)
+                    app.toast(if (count == 0) "Already saved or queued" else "Queued $count videos")
+                    stopSelecting()
+                }) { Text(tr("Download")) }
+            }
+        }
+        androidx.compose.runtime.CompositionLocalProvider(LocalVideoSelection provides selection) {
+            when (kind) {
+                "featured" -> ChannelHome(app, id, tab, ::load, header) { p -> tabs.firstOrNull { it.params == p }?.let(::pick) ?: run { tab = p } }
+                "posts" -> ChannelPosts(app, id, tab, ::load, header)
+                else -> {
+                    val scope = rememberCoroutineScope()
+                    val pager = rememberPager(Triple(id, tab, query), {
+                        val q = query
+                        if (q != null) YouTube.channelSearch(id, q) else load().items
+                    }, { YouTube.browseMore(it) })
+                    if (pager.items.isEmpty() && pager.error != null && head == null) Problem(pager.error!!) { scope.launch { pager.load() } }
+                    else ItemGrid(
+                        pager.items, app, loading = pager.loading, onEnd = { pager.loadMore() },
+                        rows = !selecting && kind in ROW_TABS,
+                        header = {
+                            Column {
+                                header()
+                                if (pager.items.isEmpty() && pager.started && !pager.loading) Empty(tr(if (query != null) "No results" else "Nothing here"))
+                            }
+                        },
+                    )
+                }
+            }
         }
     }
 }
@@ -163,7 +187,7 @@ private fun channelLink(id: String, handle: String) = "https://www.youtube.com/"
 
 /** banner, avatar, name, numbers, "...more", the link line, Subscribe and Share */
 @Composable
-private fun ChannelHeader(app: AppState, id: String, name: String, h: ChannelPage?, onAbout: () -> Unit) {
+private fun ChannelHeader(app: AppState, id: String, name: String, h: ChannelPage?, onAbout: () -> Unit, onSelect: () -> Unit) {
     val calm = app.store.settings.value.calm
     Column {
         // the banner rounded inside the page's margin, as on the web 1.0
@@ -204,7 +228,7 @@ private fun ChannelHeader(app: AppState, id: String, name: String, h: ChannelPag
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             SubscribeButton(id, h?.name ?: name, h?.avatar ?: "", app)
             AutoSaveButton(app, id)
-            ChannelDownloadActions(app, id)
+            ChannelDownloadActions(app, id, onSelect)
             OutlinedButton(onClick = { app.share(h?.name ?: name, channelLink(id, h?.handle ?: "")) },
                 contentPadding = PaddingValues(horizontal = 14.dp), modifier = Modifier.height(36.dp)) {
                 Icon(Sym.Share.outline, null, Modifier.size(18.dp))
@@ -247,7 +271,9 @@ private fun ChannelHome(app: AppState, id: String, tab: String?, load: suspend (
 @Composable
 private fun FeaturedVideo(app: AppState, v: Video, text: String) {
     val calm = app.store.settings.value.calm
-    val thumbs = !app.store.settings.value.hideThumbs
+    val selection = LocalVideoSelection.current
+    val thumbs = selection != null || !app.store.settings.value.hideThumbs
+    fun open() { if (selection == null) app.watch(v) else if (selection.allows(v)) selection.toggle(v) }
     val info: @Composable (Modifier) -> Unit = { m ->
         Column(m) {
             Text(v.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -257,10 +283,10 @@ private fun FeaturedVideo(app: AppState, v: Video, text: String) {
                 maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
         }
     }
-    if (LocalCompact.current) Column(Modifier.fillMaxWidth().tvClickable { app.watch(v) }.padding(bottom = 8.dp)) {
+    if (LocalCompact.current) Column(Modifier.fillMaxWidth().tvClickable(onClick = ::open).padding(bottom = 8.dp)) {
         if (thumbs) Thumb(v, app, Modifier.fillMaxWidth().padding(horizontal = 12.dp), rounded = 16)
         info(Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
-    } else Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).tvClickable { app.watch(v) }) {
+    } else Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).tvClickable(onClick = ::open)) {
         if (thumbs) Thumb(v, app, Modifier.width(420.dp), rounded = 16)
         info(Modifier.weight(1f).padding(horizontal = 16.dp))
     }
@@ -294,7 +320,8 @@ private fun ShelfRow(app: AppState, s: Shelf, openTab: (String) -> Unit) {
 @Composable
 private fun Tile(app: AppState, item: Item, queue: List<Video>) {
     val calm = app.store.settings.value.calm
-    val thumbs = !app.store.settings.value.hideThumbs
+    val selection = LocalVideoSelection.current
+    val thumbs = selection != null || !app.store.settings.value.hideThumbs
     when (item) {
         is Video -> if (item.short) Column(Modifier.width(150.dp).tvClickable(RoundedCornerShape(12.dp)) { app.watch(item) }) {
             Box(Modifier.fillMaxWidth().aspectRatio(9f / 16f).clip(RoundedCornerShape(12.dp))) {
@@ -303,7 +330,10 @@ private fun Tile(app: AppState, item: Item, queue: List<Video>) {
             }
             Text(item.title, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
             if (!calm && item.viewsText.isNotEmpty()) Text(item.viewsText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        } else Column(Modifier.width(220.dp).tvClickable(RoundedCornerShape(12.dp)) { app.watch(item, queue.dropWhile { it.id != item.id }.drop(1)) }) {
+        } else Column(Modifier.width(220.dp).tvClickable(RoundedCornerShape(12.dp)) {
+            if (selection == null) app.watch(item, queue.dropWhile { it.id != item.id }.drop(1))
+            else if (selection.allows(item)) selection.toggle(item)
+        }) {
             if (thumbs) Thumb(item, app, Modifier.fillMaxWidth(), rounded = 12)
             Text(item.title, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
             Text(item.subline(calm, withAuthor = false), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)

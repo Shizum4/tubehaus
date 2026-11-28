@@ -77,6 +77,7 @@ interface Platform {
     val blankPointer: androidx.compose.ui.input.pointer.PointerIcon? get() = null
     /** true on a metered connection (mobile data): the lower quality cap applies */
     fun metered(): Boolean = false
+    val online: StateFlow<Boolean> get() = AlwaysOnline
     /** the device language, e.g. "ko" */
     fun deviceLanguage(): String = Sys.deviceLanguage()
     fun deviceRegion(): String = Sys.deviceRegion().ifEmpty { "US" }
@@ -217,5 +218,7 @@ interface VideoPlayer {
     @Composable
     fun View(modifier: Modifier)
 }
+
+private val AlwaysOnline = kotlinx.coroutines.flow.MutableStateFlow(true)
 
 val LocalPlatform = staticCompositionLocalOf<Platform> { error("no platform") }

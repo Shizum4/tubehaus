@@ -170,9 +170,9 @@ fun Modifier.tvClickable(shape: Shape = RoundedCornerShape(12.dp), onLongClick: 
  * dark, black on light), the others a quiet grey. Home, Subscriptions' groups, search, comments.
  */
 @Composable
-fun Chip(selected: Boolean, onClick: () -> Unit, label: String, icon: androidx.compose.ui.graphics.vector.ImageVector? = null) {
+fun Chip(selected: Boolean, onClick: () -> Unit, label: String, icon: androidx.compose.ui.graphics.vector.ImageVector? = null, iconLabel: String? = null) {
     val c = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(50)
+    val shape = RoundedCornerShape(10.dp)
     // the colours turn over smoothly when it is chosen
     val bg by animateColorAsState(if (selected) c.onSurface else c.surfaceVariant, tween(Motion.SHORT))
     val fg by animateColorAsState(if (selected) c.surface else c.onSurface, tween(Motion.SHORT))
@@ -181,7 +181,7 @@ fun Chip(selected: Boolean, onClick: () -> Unit, label: String, icon: androidx.c
             .padding(horizontal = if (icon != null && label.isEmpty()) 10.dp else 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (icon != null) Icon(icon, null, Modifier.size(18.dp), tint = fg)
+        if (icon != null) Icon(icon, iconLabel, Modifier.size(18.dp), tint = fg)
         if (icon != null && label.isNotEmpty()) Spacer(Modifier.width(6.dp))
         if (label.isNotEmpty()) Text(label, color = fg, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
     }
@@ -203,7 +203,15 @@ fun Img(url: String, modifier: Modifier = Modifier, crop: Boolean = true) {
 
 @Composable
 fun Avatar(url: String, size: Int = 36, modifier: Modifier = Modifier) {
-    Img(url, modifier.size(size.dp).clip(CircleShape))
+    val model = when {
+        url.startsWith("/ggpht/") -> "https://yt3.ggpht.com/" + url.removePrefix("/ggpht/")
+        url.startsWith("//") -> "https:$url"
+        else -> url
+    }
+    Box(modifier.size(size.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
+        Icon(Sym.Person.outline, null, Modifier.size((size / 2).dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        AsyncImage(model.ifEmpty { null }, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+    }
 }
 
 /** LIVE, SHORTS or the length: on the thumbnail, or before the details when thumbnails are off */
@@ -230,29 +238,32 @@ fun Video.details(app: AppState, calm: Boolean): String =
 @Composable
 fun channelAvatar(app: AppState, channelId: String, given: String): String {
     if (given.isNotEmpty() || channelId.isEmpty()) return given
-    app.store.lib.value.subs[channelId]?.thumb?.takeIf { it.isNotEmpty() }?.let { return it }
+    app.store.lib.state.collectAsState().value.subs[channelId]?.thumb?.takeIf { it.isNotEmpty() }?.let { return it }
     val known = app.store.avatars.state.collectAsState().value[channelId]
     if (known != null) return known
-    LaunchedEffect(channelId) { ChannelAvatars.fetch(app, channelId) }
+    val online by app.platform.online.collectAsState()
+    LaunchedEffect(channelId, online) { if (online) ChannelAvatars.fetch(app, channelId) }
     return ""
 }
 
 private object ChannelAvatars {
-    private val asking = Sys.concurrentMap<String, Boolean>()
+    private val asking = HashSet<String>()
+    private val failedAt = mutableMapOf<String, Long>()
     /** a home page of 40 cards asks a few channels at a time */
-    private val gate = Semaphore(3)
+    private val gate = Semaphore(6)
 
     suspend fun fetch(app: AppState, id: String) {
-        if (asking.containsKey(id)) return
-        asking[id] = true
+        if (Sys.nowMs() - (failedAt[id] ?: 0) < 15_000 || !asking.add(id)) return
         try {
-            val url = gate.withPermit { YouTube.channel(id).avatar }
+            val url = gate.withPermit { YouTube.channel(id, null as String?).avatar }
+            if (url.isEmpty()) failedAt[id] = Sys.nowMs() else failedAt.remove(id)
             if (url.isNotEmpty()) app.store.avatars.update { m -> (if (m.size > 3000) m.entries.drop(500).associate { it.key to it.value } else m) + (id to url) }
         } catch (e: CancellationException) {
-            asking.remove(id)      // the card went away: the next one showing this channel asks again
             throw e
         } catch (_: Exception) {
-            // offline or YouTube said no: leave the circle empty until the app opens again
+            failedAt[id] = Sys.nowMs()
+        } finally {
+            asking.remove(id)
         }
     }
 }
@@ -269,6 +280,15 @@ fun branded(v: Video, app: AppState): DeArrow.Brand? {
 /** the title to show: DeArrow's when it has one */
 @Composable
 fun titleOf(v: Video, app: AppState): String = branded(v, app)?.title?.ifEmpty { null } ?: v.title
+
+internal class VideoSelection(
+    val selected: Map<String, Video>,
+    val toggle: (Video) -> Unit,
+) {
+    fun allows(video: Video) = !video.live && !video.short && !video.members
+}
+
+internal val LocalVideoSelection = androidx.compose.runtime.compositionLocalOf<VideoSelection?> { null }
 
 /** Thumbnail with the length badge and a red bar for how much you've watched. */
 @Composable
@@ -293,6 +313,15 @@ fun Thumb(v: Video, app: AppState, modifier: Modifier = Modifier, rounded: Int =
         // DeArrow's frame laid over YouTube's picture: it shows once it has loaded, and not at all if it can't
         val sec = branded(v, app)?.timeSec?.takeIf { app.store.settings.value.dearrowThumbs && !v.live }
         if (sec != null) AsyncImage(DeArrow.thumbUrl(v.id, sec), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        val selection = LocalVideoSelection.current
+        if (selection?.allows(v) == true) {
+            val selected = v.id in selection.selected
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = if (selected) 0.27f else 0.08f)))
+            androidx.compose.material3.Checkbox(
+                checked = selected, onCheckedChange = { selection.toggle(v) },
+                modifier = Modifier.align(Alignment.TopEnd),
+            )
+        }
         val label = v.badge()
         if (label.isNotEmpty()) {
             Text(
@@ -364,17 +393,21 @@ fun VideoCard(v: Video, app: AppState, queue: List<Video> = emptyList()) {
     if (!app.kidsAllow(v.channelId)) return
     val calm = app.store.settings.value.calm
     val menu = remember { mutableStateOf(false) }
+    val selection = LocalVideoSelection.current
     // as the web app 1.0 draws them: a rounded picture (on a phone inside the page's 12dp margin,
     // one video per row), the avatar lined up with its edge, a bold title, the rows well apart
     val phone = LocalCompact.current
     Column(Modifier.fillMaxWidth().padding(horizontal = if (phone) 12.dp else 0.dp)
-        .warmOnPress(app, v).tvClickable(RoundedCornerShape(18.dp), onLongClick = { menu.value = true }) { app.watch(v, queue) }.padding(bottom = if (phone) 22.dp else 32.dp)
+        .let { if (selection == null) it.warmOnPress(app, v) else it }
+        .tvClickable(RoundedCornerShape(18.dp), onLongClick = if (selection == null) ({ menu.value = true }) else null) {
+            if (selection == null) app.watch(v, queue) else if (selection.allows(v)) selection.toggle(v)
+        }.padding(bottom = if (phone) 22.dp else 32.dp)
         .let { m -> if (app.store.settings.value.dimWatched && app.current == Screen.Subs && app.store.lib.state.value.hist.any { it.id == v.id }) m.alpha(0.45f) else m }) {
-        if (!app.store.settings.value.hideThumbs) Thumb(v, app, Modifier.fillMaxWidth(), rounded = 16)
+        if (selection != null || !app.store.settings.value.hideThumbs) Thumb(v, app, Modifier.fillMaxWidth(), rounded = 16)
         Row(Modifier.padding(top = if (phone) 10.dp else 12.dp)) {
             if (v.channelId.isNotEmpty()) {
                 Avatar(channelAvatar(app, v.channelId, v.avatar), 36,
-                    Modifier.notOnTv().clickable { app.go(Screen.Channel(v.channelId, v.author)) })
+                    Modifier.notOnTv().clickable(enabled = selection == null) { app.go(Screen.Channel(v.channelId, v.author)) })
                 Spacer(Modifier.width(12.dp))
             }
             Column(Modifier.weight(1f)) {
@@ -383,7 +416,7 @@ fun VideoCard(v: Video, app: AppState, queue: List<Video> = emptyList()) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 3.dp))
             }
-            VideoMenu(v, app, openState = menu)
+            if (selection == null) VideoMenu(v, app, openState = menu)
         }
     }
 }
@@ -603,6 +636,7 @@ fun ItemGrid(
                     is Video -> if (rows) VideoRow(it, app, thumbWidth = if (big) bigThumb else 168.dp, big = big)
                         // TV: the big-screen card, which grows in a white frame when chosen
                         else if (tv) TvCard(it, app, Modifier.fillMaxWidth().padding(bottom = 30.dp))
+                        else if (LocalVideoSelection.current != null) VideoCard(it, app)
                         else if (hero && i == 0) HeroCard(it, app)
                         else if (look == 2) GlassCard(it, app)
                         else if (look == 1 || look == 3) GlassCard(it, app, solid = true)

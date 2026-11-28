@@ -212,10 +212,18 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
 
     private var refreshedId: String? = null
     private var refreshedAt = 0L
+    private var pendingSeekMs: Long? = null
+    private var lastSeekAt = 0L
+    private var lastSeekMs: Long? = null
 
     init {
         exo.addListener(object : Player.Listener {
-            override fun onEvents(player: Player, events: Player.Events) = sync()
+            override fun onEvents(player: Player, events: Player.Events) {
+                if (!player.currentTimeline.isEmpty && player.isCurrentMediaItemSeekable) {
+                    pendingSeekMs?.let { target -> pendingSeekMs = null; seekTo(target) }
+                }
+                sync()
+            }
             override fun onCues(cueGroup: CueGroup) { captions?.setCues(placed(cueGroup.cues)) }
             override fun onPlayerError(error: PlaybackException) {
                 st.update { it.copy(error = error.message ?: error.errorCodeName) }
@@ -226,10 +234,14 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
                 val now = android.os.SystemClock.elapsedRealtime()
                 if (error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS && (refreshedId != s.id || now - refreshedAt > 180_000L)) {
                     refreshedId = s.id; refreshedAt = now
-                    val pos = exo.currentPosition
+                    val pos = lastSeekMs?.takeIf { now - lastSeekAt < 15_000L } ?: exo.currentPosition
+                    val play = exo.playWhenReady
                     scope.launch {
-                        runCatching { YouTube.stream(s.id) }.onSuccess { fresh ->
-                            if (stream?.id == s.id) load(fresh, opts.copy(startMs = pos))
+                        runCatching {
+                            if (app.tubehaus.engine.ServerVideo.on) app.tubehaus.engine.ServerVideo.stream(s.id)
+                            else YouTube.stream(s.id)
+                        }.onSuccess { fresh ->
+                            if (stream === s) load(fresh, opts.copy(startMs = pos, autoplay = play))
                         }
                     }
                 }
@@ -284,6 +296,8 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
     override fun load(s: Stream, o: PlayOptions) {
         // the same video again (fresh stream URLs) keeps the language you picked
         val audioLang = exo.trackSelectionParameters.preferredAudioLanguages.firstOrNull()?.takeIf { stream?.id == s.id }
+        pendingSeekMs = null
+        lastSeekMs = null
         stream = s
         opts = o
         caption = o.captions
@@ -349,7 +363,19 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
 
     override fun play() { if (exo.playbackState == Player.STATE_ENDED) exo.seekTo(0); exo.play() }
     override fun pause() = exo.pause()
-    override fun seekTo(ms: Long) = exo.seekTo(ms)
+    override fun seekTo(ms: Long) {
+        val current = stream ?: return
+        val duration = exo.duration
+        val target = ms.coerceAtLeast(0L).let { if (duration > 0) it.coerceAtMost(duration) else it }
+        if (exo.currentTimeline.isEmpty || (!current.live && !exo.isCurrentMediaItemSeekable && exo.playbackState == Player.STATE_BUFFERING)) {
+            pendingSeekMs = target
+            return
+        }
+        if (!exo.isCurrentMediaItemSeekable) return
+        lastSeekAt = android.os.SystemClock.elapsedRealtime()
+        lastSeekMs = target
+        exo.seekTo(target)
+    }
 
     override fun setSpeed(x: Float) {
         exo.playbackParameters = PlaybackParameters(x); sync()
@@ -498,6 +524,8 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
     }
 
     override fun stop() {
+        pendingSeekMs = null
+        lastSeekMs = null
         exo.stop()
         exo.clearMediaItems()
         stream = null

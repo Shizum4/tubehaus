@@ -315,7 +315,10 @@ private fun Shell(app: AppState) {
     Scaffold(
         topBar = { if (showTop) AnimatedVisibility(navShown || !autoHide, enter = expandVertically(), exit = shrinkVertically()) { TopBar(app, if (railCollapsed) unfold else if (deskBar) fold else null, page = cur, depth = if (sheet) app.stack.count { it !is Screen.Watch } else app.stack.size) } },
         bottomBar = {
-            Column {
+            Column(Modifier.onSizeChanged { barPx = it.height }) {
+                if (app.platform.name == "android" && !app.platform.tv && cur != Screen.Downloads && now !is Screen.Watch) {
+                    DownloadProgressBanner(app)
+                }
                 // the mini player rises from the bottom edge and sinks back into it (phones, tablets, TVs;
                 // the desktop has a floating one with the picture, below)
                 AnimatedVisibility(
@@ -323,9 +326,7 @@ private fun Shell(app: AppState) {
                     enter = slideInVertically(tween(Motion.MEDIUM, easing = Motion.emphasizedIn)) { it } + fadeIn(tween(Motion.SHORT)),
                     exit = slideOutVertically(tween(Motion.SHORT, easing = Motion.emphasizedOut)) { it } + fadeOut(tween(Motion.SHORT)),
                 ) { MiniPlayer(app) }
-                // the sheet's mini player sits here, over this room
-                if (sheet && cur !is Screen.Shorts) Spacer(Modifier.height(66.dp))
-                Box(Modifier.onSizeChanged { barPx = it.height }) {
+                Box {
                     if (compact && cur !is Screen.Watch && cur !is Screen.NowPlaying) androidx.compose.animation.AnimatedVisibility(navShown || !autoHide, enter = expandVertically(), exit = shrinkVertically()) {
                         PhoneBar(app, root)
                     }
@@ -407,6 +408,7 @@ private fun Shell(app: AppState) {
                         Screen.Settings -> SettingsScreen(app)
                         Screen.Learned -> LearnedScreen(app)
                         Screen.ManageSubs -> ManageSubsScreen(app)
+                        Screen.SubsDirectory -> SubscriptionDirectory(app)
                         Screen.History -> HistoryScreen(app)
                         is Screen.Search -> SearchScreen(app, cur.query)
                         is Screen.Watch -> WatchScreen(app)
@@ -436,6 +438,9 @@ private fun Shell(app: AppState) {
         }
     }
     if (sheet && cur !is Screen.Shorts) WatchSheet(app, expanded = now is Screen.Watch, barPx = barPx)
+    if (now is Screen.Watch && app.platform.name == "android" && !app.platform.tv) {
+        Box(Modifier.align(Alignment.BottomCenter)) { DownloadProgressBanner(app) }
+    }
     }
 }
 
@@ -608,7 +613,7 @@ private fun TopBar(app: AppState, onMenu: (() -> Unit)? = null, page: Screen = a
             ViewerProfileButton(app)
         }
         // every device: Home, Subscriptions, Music, Live and More under the logo, on those pages themselves
-        if (depth == 1 && page.underHome()) TopTabs(app)
+        if (depth == 1 && page.underHome() && app.platform.online.collectAsState().value) TopTabs(app)
     }
 }
 
