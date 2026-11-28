@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<title>TubeHaus</title>
+<title>Hikari</title>
 <!-- The server's own settings: on a new server the first start (how it will be used, with the setup code
      from its log), afterwards the settings page its owner changes (STATE/config.json; .env wins over it). -->
 <style>
@@ -49,7 +49,7 @@
 </head>
 <body>
 <main class="card">
-  <div class="logo"><a href="/"><svg width="30" height="20" viewBox="0 0 30 20"><rect width="30" height="20" rx="5.5" fill="#ff0033"/><path d="M12 6l8 4-8 4z" fill="#fff"/></svg>TubeHaus</a></div>
+  <div class="logo"><a href="/"><img src="/y/icon.svg" width="25" height="25" alt="">Hikari</a></div>
   <div id="box"></div>
   <div class="langsel"><select id="lang" aria-label="Language"></select></div>
 </main>
@@ -118,7 +118,7 @@
             <input id="apw" type="password" autocomplete="new-password" maxlength="200">
             <p class="hint" id="apwh"></p>
           </div>
-          <label class="f" for="name">${$t("서버 이름 (비우면 TubeHaus)")}</label>
+          <label class="f" for="name">${$t("서버 이름 (비우면 Hikari)")}</label>
           <input id="name" maxlength="40">
         </div>
         <button class="go" id="go" disabled>${$t("시작하기")}</button>
@@ -165,7 +165,7 @@
     box.innerHTML = `<h1>${$t("서버 설정")}</h1>
       <p class="sub">${$t("이 서버를 쓰는 모든 사람에게 적용돼요. 저장하면 바로 바뀌어요.")}</p>
       <form id="f" novalidate>
-        <label class="f" for="HT_NAME">${$t("서버 이름 (비우면 TubeHaus)")}${fx("HT_NAME")}</label>
+        <label class="f" for="HT_NAME">${$t("서버 이름 (비우면 Hikari)")}${fx("HT_NAME")}</label>
         <input id="HT_NAME" maxlength="600" value="${esc(V.HT_NAME)}"${dis("HT_NAME")}>
 
         <h2>${$t("누가 쓰나요")}</h2>

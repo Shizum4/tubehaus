@@ -186,16 +186,16 @@ export function infinite(container, loadMore) {
 export const pageCleanup = [];
 
 // ---------------------------------------------------------------- popup menu (⋮)
-export function popup(anchor, html, onClick, { align = "right" } = {}) {
+export function popup(anchor, html, onClick, { align = "right", point } = {}) {
   closePopup();
   const p = $("#popup");
   p.innerHTML = html;
   p.className = "show";
   const b = anchor.getBoundingClientRect();
   const w = p.offsetWidth, hgt = p.offsetHeight;
-  let x = align === "right" ? b.right - w : b.left;
-  let y = b.bottom + 4;
-  if (y + hgt > innerHeight - 8) y = Math.max(8, b.top - hgt - 4);
+  let x = point ? point.x : align === "right" ? b.right - w : b.left;
+  let y = point ? point.y : b.bottom + 4;
+  if (y + hgt > innerHeight - 8) y = Math.max(8, (point?.y ?? b.top) - hgt - 4);
   x = Math.max(8, Math.min(innerWidth - w - 8, x));
   p.style.left = x + "px";
   p.style.top = y + "px";
@@ -219,7 +219,7 @@ export function closePopup() {
 }
 export const mi = (a, ic, label) => `<div class="mi" data-a="${a}">${icon(ic)}<span>${label}</span></div>`;
 
-export function videoMenu(anchor, v, ctx = {}) {
+export function videoMenu(anchor, v, ctx = {}, point) {
   const items = [
     mi("queue", "playlists", $t("현재 재생목록에 추가")),
     mi("wl", "later", inList("wl", v.id) ? $t("나중에 볼 동영상에서 삭제") : $t("나중에 볼 동영상에 저장")),
@@ -256,7 +256,7 @@ export function videoMenu(anchor, v, ctx = {}) {
       await setList(ctx.pl, v, false);
       anchor.closest(".card")?.remove();
     }
-  });
+  }, { point });
 }
 
 // ---------------------------------------------------------------- dialogs
@@ -271,27 +271,9 @@ export function dialog(html, { cls = "", onClose } = {}) {
   return { box: m.firstElementChild, close };
 }
 
-export function shareDialog(v) {
-  const t = player.info?.videoId === v.id ? Math.floor(player.video.currentTime) : 0;
-  const base = `${location.origin}/watch?v=${v.id}`;
-  const { box, close } = dialog(`
-    <div class="dh"><b>${$t("공유")}</b><button data-close>${icon("close")}</button></div>
-    <div class="share-row">
-      ${navigator.share ? `<button class="sh-btn" data-s="sys">${icon("share")}<span>${$t("기기 공유")}</span></button>` : ""}
-      <button class="sh-btn" data-s="yt">${icon("open")}<span>${$t("YouTube 링크")}</span></button>
-    </div>
-    <div class="share-link"><input readonly value="${esc(base)}"><button class="pill blue" data-s="copy">${$t("복사")}</button></div>
-    ${t ? `<label class="chk"><input type="checkbox" class="st"> ${$t("시작 시간 {0}", fmtTime(t))}</label>` : ""}`);
-  const inp = box.querySelector(".share-link input");
-  const st = box.querySelector(".st");
-  const url = () => (st && st.checked ? `${base}&t=${t}` : base);
-  if (st) st.onchange = () => (inp.value = url());
-  box.onclick = async (e) => {
-    const s = e.target.closest("[data-s]")?.dataset.s;
-    if (s === "copy") { copy(url()); close(); }
-    if (s === "yt") { copy(`https://youtu.be/${v.id}${st && st.checked ? "?t=" + t : ""}`); close(); }
-    if (s === "sys") { try { await navigator.share({ title: v.title, url: url() }); } catch { } close(); }
-  };
+export async function shareDialog(v) {
+  const url = `https://www.youtube.com/watch?v=${encodeURIComponent(v.id)}`;
+  await copy(url);
 }
 
 export async function saveDialog(v) {

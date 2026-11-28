@@ -1881,3 +1881,22 @@ html:not(.tv) .grow .gic { background: none; width: 26px; height: 26px; color: v
 .logo .logo-ic { width: 25px; height: 25px; }
 .logo #region { display: none; }
 .no-subs [data-r="subs"], .no-subs #guide .g-subs, .no-notifications #bell { display: none !important; }
+
+/* Desktop navigation occupies its own column. The search bar and page remain interactive. */
+@media (min-width: 960px) {
+  body.guide-open:not([data-route="watch"]) { padding-left: var(--guide); }
+  body.guide-open[data-route="watch"] { padding-left: var(--guide) !important; }
+  body.guide-open .chips { left: var(--guide); }
+  body.guide-open #mguide, body.guide-open #scrim { display: none; }
+  #guide { top: var(--mast); padding-top: 0; border-right: 1px solid var(--line); }
+  #guide .g-head { display: none; }
+  #mast, #mguide, #guide { background: var(--bg); backdrop-filter: none; }
+  #mast { border-bottom: 1px solid var(--line); }
+  :root .sbox, :root .sbtn { border-radius: 6px 0 0 6px; }
+  :root .sbtn { border-radius: 0 6px 6px 0; }
+  :root .card .th, :root .card .thumb, :root .chip, :root .gi, :root .pill { border-radius: 6px; }
+  :root #mguide a { border-radius: 6px; }
+  :root .sx-card, :root .sx-tile, :root #popup, :root .dlg, :root .glance { border-radius: 8px; }
+  body #page.enter, body #page .carry-in { animation: none; }
+}
+#acct span img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; }

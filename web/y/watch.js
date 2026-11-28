@@ -388,7 +388,8 @@ function renderInfo(page, info) {
   if (pty) pty.onclick = (e) => { const btn = e.currentTarget; import("./party.js").then((m) => m.partyMenu(btn)); };
   $(".save", box).onclick = () => saveDialog(v);
   $(".dl", box)?.addEventListener("click", () => downloadDialog(v));
-  $(".more", box).onclick = (e) => popup(e.currentTarget, [
+  const more = $(".more", box);
+  const openMore = (point) => popup(more, [
     mi("queue", "playlists", $t("현재 재생목록에 추가")),
     mi("transcript", "notes", $t("스크립트 표시")),
     player.chapters.length ? mi("chapters", "sort", $t("챕터")) : "",
@@ -402,7 +403,9 @@ function renderInfo(page, info) {
     if (a === "yt") open(`https://www.youtube.com/watch?v=${v.id}`, "_blank", "noopener");
     if (a === "loop") { player.video.loop = !player.video.loop; toast(player.video.loop ? $t("반복 재생 켜짐") : $t("반복 재생 꺼짐")); }
     if (a === "keys") keysDialog();
-  });
+  }, { point });
+  more.onclick = () => openMore();
+  more.addEventListener("player-context", (event) => openMore(event.detail));
   // dislike count (Return YouTube Dislike)
   if (settings.dislikes) {
     fetch(`https://returnyoutubedislikeapi.com/votes?videoId=${v.id}`, { referrerPolicy: "no-referrer" }).then((r) => r.json()).then((d) => {

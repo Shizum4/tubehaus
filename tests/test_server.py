@@ -32,6 +32,18 @@ class HikariProvider(unittest.TestCase):
         self.assertTrue(ts.DISABLED_SHORTS_PATH.search("/api/v1/channels/UCexample/shorts"))
         self.assertFalse(ts.DISABLED_SHORTS_PATH.search("/api/v1/search"))
 
+    def test_profile_round_trips_and_rejects_non_jpeg(self):
+        from unittest.mock import patch
+        path = os.path.join(STATE, "test-hikari-profile.json")
+        with patch.object(ts, "_ytlib_file", return_value=path):
+            avatar = "data:image/jpeg;base64,/9j//9k="
+            self.assertEqual(ts.ytlib_post("/api/p/yt/profile", {"name": "  Hana ", "avatar": avatar})[0], 200)
+            profile = {"name": "Hana", "avatar": avatar}
+            self.assertEqual(ts.ytlib_get()["profile"], profile)
+            self.assertEqual(json.loads(ts.ytlib_export("tubehaus")[2])["profile"], profile)
+            self.assertEqual(ts.ytlib_post("/api/p/yt/profile", {"name": "Hana", "avatar": "https://example.test/a.jpg"})[0], 400)
+            self.assertEqual(ts.ytlib_get()["profile"], profile)
+
     def test_invidious_maps_local_media_to_hikari(self):
         import io
         from unittest.mock import patch
@@ -385,7 +397,7 @@ class ImportExport(unittest.TestCase):
                                          "meta": {"id": "jNQXAC9IVRw", "title": "Me at the zoo"}})
         ts.ytlib_post("/api/p/yt/pl/new", {"title": "Mix", "video": {"id": "jNQXAC9IVRw", "title": "Me at the zoo"}})
         name, ctype, data = ts.ytlib_export("tubehaus")
-        self.assertTrue(name.startswith("tubehaus-backup-"))
+        self.assertTrue(name.startswith("hikari-backup-"))
         os.remove(ts.YTLIB)
         code, n = ts.ytlib_import({"text": data.decode()})
         self.assertEqual((code, n["format"], n["subs"], n["hist"], n["playlists"]), (200, "tubehaus", 1, 1, 1))

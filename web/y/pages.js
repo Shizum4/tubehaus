@@ -43,7 +43,7 @@ export async function home(page, m, alive) {
   // calm mode: the home screen is just your subscriptions, newest first
   const chip = settings.calm ? "recent" : new URLSearchParams(location.search).get("chip") || "all";
   page.innerHTML = `<div class="chips">${CHIPS.map(([k, l]) => `<a class="chip ${k === chip ? "on" : ""}" href="/?chip=${k}" data-nav>${l}</a>`).join("")}</div>
-    <div class="shorts-shelf" hidden></div><div data-ctx="home">${grid("home")}</div>`;
+    <div data-ctx="home">${grid("home")}</div>`;
   const box = $(".vgrid", page);
   box.innerHTML = skel();
   await state.libReady;
@@ -76,12 +76,6 @@ export async function home(page, m, alive) {
       ? empty("subs", $t("구독한 채널이 없어서 보여줄 영상이 아직 없어요. 검색해서 마음에 드는 채널을 구독해 보세요."), `<a class="pill" href="/feed/channels" data-nav>${$t("구독 가져오기")}</a>`)
       : empty("info", $t("영상이 없어요"));
     return;
-  }
-  // TubeHaus 1.5: today's picks large across the top, then the rest as before
-  if (chip === "all" && !settings.calm && document.documentElement.dataset.look === "2" && !document.documentElement.classList.contains("tv")) {
-    const { hero } = await import("./hero.js");
-    if (!alive()) return;
-    hero($(".shorts-shelf", page));
   }
   // render a bit more on every scroll instead of everything at once
   let i = 0;
@@ -556,7 +550,7 @@ export function exportDialog() {
     : `<a class="exp-row" href="/api/p/yt/export?format=${fmt}" download><b>${label}</b><span>${desc}</span></a>`;
   const { box } = dialog(`<div class="dh"><b>${$t("데이터 내보내기")}</b><button data-close>${icon("close")}</button></div>
     <div class="exp-list">
-      ${f("tubehaus", $t("TubeHaus 백업"), $t("구독, 시청 기록, 이어보기, 재생목록, 좋아요까지 전부. 그대로 다시 가져올 수 있어요"))}
+      ${f("tubehaus", "Hikari backup", $t("구독, 시청 기록, 이어보기, 재생목록, 좋아요까지 전부. 그대로 다시 가져올 수 있어요"))}
       ${f("invidious", $t("Invidious 형식"), $t("구독, 시청 기록, 재생목록. Invidious 와 그 앱들에서 가져올 수 있어요"))}
       ${f("csv", "CSV", $t("구독 목록 (구글 Takeout 과 같은 형식)"))}
       ${f("opml", "OPML", $t("구독 목록 (RSS 리더용)"))}
@@ -564,7 +558,7 @@ export function exportDialog() {
   box.querySelectorAll("button.exp-row").forEach((b) => (b.onclick = async () => {
     const r = await fetch("/api/p/yt/export", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ format: b.dataset.fmt, lib: localLibrary() }) });
-    const name = (r.headers.get("Content-Disposition") || "").match(/filename="([^"]+)"/)?.[1] || "tubehaus-export";
+    const name = (r.headers.get("Content-Disposition") || "").match(/filename="([^"]+)"/)?.[1] || "hikari-export";
     const a = el(`<a href="${URL.createObjectURL(await r.blob())}" download="${esc(name)}" hidden></a>`);
     document.body.append(a); a.click(); a.remove();
   }));
@@ -765,10 +759,7 @@ export function settingsPage(page) {
   const sections = [
     ["look", "dark", $t("모양"), `
       ${row(langLabel(), sel("lang", [["auto", $t("자동 (브라우저 언어)")], ...LANGS]))}
-      ${row($t("테마"), seg("theme", [["system", $t("기기 테마 사용"), "tune"], ["light", $t("밝은 테마"), "sun"], ["dark", $t("어두운 테마"), "dark"], ["spatial", $t("유리 테마"), "sparkle"], ["spatial-light", $t("밝은 유리 테마"), "sparkle"]]), "", "wide")}
-      ${row($t("밝을 때"), seg("themeLight", [["light", $t("밝은 테마"), "sun"], ["spatial-light", $t("밝은 유리 테마"), "sparkle"]]), "", "wide sx-systh" + (S.theme === "system" ? "" : " off"))}
-      ${row($t("어두울 때"), seg("themeDark", [["dark", $t("어두운 테마"), "dark"], ["spatial", $t("유리 테마"), "sparkle"]]), "", "wide sx-systh" + (S.theme === "system" ? "" : " off"))}
-      ${row($t("디자인"), seg("look", [["2", "TubeHaus 1.5", "sparkle"], ["1", $t("기본"), "tune"]]), $t("유리 테마에서는 기본 디자인이에요"), "wide")}
+      ${row($t("테마"), sel("theme", [["system", "System"], ["light", "Light"], ["dark", "Dark"]]), "Follow your device or pick a fixed appearance")}
       ${tog("smart", $t("이 영상 한눈에"), $t("영상 아래에 자주 나오는 말과 중요한 순간 · 이 브라우저에서 자막으로 만들어요"))}
       ${tog("ambient", $t("앰비언트 모드"), $t("영상 색이 플레이어 뒤로 은은하게 번져요 (어두운 테마)"))}
       ${PUBLIC ? "" : tog("trTitles", $t("제목 번역"), $t("다른 글자로 쓰인 영상 제목을 내 언어로 보여줘요. 제목이 이 서버를 거쳐 번역기(구글)로 가요"))}
@@ -815,9 +806,6 @@ export function settingsPage(page) {
         ${tile("keys", "keyboard", $t("단축키"))}
         <a class="sx-tile sx-server" href="/y/server.html" hidden><span class="sx-ic">${icon("gear")}</span><b>${$t("서버 설정")}</b></a>
       </div><input type="file" class="simpfile" hidden multiple accept=".json,.csv,.opml,.xml,.db,.txt,.html">`],
-    ["about", "info", $t("면책 조항"), `
-      <p class="sx-about">${esc($t("TubeHaus는 개인이 만든 무료 오픈소스 소프트웨어이고, 유튜브나 구글과 관계가 없어요. 영상을 저장하거나 배포하지 않고, 어떤 보증도 하지 않아요. 내려받은 영상은 본인이 보는 용도로만 쓰세요. 공유하거나 다시 올리는 건 그렇게 한 사람의 책임이에요. 사는 곳의 법과 연결하는 서비스의 약관에 맞게 써 주세요."))}
-      <a href="https://github.com/biolend83/tubehaus#disclaimer" target="_blank" rel="noopener">${$t("전체 면책 조항 보기")}</a></p>`],
   ];
   page.innerHTML = `<div class="settings sx">
     <aside class="sx-nav"><h2>${$t("설정")}</h2><nav>${sections.map(([id, ic, t]) => `<button data-go="${id}">${icon(ic)}<span>${t}</span></button>`).join("")}</nav></aside>

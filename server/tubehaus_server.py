@@ -1694,10 +1694,35 @@ def music_state_post(d, b):
     return True
 
 
+def _hikari_history_revision(history):
+    # Include order and titles while ignoring playback position updates.
+    import hashlib
+    summary = [(item.get("id"), item.get("title")) for item in history]
+    return hashlib.sha256(json.dumps(summary).encode()).hexdigest()
+
+
+def _hikari_profile(body):
+    name, avatar = body.get("name"), body.get("avatar")
+    if not isinstance(name, str) or not 1 <= len(name.strip()) <= 40:
+        raise ValueError("Enter a name between 1 and 40 characters")
+    if not isinstance(avatar, str) or len(avatar) > 48000:
+        raise ValueError("Profile picture is too large")
+    if avatar:
+        prefix = "data:image/jpeg;base64,"
+        if not avatar.startswith(prefix):
+            raise ValueError("Expected a JPEG profile picture")
+        raw = base64.b64decode(avatar[len(prefix):], validate=True)
+        if not raw.startswith(b"\xff\xd8\xff") or not raw.endswith(b"\xff\xd9"):
+            raise ValueError("Invalid profile picture")
+    return {"name": name.strip(), "avatar": avatar}
+
+
 def ytlib_get():
     with yt_lock:
         d = _yt_load()
     return {"subs": d["subs"], "wl": d["wl"], "likes": d["likes"], "dislikes": d["dislikes"],
+            "profile": d.get("profile"),
+            "historyRevision": _hikari_history_revision(d["hist"]),
             "playlists": {k: _pl_summary(v) for k, v in d["playlists"].items()}}
 
 
@@ -1706,12 +1731,18 @@ def ytlib_post(path, b):
     with yt_lock:
         d = _yt_load()
         res = {"ok": True}
-        if path.endswith("/yt/mstate"):
+        if path.endswith("/yt/profile"):
+            try:
+                d["profile"] = _hikari_profile(b)
+            except ValueError as exc:
+                return 400, {"error": str(exc)}
+            res["profile"] = d["profile"]
+        elif path.endswith("/yt/mstate"):
             if not music_state_post(d, b):
                 return 400, {"error": "bad music item"}
             jsave(_ytlib_file(), d)
             return 200, {k: d["music"].get(k, []) for k in MUSIC_LISTS}
-        if path.endswith("/yt/pos"):
+        elif path.endswith("/yt/pos"):
             vid = str(b.get("id", ""))
             if not re.fullmatch(r"[\w-]{11}", vid):
                 return 400, {"error": "bad id"}
@@ -1875,12 +1906,12 @@ def ytlib_export(fmt, d=None):
         from xml.sax.saxutils import quoteattr
         rows = "".join(f'\n      <outline text={quoteattr(s.get("name") or cid)} title={quoteattr(s.get("name") or cid)} type="rss" '
                        f'xmlUrl="https://www.youtube.com/feeds/videos.xml?channel_id={cid}"/>' for cid, s in d["subs"].items())
-        xml = ('<?xml version="1.0" encoding="UTF-8"?>\n<opml version="1.1">\n  <head><title>TubeHaus subscriptions</title></head>\n'
+        xml = ('<?xml version="1.0" encoding="UTF-8"?>\n<opml version="1.1">\n  <head><title>Hikari subscriptions</title></head>\n'
                '  <body>\n    <outline text="YouTube" title="YouTube">' + rows + '\n    </outline>\n  </body>\n</opml>\n')
         return f"subscriptions-{day}.opml", "text/x-opml; charset=utf-8", xml.encode()
     body = {"format": "tubehaus-backup", "version": 1, "exported": int(time.time()), **d,
             "shorts": {} if given else jload(_shorts_file(), {})}
-    return f"tubehaus-backup-{day}.json", "application/json", json.dumps(body, ensure_ascii=False).encode()
+    return f"hikari-backup-{day}.json", "application/json", json.dumps(body, ensure_ascii=False).encode()
 
 
 def _yt_parse_ts(s):

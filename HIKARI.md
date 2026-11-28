@@ -4,7 +4,7 @@ Hikari is a personal video library with a Kotlin and Compose Android app and a d
 
 ## Library and recommendations
 
-- Start browsing without signing in. Android profiles keep separate libraries and settings on the phone.
+- Start browsing without signing in. Android profiles keep separate libraries and settings on the phone. Tap your picture in the top bar to change your name or photo. The phone and web pick up library changes about every five seconds while open.
 - Import Google Takeout subscriptions, watch history, and playlist files through **Settings → Import** on Android or **Settings → Import / Export** on the web. Extract the Takeout archive first and choose the relevant CSV, JSON, or HTML file.
 - Home uses recent subscriptions and viewing history to find related videos. A new library starts with public discovery results.
 - To share library data between the phone and the PC, open **Settings → Your data → Connect to your PC** on Android and choose **Use my PC**. This merges the current phone profile’s library into the PC library. This PC accepts sync traffic only from the configured phone over Tailscale, as well as locally.
@@ -21,6 +21,6 @@ Android checks the existing PC-hosted app-update service for signed Hikari relea
 
 ## Source
 
-TubeHaus supplies the original native client and web service. This checkout tracks the web branch. The nested `android/` checkout is a Git worktree of `hikari-android`. To reattach that worktree in a clone which contains both branches, run `git worktree add android hikari-android`.
+This checkout tracks the web branch. Upstream notices and compatibility formats are retained with the source. The nested `android/` checkout is a Git worktree of `hikari-android`. To reattach that worktree in a clone which contains both branches, run `git worktree add android hikari-android`.
 
 Run the web and server checks with `node --test tests/test_search_filters.mjs` and `python3 -m unittest discover -s tests`. Build Android from its worktree with `JAVA_HOME=/usr/lib/jvm/java-21-openjdk ./gradlew :android:assembleDebug`.

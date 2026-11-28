@@ -1,5 +1,5 @@
 // Entry point: header (search, notifications, account), side menu, routes, global shortcuts
-import { $, $$, esc, icon, api, lib, settings, local, toast, thumb, normVideo, ago, modeReady, siteName, pickName, LINKS, SERVER_VERSION, GUEST, toGate } from "./util.js";
+import { $, $$, esc, icon, api, lib, settings, local, toast, thumb, normVideo, ago, modeReady, siteName, pickName, LINKS, GUEST, toGate, dropCache } from "./util.js";
 import { dialog } from "./core.js";
 import { player, routes, state, loadLib, navigate, render, renderGuideSubs, popup, mi, keysDialog, initCardHover, markRestore, saveScroll, known, videoMenu, pageCleanup } from "./core.js";
 import * as P from "./pages.js";
@@ -18,13 +18,6 @@ document.title = "Hikari";
 modeReady.then(() => {
   document.title = siteName();
   for (const a of document.querySelectorAll(".logo[aria-label]")) a.setAttribute("aria-label", siteName());
-  if (SERVER_VERSION && !document.querySelector("#guide .g-ver")) {
-    const v = document.createElement("div");
-    v.className = "g-ver";
-    v.textContent = "Hikari · TubeHaus base v" + SERVER_VERSION;
-    v.style.cssText = "padding:12px 24px 20px;font-size:12px;color:var(--text2,#888)";
-    document.getElementById("guide")?.append(v);
-  }
   if (!LINKS.length) return;
   const sec = document.createElement("div");
   sec.className = "g-sec g-links";
@@ -58,31 +51,42 @@ routes.push(
 // ---------------------------------------------------------------- theme
 function applyTheme() {
   // following the system: the light or dark theme picked for it (#78)
-  const th = settings.theme === "system"
-    ? (matchMedia("(prefers-color-scheme: light)").matches ? settings.themeLight || "light" : settings.themeDark || "dark")
-    : settings.theme;
-  const glass = th === "spatial" || th === "spatial-light";   // spatial.css on the dark or light colours
-  const t = glass ? (th === "spatial" ? "dark" : "light") : th;
-  document.documentElement.classList.toggle("spatial", glass);
-  document.documentElement.classList.toggle("spatial-light", th === "spatial-light");
-  document.documentElement.dataset.theme = t;
-  const two = !glass && String(settings.look) !== "1";
-  document.documentElement.dataset.look = two ? "2" : "1";
-  $('meta[name="theme-color"]').content = t === "dark" ? (two ? "#0b0d16" : "#0f0f0f") : (two ? "#f7f8fc" : "#ffffff");
+  const stored = settings.theme;
+  const dark = stored === "dark" || stored === "spatial" ||
+    (stored === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
+  document.documentElement.dataset.theme = dark ? "dark" : "light";
+  document.documentElement.dataset.look = "1";
+  $('meta[name="theme-color"]').content = dark ? "#171413" : "#fbfaf9";
 }
 applyTheme();
 matchMedia("(prefers-color-scheme: light)").addEventListener("change", applyTheme);
 addEventListener("settings", (e) => { if (e.detail === "theme" || e.detail === "themeLight" || e.detail === "themeDark" || e.detail === "look") applyTheme(); });
 
 // ---------------------------------------------------------------- link interception (no page reloads)
-document.addEventListener("click", (e) => {
-  const menu = e.target.closest("[data-menu]");
-  if (menu) {
+function openVideoMenu(menu, point) {
+  const ctx = menu.closest("[data-ctx]")?.dataset || {};
+  const video = known.get(menu.dataset.menu);
+  if (!video) return false;
+  videoMenu(menu, video, { home: ctx.ctx === "home", hist: ctx.ctx === "hist", pl: ctx.pl || null }, point);
+  return true;
+}
+document.addEventListener("contextmenu", (e) => {
+  const point = e.clientX || e.clientY ? { x: e.clientX, y: e.clientY } : undefined;
+  const menu = e.target.closest(".card[data-vid]")?.querySelector("[data-menu]");
+  if (menu && openVideoMenu(menu, point)) e.preventDefault();
+  else if (state.route === "watch" && player.mode !== "mini" && player.root.contains(e.target)) {
+    const more = $(".w-actions .more");
+    if (!more) return;
     e.preventDefault();
     e.stopPropagation();
-    const ctx = menu.closest("[data-ctx]")?.dataset || {};
-    const v = known.get(menu.dataset.menu);
-    if (v) videoMenu(menu, v, { home: ctx.ctx === "home", hist: ctx.ctx === "hist", pl: ctx.pl || null });
+    more.dispatchEvent(new CustomEvent("player-context", { detail: point }));
+  }
+}, true);
+document.addEventListener("click", (e) => {
+  const menu = e.target.closest("[data-menu]");
+  if (menu && openVideoMenu(menu)) {
+    e.preventDefault();
+    e.stopPropagation();
     return;
   }
   const sb = e.target.closest("[data-subbtn]");
@@ -224,9 +228,22 @@ if (window.navigation && "canGoForward" in navigation) {
   navigation.addEventListener("currententrychange", lit);
   lit();
 }
-$("#guideBtn").onclick = () => document.body.classList.toggle("guide-open");
-$("#scrim").onclick = () => document.body.classList.remove("guide-open");
-addEventListener("click", (e) => { if (e.target.closest("#guide a[data-nav]")) document.body.classList.remove("guide-open"); });
+const desktopGuide = matchMedia("(min-width: 960px)");
+function setGuide(open) {
+  document.body.classList.toggle("guide-open", open);
+  $("#guideBtn").setAttribute("aria-expanded", String(open));
+  $("#guide").inert = !open;
+  if (desktopGuide.matches) local.set("desktopGuide", open);
+}
+$("#guideBtn").onclick = () => setGuide(!document.body.classList.contains("guide-open"));
+$("#scrim").onclick = () => setGuide(false);
+for (const button of $$("#guide .g-head button")) button.onclick = () => { setGuide(false); $("#guideBtn").focus(); };
+function restoreGuide() { setGuide(desktopGuide.matches && local.get("desktopGuide", false)); }
+desktopGuide.addEventListener("change", restoreGuide);
+restoreGuide();
+addEventListener("click", (e) => {
+  if (!desktopGuide.matches && e.target.closest("#guide a[data-nav]")) setGuide(false);
+});
 
 // ---------------------------------------------------------------- notifications (new videos from subscriptions)
 async function bell() {
@@ -260,10 +277,9 @@ setInterval(bell, 10 * 60000);
 $("#acct").onclick = (e) => {
   // watching without an account (HT_GUESTS): the menu starts with Sign in
   const sign = GUEST ? mi("login", "account", $t("로그인")) + "<hr>" : "";
-  const th = { system: $t("기기 테마 사용"), dark: $t("어두운 테마"), light: $t("밝은 테마"), spatial: $t("유리 테마"), "spatial-light": $t("밝은 유리 테마") };
-  popup(e.currentTarget, `<div class="acct-h">${icon("account")}<div><b>${esc(siteName())}</b><span>${$t(GUEST ? "이 브라우저의 라이브러리" : "내 라이브러리")}</span></div></div><hr>` + sign +
+  popup(e.currentTarget, `<div class="acct-h">${icon("account")}<div><b>${esc(state.lib.profile?.name || "You")}</b><span>${$t(GUEST ? "이 브라우저의 라이브러리" : "내 라이브러리")}</span></div></div><hr>` + sign +
     mi("you", "libr", $t("내 페이지")) + mi("history", "history", $t("시청 기록")) + mi("subs", "subs", $t("구독 관리")) + "<hr>" +
-    mi("theme", "dark", $t("디자인: ") + th[settings.theme]) + mi("lang", "globe", langLabel() + ": " + LANGS.find(([c]) => c === LANG)[1]) +
+    mi("theme", "dark", $t("테마")) + mi("lang", "globe", langLabel() + ": " + LANGS.find(([c]) => c === LANG)[1]) +
     mi("settings", "gear", $t("설정")) + mi("keys", "keyboard", $t("단축키")),
     (a) => {
       if (a === "login") toGate();
@@ -273,11 +289,7 @@ $("#acct").onclick = (e) => {
       if (a === "settings") navigate("/settings");
       if (a === "keys") keysDialog();
       if (a === "lang") langPicker(false);
-      if (a === "theme") {
-        const order = ["system", "dark", "light", "spatial", "spatial-light"];
-        settings.theme = order[(order.indexOf(settings.theme) + 1) % order.length];
-        toast($t("디자인: ") + th[settings.theme]);
-      }
+      if (a === "theme") navigate("/settings");
     });
 };
 
@@ -326,7 +338,53 @@ step("imgfx", () => {
 });
 step("cast", () => modeReady.then((pub) => { if (!pub) startReceiver(); }));   // no send-to-TV on public instances
 addEventListener("settings", (e) => { if (e.detail === "castReceive") startReceiver(); });
-loadLib().then(() => bell());
+function paintProfile() {
+  const profile = state.lib.profile;
+  const label = profile?.name || "You";
+  const avatar = profile?.avatar || "";
+  const button = $("#acct");
+  button.setAttribute("aria-label", label);
+  const span = button.querySelector("span");
+  if (!span || span.dataset.profile === JSON.stringify(profile || null)) return;
+  span.dataset.profile = JSON.stringify(profile || null);
+  span.textContent = profile ? [...label][0]?.toUpperCase() : "You";
+  if (/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(avatar)) {
+    const img = document.createElement("img");
+    img.src = avatar;
+    img.alt = "";
+    span.replaceChildren(img);
+  }
+}
+let syncingLibrary = false, pendingPageRefresh = "";
+async function refreshLibrary() {
+  if (syncingLibrary || document.hidden) return;
+  syncingLibrary = true;
+  try {
+    const before = state.lib;
+    const after = await loadLib();
+    paintProfile();
+    const historyChanged = before.historyRevision && before.historyRevision !== after.historyRevision;
+    const subscriptionsChanged = JSON.stringify(before.subs) !== JSON.stringify(after.subs);
+    const listsChanged = ["wl", "likes", "playlists"].some((key) => JSON.stringify(before[key]) !== JSON.stringify(after[key]));
+    if (historyChanged) { dropCache("/yt/hist"); dropCache("/yt/pos"); }
+    if (subscriptionsChanged) dropCache("/yt/feed");
+    const route = state.route;
+    if ((historyChanged && ["history", "you"].includes(route)) ||
+        (subscriptionsChanged && ["subs", "channels"].includes(route)) ||
+        (listsChanged && ["you", "playlist", "playlists"].includes(route))) pendingPageRefresh = location.href;
+    if (pendingPageRefresh === location.href && !document.activeElement?.matches("input, select, textarea") &&
+        !$("#popup").classList.contains("show") && !$("#modal").classList.contains("show")) {
+      pendingPageRefresh = "";
+      saveScroll();
+      markRestore();
+      await render();
+    }
+  } finally { syncingLibrary = false; }
+}
+refreshLibrary().then(() => bell());
+setInterval(refreshLibrary, 5000);
+addEventListener("focus", refreshLibrary);
+document.addEventListener("visibilitychange", refreshLibrary);
 if (!history.state) history.replaceState({ k: "first" }, "");
 window.__step = "render";
 render().then(() => (window.__step = "rendered")).catch((e) => window.__beacon?.({ ev: "renderfail", msg: e && (e.stack || e.message) }));
