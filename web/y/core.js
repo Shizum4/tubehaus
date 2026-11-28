@@ -121,15 +121,11 @@ export function chAvatar(v) {
 
 // kind: grid | row (search results / history) | compact (related videos) | short
 export function card(v, kind = "grid", extra = "") {
-  if (!v || !v.id || state.hidden.has(v.id) || (v.short && settings.calm)) return "";
-  const href = v.short ? `/shorts/${v.id}` : `/watch?v=${v.id}${extra}`;
+  if (!v || !v.id || state.hidden.has(v.id) || v.short) return "";
+  const href = `/watch?v=${v.id}${extra}`;
   const by = v.authorId ? `<a href="/channel/${esc(v.authorId)}" data-nav class="by">${esc(v.author)}${v.verified ? icon("verified", "vf") : ""}</a>` : `<span class="by">${esc(v.author)}</span>`;
   const more = `<button class="dots" data-menu="${esc(v.id)}" aria-label="${$t("작업 메뉴")}">${icon("more")}</button>`;
   const th = `<a href="${href}" data-nav class="th"><img loading="lazy" src="${thumb(v.id)}" alt="">${badge(v)}</a>`;
-  if (kind === "short") {
-    return `<div class="card short" data-vid="${esc(v.id)}"><a href="/shorts/${esc(v.id)}" data-nav class="th"><img loading="lazy" src="${thumb(v.id, "oar2")}" onerror="this.onerror=null;this.classList.add('lb');this.src='${thumb(v.id)}'" onload="if(this.naturalWidth<=120&&!this.classList.contains('lb')){this.classList.add('lb');this.src='${thumb(v.id)}'}" alt=""></a>
-      <div class="meta"><a href="/shorts/${esc(v.id)}" data-nav class="t">${esc(v.title)}</a><div class="s">${v.views != null ? fmtViews(v.views) : ""}</div></div>${more}</div>`;
-  }
   if (kind === "grid") {
     const av = chAvatar(v);
     return `<div class="card grid" data-vid="${esc(v.id)}">${th}

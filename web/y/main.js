@@ -174,7 +174,8 @@ function doSearch() {
   q.blur();
   document.body.classList.remove("msearch");
   // pasting a YouTube link opens that video directly
-  const m = v.match(/(?:youtu\.be\/|v=|shorts\/|live\/)([\w-]{11})/);
+  if (/youtube\.com\/shorts\//i.test(v)) return toast("Hikari plays regular videos.");
+  const m = v.match(/(?:youtu\.be\/|v=|live\/)([\w-]{11})/);
   if (m) return navigate(`/watch?v=${m[1]}`);
   const pl = v.match(/[?&]list=([\w-]+)/);
   if (pl) return navigate(`/playlist?list=${pl[1]}`);

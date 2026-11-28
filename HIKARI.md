@@ -7,7 +7,7 @@ Hikari is a personal video library with a Kotlin and Compose Android app and a d
 - Start browsing without signing in. Android profiles keep separate libraries and settings on the phone.
 - Import Google Takeout subscriptions, watch history, and playlist files through **Settings → Import** on Android or **Settings → Import / Export** on the web. Extract the Takeout archive first and choose the relevant CSV, JSON, or HTML file.
 - Home uses recent subscriptions and viewing history to find related videos. A new library starts with public discovery results.
-- To share library data between the phone and the PC, open **Settings → Data → Hikari sync server** on Android and choose **Use my PC**. This merges the current phone profile’s library into the PC library. This PC accepts sync traffic only from the configured phone over Tailscale, as well as locally.
+- To share library data between the phone and the PC, open **Settings → Your data → Connect to your PC** on Android and choose **Use my PC**. This merges the current phone profile’s library into the PC library. This PC accepts sync traffic only from the configured phone over Tailscale, as well as locally.
 - Use **Subscriptions** and the notifications bell for new uploads. Their visibility can be configured independently. Hikari filters entries that its source identifies as Shorts.
 - Android downloads default to the phone. The download dialog can also save a copy on the PC, where it can be played through the web app.
 
