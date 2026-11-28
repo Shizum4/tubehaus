@@ -354,3 +354,17 @@ private fun DownloadTaskRow(app: AppState, task: DownloadTask) {
         }
     }
 }
+
+/** Home without internet: the saved videos as the feed draws them, big pictures with the title and details below */
+@Composable
+fun OfflineHome(app: AppState) {
+    val saved by app.offline.saved.collectAsState()
+    val items = saved.items.values.sortedByDescending { it.at }.map { s ->
+        s.asVideo().copy(viewsText = listOf("${s.video.height}p", sizeText(s.size)).joinToString(" · "))
+    }
+    if (items.isEmpty()) {
+        Column { SectionTitle(tr("Offline downloads")); Empty(tr("Videos you download play here without internet.")) }
+        return
+    }
+    ItemGrid(items, app, header = { SectionTitle(tr("Offline downloads")) })
+}

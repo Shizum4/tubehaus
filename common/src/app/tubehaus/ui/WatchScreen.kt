@@ -1200,12 +1200,31 @@ private fun PlaylistPanel(app: AppState, onFold: (() -> Unit)?) {
     val state = androidx.compose.foundation.lazy.rememberLazyListState(initialFirstVisibleItemIndex = (at - 1).coerceAtLeast(0))
     var menu by remember { mutableStateOf(false) }
     var save by remember { mutableStateOf(false) }
+    // videos saved with only their id (imported lists): what is on screen is asked for, a few at a time
+    val filled = remember { androidx.compose.runtime.mutableStateMapOf<String, Video>() }
+    val asked = remember { HashSet<String>() }
+    LaunchedEffect(state, all) {
+        androidx.compose.runtime.snapshotFlow { state.layoutInfo.visibleItemsInfo.map { it.index } }.collect { shown ->
+            val need = shown.mapNotNull { all.getOrNull(it) }.filter { it.title.isEmpty() && asked.add(it.id) }
+            kotlinx.coroutines.coroutineScope {
+                for (v in need) launch {
+                    val d = runCatching { YouTube.details(v.id) }.getOrNull()
+                    if (d != null && d.title.isNotEmpty()) {
+                        filled[v.id] = v.copy(title = d.title, author = d.author, channelId = d.channelId, viewsText = d.viewsText, publishedText = d.publishedText)
+                        app.store.fillMeta(v.id, d.title, d.author, d.channelId)
+                    }
+                }
+            }
+        }
+    }
     Column(Modifier.fillMaxSize().background(c.background).navigationBarsPadding()) {
-        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 0.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(pb.panelTitle, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false))
-            Text("  ${at + 1}/${all.size}", style = MaterialTheme.typography.titleMedium, color = c.onSurfaceVariant, maxLines = 1)
-            Spacer(Modifier.weight(1f))
+        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            // the name and the count take the room, so the X sits at the far end, over the ⋮ below
+            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                Text(pb.panelTitle, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false))
+                Text("  ${at + 1}/${all.size}", style = MaterialTheme.typography.titleMedium, color = c.onSurfaceVariant, maxLines = 1)
+            }
             if (onFold != null) IconButton(onClick = onFold) { Icon(Sym.Close.fill, tr("Close")) }
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1227,7 +1246,7 @@ private fun PlaylistPanel(app: AppState, onFold: (() -> Unit)?) {
         LazyColumn(Modifier.fillMaxSize(), state = state) {
             items(all, key = { "pl" + it.id }) { v ->
                 Box(Modifier.fillMaxWidth().background(if (v.id == cur.id) c.surfaceContainerHigh else Color.Transparent)) {
-                    VideoRow(v, app, thumbWidth = 150.dp) {
+                    VideoRow(filled[v.id] ?: cur.takeIf { v.id == it.id && it.title.isNotEmpty() } ?: v, app, thumbWidth = 150.dp) {
                         pb.open(v, all.dropWhile { it.id != v.id }.drop(1))
                         app.stack[app.stack.size - 1] = Screen.Watch(v.id)
                     }

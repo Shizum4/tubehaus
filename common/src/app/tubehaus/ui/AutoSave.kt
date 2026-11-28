@@ -21,7 +21,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -84,7 +84,7 @@ fun AutoSaveButton(app: AppState, cid: String) {
     }
     if (on) FilledTonalButton(onClick = { app.setAutoSave(cid, false); app.toast(tr("New videos won't be saved anymore")) },
         contentPadding = PaddingValues(horizontal = 14.dp), modifier = Modifier.height(36.dp)) { content() }
-    else OutlinedButton(onClick = { app.setAutoSave(cid, true); app.toast(tr("New videos from this channel will be saved to watch offline")) },
+    else FilledTonalButton(onClick = { app.setAutoSave(cid, true); app.toast(tr("New videos from this channel will be saved to watch offline")) },
         contentPadding = PaddingValues(horizontal = 14.dp), modifier = Modifier.height(36.dp)) { content() }
 }
 
@@ -92,8 +92,8 @@ fun AutoSaveButton(app: AppState, cid: String) {
 fun ChannelDownloadActions(app: AppState, channelId: String, onSelect: () -> Unit) {
     if (!app.platform.canDownload || channelId.isEmpty()) return
     var confirmAll by androidx.compose.runtime.remember(channelId) { androidx.compose.runtime.mutableStateOf(false) }
-    OutlinedButton(onClick = { confirmAll = true }) { Text("Save all videos") }
-    OutlinedButton(onClick = onSelect) { Text("Select videos") }
+    FilledTonalButton(onClick = { confirmAll = true }) { Text("Save all videos") }
+    FilledTonalButton(onClick = onSelect) { Text("Select videos") }
     if (confirmAll) AlertDialog(
         onDismissRequest = { confirmAll = false },
         title = { Text("Save all videos?") },

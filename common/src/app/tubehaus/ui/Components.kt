@@ -327,7 +327,7 @@ fun Thumb(v: Video, app: AppState, modifier: Modifier = Modifier, rounded: Int =
             Text(
                 label,
                 color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.align(Alignment.BottomEnd).padding(if (rounded >= 12) 8.dp else 4.dp)
+                modifier = Modifier.align(Alignment.BottomEnd).padding(if (rounded >= 12 || rounded == 0) 8.dp else 4.dp)
                     .background(if (v.live) Red else Color(0xB3000000), RoundedCornerShape(6.dp))
                     .padding(horizontal = 6.dp, vertical = 2.dp),
             )
@@ -397,14 +397,15 @@ fun VideoCard(v: Video, app: AppState, queue: List<Video> = emptyList()) {
     // as the web app 1.0 draws them: a rounded picture (on a phone inside the page's 12dp margin,
     // one video per row), the avatar lined up with its edge, a bold title, the rows well apart
     val phone = LocalCompact.current
-    Column(Modifier.fillMaxWidth().padding(horizontal = if (phone) 12.dp else 0.dp)
+    Column(Modifier.fillMaxWidth()
         .let { if (selection == null) it.warmOnPress(app, v) else it }
         .tvClickable(RoundedCornerShape(18.dp), onLongClick = if (selection == null) ({ menu.value = true }) else null) {
             if (selection == null) app.watch(v, queue) else if (selection.allows(v)) selection.toggle(v)
         }.padding(bottom = if (phone) 22.dp else 32.dp)
         .let { m -> if (app.store.settings.value.dimWatched && app.current == Screen.Subs && app.store.lib.state.value.hist.any { it.id == v.id }) m.alpha(0.45f) else m }) {
-        if (selection != null || !app.store.settings.value.hideThumbs) Thumb(v, app, Modifier.fillMaxWidth(), rounded = 16)
-        Row(Modifier.padding(top = if (phone) 10.dp else 12.dp)) {
+        // a phone: the picture square and from edge to edge of the screen, as YouTube's
+        if (selection != null || !app.store.settings.value.hideThumbs) Thumb(v, app, Modifier.fillMaxWidth(), rounded = if (phone) 0 else 16)
+        Row(Modifier.padding(top = if (phone) 10.dp else 12.dp).padding(horizontal = if (phone) 12.dp else 0.dp)) {
             if (v.channelId.isNotEmpty()) {
                 Avatar(channelAvatar(app, v.channelId, v.avatar), 36,
                     Modifier.notOnTv().clickable(enabled = selection == null) { app.go(Screen.Channel(v.channelId, v.author)) })
@@ -837,8 +838,7 @@ fun GroupLabel(text: String) = SectionLabel(text, Modifier.padding(start = 4.dp)
 @Composable
 fun RowGroup(modifier: Modifier = Modifier, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
     Column(
-        modifier.padding(horizontal = 12.dp).fillMaxWidth().clip(RoundedCornerShape(24.dp)),
-        verticalArrangement = Arrangement.spacedBy(2.dp),
+        modifier.padding(horizontal = 4.dp).fillMaxWidth(),
         content = content,
     )
 }
@@ -851,11 +851,12 @@ fun GroupRow(
 ) {
     val c = MaterialTheme.colorScheme
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(c.surfaceContainer)
-            .tvClickable(RoundedCornerShape(6.dp), onClick = onClick).padding(horizontal = 18.dp, vertical = if (sub.isEmpty()) 18.dp else 12.dp),
+        Modifier.fillMaxWidth()
+            .tvClickable(RoundedCornerShape(12.dp), onClick = onClick).padding(horizontal = 18.dp, vertical = if (sub.isEmpty()) 18.dp else 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, null, Modifier.size(24.dp), tint = accent)
+        // black or white by the page, never the accent
+        Icon(icon, null, Modifier.size(24.dp), tint = c.onSurface)
         Column(Modifier.weight(1f).padding(start = 18.dp, end = 8.dp)) {
             Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (sub.isNotEmpty()) Text(sub, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)

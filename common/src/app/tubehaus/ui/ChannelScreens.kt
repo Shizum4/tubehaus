@@ -34,7 +34,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.Tab
@@ -229,7 +229,7 @@ private fun ChannelHeader(app: AppState, id: String, name: String, h: ChannelPag
             SubscribeButton(id, h?.name ?: name, h?.avatar ?: "", app)
             AutoSaveButton(app, id)
             ChannelDownloadActions(app, id, onSelect)
-            OutlinedButton(onClick = { app.share(h?.name ?: name, channelLink(id, h?.handle ?: "")) },
+            FilledTonalButton(onClick = { app.share(h?.name ?: name, channelLink(id, h?.handle ?: "")) },
                 contentPadding = PaddingValues(horizontal = 14.dp), modifier = Modifier.height(36.dp)) {
                 Icon(Sym.Share.outline, null, Modifier.size(18.dp))
                 Text(tr("Share"), fontSize = 14.sp, modifier = Modifier.padding(start = 6.dp))

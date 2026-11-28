@@ -1418,7 +1418,7 @@ private val LocalSegmented = androidx.compose.runtime.compositionLocalOf { false
 @Composable
 private fun SheetGroup(app: AppState, content: @Composable () -> Unit) {
     if (!app.platform.touch || app.platform.tv) { content(); return }
-    Column(Modifier.padding(horizontal = 12.dp).fillMaxWidth().clip(RoundedCornerShape(24.dp)), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    Column(Modifier.padding(horizontal = 4.dp).fillMaxWidth()) {
         androidx.compose.runtime.CompositionLocalProvider(LocalSegmented provides true) { content() }
     }
 }
@@ -1432,8 +1432,8 @@ private fun SheetLine(onClick: () -> Unit, content: @Composable androidx.compose
     val seg = LocalSegmented.current
     androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides if (focused) cs.surface else androidx.compose.material3.LocalContentColor.current) {
         Row(
-            Modifier.fillMaxWidth().then(if (seg) Modifier.clip(RoundedCornerShape(6.dp)) else Modifier.padding(horizontal = 8.dp).clip(RoundedCornerShape(12.dp)))
-                .background(if (focused) cs.onSurface else if (seg) cs.surfaceContainerHigh else Color.Transparent)
+            Modifier.fillMaxWidth().then(if (seg) Modifier.clip(RoundedCornerShape(12.dp)) else Modifier.padding(horizontal = 8.dp).clip(RoundedCornerShape(12.dp)))
+                .background(if (focused) cs.onSurface else Color.Transparent)
                 .clickable(src, androidx.compose.foundation.LocalIndication.current, onClick = onClick)
                 .padding(horizontal = 12.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -1444,7 +1444,7 @@ private fun SheetLine(onClick: () -> Unit, content: @Composable androidx.compose
 @Composable
 private fun SheetRow(icon: ImageVector, label: String, value: String, onClick: () -> Unit) {
     SheetLine(onClick) { focused ->
-        Icon(icon, null, tint = if (LocalSegmented.current && !focused) accent else androidx.compose.material3.LocalContentColor.current)
+        Icon(icon, null, tint = androidx.compose.material3.LocalContentColor.current)
         Text(label, Modifier.weight(1f).padding(start = 20.dp), style = MaterialTheme.typography.bodyLarge, maxLines = 1, softWrap = false)
         // the value stays on one line and gives way first (a long audio track name squeezed the label, #70)
         Text(value, Modifier.padding(start = 12.dp).widthIn(max = 170.dp), maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -1565,10 +1565,9 @@ private fun UpNextCard(app: AppState, n: Video, fullscreen: Boolean) {
             }
             Spacer(Modifier.height(14.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                androidx.compose.material3.OutlinedButton(
+                androidx.compose.material3.FilledTonalButton(
                     onClick = { app.playback.cancelUpNext() },
-                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x66FFFFFF)),
-                    colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
+                    colors = androidx.compose.material3.ButtonDefaults.filledTonalButtonColors(containerColor = Color(0x33FFFFFF), contentColor = Color.White),
                 ) { Text(tr("Cancel")) }
                 androidx.compose.material3.Button(
                     onClick = { app.playback.playUpNext() },

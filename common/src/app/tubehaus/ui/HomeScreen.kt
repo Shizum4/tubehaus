@@ -24,7 +24,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -68,7 +68,7 @@ object HomeCtl {
 fun HomeScreen(app: AppState) {
     val online by app.platform.online.collectAsState()
     if (!online) {
-        DownloadsScreen(app, offlineHome = true)
+        OfflineHome(app)
         return
     }
     Column(Modifier.fillMaxSize()) {
@@ -140,7 +140,7 @@ private fun HomeContent(app: AppState) {
             error = e.message ?: tr("Something went wrong")
         } finally { loading = false }
     }
-    LaunchedEffect(key, recent) {
+    LaunchedEffect(key) {
         if (HomeCache.key != key) {
             HomeCache.key = key
             HomeCache.items.clear()
@@ -155,7 +155,8 @@ private fun HomeContent(app: AppState) {
                 }
             }
         }
-        if (HomeCache.items.isEmpty() || HomeCache.recent != recent || Sys.nowMs() - HomeCache.at > 5 * 60_000) load(false)
+        // coming back from a video leaves the feed as it was; a new one only after a long time away
+        if (HomeCache.items.isEmpty() || Sys.nowMs() - HomeCache.at > 2 * 60 * 60_000) load(false)
     }
     // the chip already chosen, tapped again, brings a fresh feed (as does the refresh at the end)
     HomeCtl.fresh = { app.rec.clearCache(); scope.launch { load(false) }; Unit }
@@ -292,7 +293,7 @@ fun TopicPicker(app: AppState, done: () -> Unit) {
                 onClick = { Learn.pickTopics(app.store, picked.toList()); done() },
                 enabled = picked.isNotEmpty(), modifier = Modifier.padding(top = 24.dp),
             ) { Text(tr("Continue")) }
-            OutlinedButton(onClick = { app.go(Screen.Settings) }, modifier = Modifier.padding(top = 8.dp), border = BorderStroke(0.dp, MaterialTheme.colorScheme.background)) {
+            FilledTonalButton(onClick = { app.go(Screen.Settings) }, modifier = Modifier.padding(top = 8.dp)) {
                 Text(tr("Import subscriptions from another app"))
             }
         }
@@ -312,7 +313,7 @@ fun LanguagePicker(app: AppState) {
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 for ((code, name) in LANGS) {
-                    OutlinedButton(onClick = { app.store.settings.update { it.copy(lang = code) } }) { Text(name) }
+                    FilledTonalButton(onClick = { app.store.settings.update { it.copy(lang = code) } }) { Text(name) }
                 }
             }
         }

@@ -15,7 +15,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -212,7 +212,7 @@ fun NearbyBanner(app: AppState) {
                 Text(now.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(durationMs(now.posMs) + " / " + durationMs(now.lenMs), style = MaterialTheme.typography.labelSmall, color = c.onSurfaceVariant)
             }
-            if (!phone) OutlinedButton(onClick = { remote = d }, modifier = Modifier.padding(end = 8.dp)) { Text(tr("Remote")) }
+            if (!phone) FilledTonalButton(onClick = { remote = d }, modifier = Modifier.padding(end = 8.dp)) { Text(tr("Remote")) }
             Button(onClick = { app.near.takeOver(d) }) { Text(tr("Watch here")) }
         }
         if (phone) TextButton(onClick = { remote = d }, modifier = Modifier.padding(start = 12.dp)) { Text(tr("Use as remote")) }
