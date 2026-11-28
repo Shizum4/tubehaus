@@ -52,13 +52,15 @@ routes.push(
 function applyTheme() {
   // following the system: the light or dark theme picked for it (#78)
   const stored = settings.theme;
-  const dark = stored === "dark" || stored === "spatial" ||
+  const amoled = stored === "amoled";
+  const dark = amoled || stored === "dark" || stored === "spatial" ||
     (stored === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
+  document.documentElement.classList.toggle("amoled", amoled);
   document.documentElement.dataset.theme = dark ? "dark" : "light";
   document.documentElement.dataset.look = "1";
   const color = ACCENTS.find(([id]) => id === settings.accentName) || ACCENTS[0];
   document.documentElement.style.setProperty("--hi-accent", color[dark ? 3 : 2]);
-  $('meta[name="theme-color"]').content = dark ? "#171413" : "#fbfaf9";
+  $('meta[name="theme-color"]').content = amoled ? "#000000" : dark ? "#171413" : "#fbfaf9";
 }
 applyTheme();
 matchMedia("(prefers-color-scheme: light)").addEventListener("change", applyTheme);

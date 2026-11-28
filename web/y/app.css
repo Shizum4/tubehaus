@@ -1878,6 +1878,10 @@ html:not(.tv) .grow .gic { background: none; width: 26px; height: 26px; color: v
 :root[data-theme="dark"]:not(.spatial), :root[data-theme="dark"]:not(.spatial)[data-look="2"] {
   --bg: #171413; --bg2: #201b19; --box: #2a231f; --chip: #302723; --chip-h: #42332b; --line: #362b25;
 }
+:root[data-theme="dark"].amoled {
+  --bg: #000; --bg2: #000; --input: #080808; --box: #121212; --box2: #191919;
+  --line: #262626; --chip: #1c1c1c; --chip-h: #2b2b2b; --hover: #191919; --pop: #121212;
+}
 .logo .logo-ic { width: 25px; height: 25px; }
 .logo #region { display: none; }
 .no-subs [data-r="subs"], .no-subs #guide .g-subs, .no-notifications #bell { display: none !important; }

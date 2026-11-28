@@ -20,7 +20,8 @@
   // apply the theme early so the first paint does not flash white
   try { var s = JSON.parse(localStorage.getItem("yt.settings") || "{}"), t = s.theme || "system";
     if (t === "system") t = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
-    document.documentElement.dataset.theme = t === "dark" || t === "spatial" ? "dark" : "light";
+    document.documentElement.classList.toggle("amoled", t === "amoled");
+    document.documentElement.dataset.theme = t === "dark" || t === "spatial" || t === "amoled" ? "dark" : "light";
     document.documentElement.dataset.look = "1";
     if (s.hideLogo) document.documentElement.classList.add("no-logo"); } catch (e) { }
 </script>

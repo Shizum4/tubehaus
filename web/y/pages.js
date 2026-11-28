@@ -766,7 +766,7 @@ export function settingsPage(page) {
     `],
     ["look", "dark", $t("모양"), `
       ${row(langLabel(), sel("lang", [["auto", $t("자동 (브라우저 언어)")], ...LANGS]))}
-      ${row($t("테마"), sel("theme", [["system", "System"], ["light", "Light"], ["dark", "Dark"]]), "Follow your device or pick a fixed appearance")}
+      ${row($t("테마"), sel("theme", [["system", "System"], ["light", "Light"], ["dark", "Dark"], ["amoled", "AMOLED"]]), "Follow your device or pick a fixed appearance")}
       ${row("Accent color", `<div class="hikari-swatches" role="radiogroup" aria-label="Accent color">${ACCENTS.map(([id, label, light, dark]) =>
         `<label><input type="radio" data-k="accentName" name="hikari-accent" value="${id}" ${S.accentName === id ? "checked" : ""}><i style="--sample:${dark}"></i><span>${label}</span></label>`).join("")}</div>`, "", "wide")}
       ${tog("smart", $t("이 영상 한눈에"), $t("영상 아래에 자주 나오는 말과 중요한 순간 · 이 브라우저에서 자막으로 만들어요"))}
