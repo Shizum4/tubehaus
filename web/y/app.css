@@ -1887,13 +1887,13 @@ html:not(.tv) .grow .gic { background: none; width: 26px; height: 26px; color: v
 .logo #region { display: none; }
 .no-subs [data-r="subs"], .no-subs #guide .g-subs, .no-notifications #bell { display: none !important; }
 
-/* Desktop navigation occupies its own column. The search bar and page remain interactive. */
+/* Desktop navigation occupies its own column and overlays the watch page. */
 @media (min-width: 960px) {
   body.guide-open:not([data-route="watch"]) { padding-left: var(--guide); }
-  body.guide-open[data-route="watch"] { padding-left: var(--guide) !important; }
   body.guide-open .chips { left: var(--guide); }
   body.guide-open #mguide, body.guide-open #scrim { display: none; }
   #guide { top: var(--mast); padding-top: 0; border-right: 1px solid var(--line); }
+  body:not(.guide-motion) #guide { transition: none; }
   #guide .g-head { display: none; }
   #mast, #mguide, #guide { background: var(--bg); backdrop-filter: none; }
   html #page .chips:not(.small) { background: var(--bg); -webkit-backdrop-filter: none; backdrop-filter: none; }

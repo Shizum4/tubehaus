@@ -990,10 +990,10 @@ export class Player {
     let lastTap = 0, tapT, taps = 0, tapSide = 0;
     r.addEventListener("click", (e) => {
       if (swallow) { swallow = false; return; }
+      if (this.mode === "mini") return;
       if (e.target.closest(".ytp-bottom,.ytp-menu,.ytp-ctx,.ytp-end,.ytp-err,.ytp-center button,.ytp-skipbtn,.ytp-top")) return;
       if (this.menuOpen || this.ctxOpen) { this.closeMenu(); this.closeCtx(); return; }
       if (this.autoMuted) { this.unmute(); return; }
-      if (this.mode === "mini") { return; }
       if (this.mode === "shorts") { this.toggle(); return; }
       if (!isTouch) {
         // desktop: single = play/pause, double = fullscreen

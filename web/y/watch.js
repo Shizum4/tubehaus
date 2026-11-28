@@ -131,7 +131,6 @@ player.video.addEventListener("play", syncMiniBtns);
 player.video.addEventListener("pause", syncMiniBtns);
 export function expandMini() {
   if (!W.id) return;
-  const t = Math.floor(player.video.currentTime);
   const plq = W.pl ? `&list=${encodeURIComponent(W.pl.id)}&index=${W.plIndex + 1}` : "";
   navigate(`/watch?v=${W.id}${plq}`);
 }
@@ -152,7 +151,9 @@ export function initMini() {
   m.querySelector(".mp-close").onclick = () => stopPlayer();
   m.querySelector(".mp-exp").onclick = () => expandMini();
   m.querySelector(".mp-info").onclick = () => expandMini();
-  m.querySelector(".mp-video").addEventListener("click", (e) => { if (!e.target.closest(".ytp-bottom,.ytp-unmute")) expandMini(); }, true);
+  m.querySelector(".mp-video").addEventListener("click", (e) => {
+    if (!e.target.closest(".ytp-bottom,.ytp-unmute")) expandMini();
+  });
 }
 
 // ---------------------------------------------------------------- watch page

@@ -503,8 +503,10 @@ export async function render() {
   for (const [re, fn, opt] of routes) {
     const m = path.match(re);
     if (!m) continue;
+    const previousRoute = state.route;
     state.route = opt?.name || "";
     document.body.dataset.route = state.route;
+    if (previousRoute !== state.route) dispatchEvent(new CustomEvent("routechange", { detail: previousRoute }));
     $$("#guide .gi, #mguide a, #bnav a").forEach((a) => a.classList.toggle("act", a.dataset.r === state.route));
     page.innerHTML = "";
     document.title = siteName();            // a page with a name of its own (a video, music) sets it again

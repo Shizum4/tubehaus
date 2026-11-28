@@ -233,17 +233,26 @@ if (window.navigation && "canGoForward" in navigation) {
   lit();
 }
 const desktopGuide = matchMedia("(min-width: 960px)");
-function setGuide(open) {
+function setGuide(open, animate = true) {
+  document.body.classList.toggle("guide-motion", animate);
   document.body.classList.toggle("guide-open", open);
   $("#guideBtn").setAttribute("aria-expanded", String(open));
   $("#guide").inert = !open;
-  if (desktopGuide.matches) local.set("desktopGuide", open);
 }
-$("#guideBtn").onclick = () => setGuide(!document.body.classList.contains("guide-open"));
+$("#guideBtn").onclick = () => {
+  const open = !document.body.classList.contains("guide-open");
+  setGuide(open);
+  if (desktopGuide.matches && state.route !== "watch") local.set("desktopGuide", open);
+};
 $("#scrim").onclick = () => setGuide(false);
 for (const button of $$("#guide .g-head button")) button.onclick = () => { setGuide(false); $("#guideBtn").focus(); };
-function restoreGuide() { setGuide(desktopGuide.matches && local.get("desktopGuide", false)); }
+function restoreGuide() {
+  setGuide(desktopGuide.matches && state.route !== "watch" && local.get("desktopGuide", false), false);
+}
 desktopGuide.addEventListener("change", restoreGuide);
+addEventListener("routechange", (e) => {
+  if (desktopGuide.matches && (state.route === "watch" || e.detail === "watch")) restoreGuide();
+});
 restoreGuide();
 addEventListener("click", (e) => {
   if (!desktopGuide.matches && e.target.closest("#guide a[data-nav]")) setGuide(false);
