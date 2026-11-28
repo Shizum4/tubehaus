@@ -147,15 +147,27 @@ class MainActivity : ComponentActivity() {
             state.scope.launch(kotlinx.coroutines.Dispatchers.IO) { app.tubehaus.engine.sabrCheck(check) { android.util.Log.i("THSABR", it) } }
             return
         }
+        // a video file: played here, whatever it is called
+        val data = i?.data
+        if (i?.action == Intent.ACTION_VIEW && data != null && (data.scheme == "content" || data.scheme == "file")) {
+            val name = runCatching {
+                if (data.scheme == "content") contentResolver.query(data, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                    if (c.moveToFirst()) c.getString(0) else null
+                } else null
+            }.getOrNull() ?: data.lastPathSegment?.substringAfterLast('/') ?: "Video"
+            runCatching { if (data.scheme == "content") contentResolver.takePersistableUriPermission(data, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+            state.watch(state.offline.playLocal(data.toString(), name.substringBeforeLast('.')))
+            return
+        }
         val text = when (i?.action) {
             Intent.ACTION_VIEW -> i.dataString
             Intent.ACTION_SEND -> i.getStringExtra(Intent.EXTRA_TEXT)
             else -> null
         } ?: return
         val url = Regex("https?://\\S+").find(text)?.value ?: return
-        if ("/shorts/" in url) return
         state.scope.launch {
-            val r = runCatching { YouTube.resolve(url) }.getOrNull() ?: return@launch
+            val r = runCatching { YouTube.resolve(url) }.getOrNull()
+            if (r == null) { state.toast("Couldn't open that link"); return@launch }
             when (r.first) {
                 "video" -> state.watch(Video(r.second, ""))
                 "playlist" -> state.go(Screen.Playlist(r.second))

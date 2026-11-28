@@ -35,6 +35,8 @@ interface Platform {
     val canPip: Boolean get() = false
     /** Android 12+: the system page where YouTube's addresses are switched on for this app ("Open by default") */
     val linkSettings: Boolean get() = false
+    /** Android 12+: Hikari is allowed to open YouTube links (Open by default); true where that is not asked */
+    val linksAllowed: Boolean get() = true
     fun openLinkSettings() {}
     fun startPip() {}
 

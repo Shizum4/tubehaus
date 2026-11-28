@@ -87,6 +87,7 @@ fun HomeScreen(app: AppState) {
                 }
             }
         }
+        LinkPrompt(app)
         Box(Modifier.weight(1f)) { HomeContent(app) }
     }
 }
@@ -359,6 +360,27 @@ fun Welcome(app: AppState) {
                 Text(tr("Choose a file"))
             }
             TextButton(onClick = { finish() }, modifier = Modifier.padding(top = 4.dp)) { Text(tr("Skip for now")) }
+        }
+    }
+}
+
+/** Android only lets an app open YouTube links once it is allowed in "Open by default": a card asks for it until it is (or is dismissed) */
+@Composable
+private fun LinkPrompt(app: AppState) {
+    val hidden = app.store.settings.state.collectAsState().value.linkPromptHidden
+    var needed by remember { mutableStateOf(app.platform.linkSettings && !app.platform.linksAllowed) }
+    // after the page is left with the switch on, the card goes by itself
+    LaunchedEffect(needed) { while (needed) { kotlinx.coroutines.delay(1500); if (app.platform.linksAllowed) needed = false } }
+    if (!needed || hidden) return
+    androidx.compose.material3.Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
+        Column(Modifier.padding(14.dp)) {
+            Text(tr("Open YouTube links in Hikari"), style = MaterialTheme.typography.titleMedium)
+            Text(tr("Android needs one switch: on the page that opens, turn on \"Open supported links\" and add the YouTube addresses."),
+                style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
+            Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.End) {
+                androidx.compose.material3.TextButton(onClick = { app.store.settings.update { it.copy(linkPromptHidden = true) } }) { Text(tr("Not now")) }
+                androidx.compose.material3.TextButton(onClick = { app.platform.openLinkSettings() }) { Text(tr("Open settings")) }
+            }
         }
     }
 }

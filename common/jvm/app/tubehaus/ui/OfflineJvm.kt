@@ -178,8 +178,22 @@ class Offline(private val app: AppState) {
         index.flushNow()
     }
 
+    /** videos opened from outside (a file manager's "Open with"): played from where they are, not saved */
+    private val opened = HashMap<String, Stream>()
+
+    fun playLocal(uri: String, title: String): Video {
+        val id = "file-" + Integer.toHexString(uri.hashCode())
+        opened[id] = Stream(
+            id = id, title = title, author = "", channelId = "", lengthSec = 0, views = 0,
+            description = "", keywords = emptyList(), live = false, hls = uri,
+            video = emptyList(), audio = emptyList(), captions = emptyList(), expiresAt = Long.MAX_VALUE, client = "offline",
+        )
+        return Video(id, title)
+    }
+
     /** a saved video as a stream for the player; null when it isn't saved (or its files are gone) */
     fun stream(id: String): Stream? {
+        opened[id]?.let { return it }
         val s = index.value.items[id] ?: return null
         val vf = File(dir, s.video.file)
         val af = File(dir, s.audio.file)

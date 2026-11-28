@@ -215,6 +215,16 @@ class AndroidPlatform(private val app: Application) : Platform {
             app.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)
     override fun startPip() { activity?.startPip() }
     override val linkSettings: Boolean get() = !tv && android.os.Build.VERSION.SDK_INT >= 31
+    override val linksAllowed: Boolean
+        get() {
+            if (android.os.Build.VERSION.SDK_INT < 31) return true
+            return runCatching {
+                val m = app.getSystemService(android.content.pm.verify.domain.DomainVerificationManager::class.java)
+                val hosts = m.getDomainVerificationUserState(app.packageName)?.hostToStateMap ?: return true
+                val on = setOf(android.content.pm.verify.domain.DomainVerificationUserState.DOMAIN_STATE_SELECTED, android.content.pm.verify.domain.DomainVerificationUserState.DOMAIN_STATE_VERIFIED)
+                hosts["www.youtube.com"] in on || hosts["youtu.be"] in on
+            }.getOrDefault(true)
+        }
     override fun openLinkSettings() {
         runCatching {
             app.startActivity(android.content.Intent(android.provider.Settings.ACTION_APP_OPEN_BY_DEFAULT_SETTINGS,

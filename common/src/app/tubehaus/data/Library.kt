@@ -190,6 +190,8 @@ data class Settings(
     val offlineDir: String = "",
     /** a download is deleted from the device once the video has been watched to its end */
     val removeWatched: Boolean = false,
+    /** the card on Home asking to allow YouTube links was dismissed */
+    val linkPromptHidden: Boolean = false,
     /** the downloads that stay although they were watched (More → Keep after watching) */
     val keepDownloads: Set<String> = emptySet(),
     /** desktop: the sound output mpv plays to (a name from its list); "" = the system's default */
