@@ -93,7 +93,6 @@ fun ChannelDownloadActions(app: AppState, channelId: String, onSelect: () -> Uni
     if (!app.platform.canDownload || channelId.isEmpty()) return
     var confirmAll by androidx.compose.runtime.remember(channelId) { androidx.compose.runtime.mutableStateOf(false) }
     FilledTonalButton(onClick = { confirmAll = true }) { Text("Save all videos") }
-    FilledTonalButton(onClick = onSelect) { Text("Select videos") }
     if (confirmAll) AlertDialog(
         onDismissRequest = { confirmAll = false },
         title = { Text("Save all videos?") },

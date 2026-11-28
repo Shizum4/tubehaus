@@ -316,9 +316,6 @@ private fun Shell(app: AppState) {
         topBar = { if (showTop) AnimatedVisibility(navShown || !autoHide, enter = expandVertically(), exit = shrinkVertically()) { TopBar(app, if (railCollapsed) unfold else if (deskBar) fold else null, page = cur, depth = if (sheet) app.stack.count { it !is Screen.Watch } else app.stack.size) } },
         bottomBar = {
             Column(Modifier.onSizeChanged { barPx = it.height }) {
-                if (app.platform.name == "android" && !app.platform.tv && cur != Screen.Downloads && now !is Screen.Watch) {
-                    DownloadProgressBanner(app)
-                }
                 // the mini player rises from the bottom edge and sinks back into it (phones, tablets, TVs;
                 // the desktop has a floating one with the picture, below)
                 AnimatedVisibility(
@@ -439,9 +436,6 @@ private fun Shell(app: AppState) {
         }
     }
     if (sheet && cur !is Screen.Shorts) WatchSheet(app, expanded = now is Screen.Watch, barPx = barPx)
-    if (now is Screen.Watch && app.platform.name == "android" && !app.platform.tv) {
-        Box(Modifier.align(Alignment.BottomCenter)) { DownloadProgressBanner(app) }
-    }
     }
 }
 

@@ -244,6 +244,8 @@ class MainActivity : ComponentActivity() {
         tube.platform.monitorInternet(true)
         // opening the app again (it often stays alive in the background): look for a new version
         state.checkForUpdates()
+        // a download deleted from the folder by hand is no longer "downloaded"; a video put there is
+        state.offline.refresh()
         // and what the other devices changed, when a server is connected
         state.sync.foreground = true
         state.sync.refreshSoon()

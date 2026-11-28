@@ -268,47 +268,57 @@ fun DownloadFolder(app: AppState) {
     if (browsing) app.platform.FolderBrowser(folder) { picked -> browsing = false; if (picked != null) move(picked) }
 }
 
-/** Library → Downloads: what is being saved, and what is saved (it plays without internet). */
+/** Library → Downloads: what is being saved or failed on top, then what is saved (it plays without internet). Press a video for a while to tick several. */
 @Composable
 fun DownloadsScreen(app: AppState, offlineHome: Boolean = false) {
     val saved by app.offline.saved.collectAsState()
     val tasks by app.offline.tasks.collectAsState()
-    val active = tasks.filter { it.state == DownloadState.RUNNING || it.state == DownloadState.QUEUED }
-    val failed = tasks.filter { it.state == DownloadState.FAILED }
-    val completed = tasks.asReversed().filter { it.state == DownloadState.DONE || it.state == DownloadState.CANCELLED }.take(60)
+    // a video deleted from the folder by hand is no longer listed; one put there by hand is
+    LaunchedEffect(Unit) { app.offline.refresh() }
+    val pending = tasks.filter { it.state != DownloadState.DONE }
     val items = saved.items.values.sortedByDescending { it.at }
     var note by remember { mutableStateOf("") }
+    // "pending" or "saved": the question "remove all of these?" is open
+    var confirm by remember { mutableStateOf("") }
+    val ctl = remember { SelectionController() }
+    SelectionScope(app, ctl) {
+    Column(Modifier.fillMaxSize()) {
+        if (ctl.active) {
+            val ids = ctl.selected.keys.toSet()
+            val retryable = pending.any { it.video.id in ids }
+            SelectionBar(app, ctl, standard = false, extra = listOfNotNull(
+                (tr("Retry") to { vs: List<Video> -> app.offline.retryAll(vs.map { it.id }) }).takeIf { retryable },
+                tr("Remove") to { vs: List<Video> -> app.offline.removeAll(vs.map { it.id }) },
+            ))
+        }
     LazyColumn(Modifier.fillMaxSize()) {
         item {
-            Row(Modifier.fillMaxWidth().padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                SectionTitle(if (offlineHome) tr("Offline downloads") else tr("Downloads"), Modifier.weight(1f))
-                if (!offlineHome && completed.isNotEmpty()) TextButton(onClick = { app.offline.clearFinished() }) { Text("Clear finished") }
-            }
+            SectionTitle(tr("Downloads"))
             Text(
                 if (items.isEmpty()) tr("Videos you download play here without internet.")
                 else tr("{n} videos · {s} on this device").replace("{n}", "${items.size}").replace("{s}", sizeText(items.sumOf { it.size })),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp),
             )
-            // desktop: where the files are, and a button to keep them somewhere else
+            // where the files are, and a button to keep them somewhere else
             if (app.platform.canPickFolder || app.platform.canChooseFolder) DownloadFolder(app)
             if (note.isNotEmpty()) Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp))
         }
-        if (!offlineHome && active.isNotEmpty()) item { SectionTitle("In progress · ${active.size}") }
-        items(if (offlineHome) emptyList() else active, key = { "a" + it.video.id }) { task ->
-            DownloadTaskRow(app, task)
-        }
-        if (!offlineHome && failed.isNotEmpty()) item {
+        if (pending.isNotEmpty()) item {
             Row(Modifier.fillMaxWidth().padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                SectionTitle("Failed · ${failed.size}", Modifier.weight(1f))
-                TextButton(onClick = { app.offline.retryFailed() }) { Text("Retry all") }
+                SectionTitle(tr("Downloading and failed") + " · ${pending.size}", Modifier.weight(1f))
+                TextButton(onClick = { app.offline.retryAll() }) { Text(tr("Retry all")) }
+                TextButton(onClick = { confirm = "pending" }) { Text(tr("Remove all")) }
             }
         }
-        items(if (offlineHome) emptyList() else failed, key = { "f" + it.video.id }) { task -> DownloadTaskRow(app, task) }
-        if (!offlineHome && completed.isNotEmpty()) item { SectionTitle("Finished") }
-        items(if (offlineHome) emptyList() else completed, key = { "d" + it.video.id }) { task -> DownloadTaskRow(app, task) }
-        if (items.isNotEmpty()) item { SectionTitle("On this device") }
+        items(pending, key = { "p" + it.video.id }) { task -> DownloadTaskRow(app, task, ctl) }
+        if (items.isNotEmpty()) item {
+            Row(Modifier.fillMaxWidth().padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                SectionTitle(tr("Downloaded") + " · ${items.size}", Modifier.weight(1f))
+                TextButton(onClick = { confirm = "saved" }) { Text(tr("Remove all")) }
+            }
+        }
         items(items, key = { "s" + it.id }) { s ->
             VideoRow(s.asVideo(), app, extra = listOfNotNull(
                 tr("Remove download") to { app.offline.remove(s.id) },
@@ -318,34 +328,36 @@ fun DownloadsScreen(app: AppState, offlineHome: Boolean = false) {
                 } else null,
             ))
             Text(
-                listOfNotNull("${s.video.height}p", s.audioName.ifEmpty { null }, s.caption?.name, sizeText(s.size)).joinToString(" · "),
+                listOfNotNull(if (s.video.height > 0) "${s.video.height}p" else null, s.audioName.ifEmpty { null }, s.caption?.name, sizeText(s.size)).joinToString(" · "),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(start = 16.dp, bottom = 6.dp),
             )
         }
     }
-}
-
-@Composable
-internal fun DownloadProgressBanner(app: AppState) {
-    val tasks by app.offline.tasks.collectAsState()
-    val active = tasks.filter { it.state == DownloadState.QUEUED || it.state == DownloadState.RUNNING }
-    val task = active.firstOrNull { it.state == DownloadState.RUNNING } ?: active.firstOrNull() ?: return
-    val progress = app.offline.progress[task.video.id]
-    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerHigh)
-        .clickable { app.go(Screen.Downloads) }.padding(horizontal = 12.dp, vertical = 6.dp)) {
-        val label = if (active.size > 1) "Downloads · ${active.size} active" else
-            if (task.state == DownloadState.RUNNING) "Downloading · ${task.video.title}" else "Download queued"
-        Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (progress == null || progress <= 0f) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 4.dp))
-        else LinearProgressIndicator(progress = { progress.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
+    }
+    }
+    if (confirm.isNotEmpty()) {
+        val ids = if (confirm == "pending") pending.map { it.video.id } else items.map { it.id }
+        AlertDialog(
+            onDismissRequest = { confirm = "" },
+            title = { Text(tr("Remove all {n} videos?").replace("{n}", "${ids.size}")) },
+            text = { Text(tr(if (confirm == "pending") "They stop and leave the list." else "Their files are deleted from this device.")) },
+            confirmButton = { TextButton(onClick = { app.offline.removeAll(ids); confirm = "" }) { Text(tr("Remove all"), color = MaterialTheme.colorScheme.error) } },
+            dismissButton = { TextButton(onClick = { confirm = "" }) { Text(tr("Cancel")) } },
+        )
     }
 }
 
 @Composable
-private fun DownloadTaskRow(app: AppState, task: DownloadTask) {
+private fun DownloadTaskRow(app: AppState, task: DownloadTask, ctl: SelectionController) {
     val video = task.video
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+    val selection = LocalVideoSelection.current
+    Row(
+        Modifier.fillMaxWidth().tvClickable(androidx.compose.foundation.shape.RoundedCornerShape(16.dp), onLongClick = { if (selection == null) ctl.begin(video) }) {
+            if (selection != null) ctl.toggle(video)
+        }.padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Thumb(video, app, Modifier.weight(0.3f), rounded = 8)
         Column(Modifier.weight(0.7f).padding(start = 12.dp)) {
             Text(video.title.ifBlank { video.id }, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -354,19 +366,19 @@ private fun DownloadTaskRow(app: AppState, task: DownloadTask) {
                 LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth().padding(top = 5.dp))
             }
             val label = when (task.state) {
-                DownloadState.QUEUED -> "Waiting"
-                DownloadState.RUNNING -> if (progress == 0f) "Starting…" else "${(progress * 100).toInt()}%"
-                DownloadState.DONE -> "Saved to this device"
+                DownloadState.QUEUED -> tr("Waiting")
+                DownloadState.RUNNING -> if (progress == 0f) tr("Starting...") else "${(progress * 100).toInt()}%"
+                DownloadState.DONE -> tr("Saved to this device")
                 DownloadState.FAILED -> task.error
-                DownloadState.CANCELLED -> "Cancelled"
+                DownloadState.CANCELLED -> tr("Cancelled")
             }
             Text(label, style = MaterialTheme.typography.bodySmall,
                 color = if (task.state == DownloadState.FAILED) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        when (task.state) {
-            DownloadState.QUEUED, DownloadState.RUNNING -> TextButton(onClick = { app.offline.cancel(video.id) }) { Text("Cancel") }
-            DownloadState.FAILED, DownloadState.CANCELLED -> TextButton(onClick = { app.offline.retry(video.id) }) { Text("Retry") }
-            DownloadState.DONE -> TextButton(onClick = { app.watch(video) }) { Text("Play") }
+        if (selection == null) when (task.state) {
+            DownloadState.QUEUED, DownloadState.RUNNING -> TextButton(onClick = { app.offline.cancel(video.id) }) { Text(tr("Cancel")) }
+            DownloadState.FAILED, DownloadState.CANCELLED -> TextButton(onClick = { app.offline.retry(video.id) }) { Text(tr("Retry")) }
+            DownloadState.DONE -> TextButton(onClick = { app.watch(video) }) { Text(tr("Play")) }
         }
     }
 }
@@ -375,8 +387,9 @@ private fun DownloadTaskRow(app: AppState, task: DownloadTask) {
 @Composable
 fun OfflineHome(app: AppState) {
     val saved by app.offline.saved.collectAsState()
+    LaunchedEffect(Unit) { app.offline.refresh() }
     val items = saved.items.values.sortedByDescending { it.at }.map { s ->
-        s.asVideo().copy(viewsText = listOf("${s.video.height}p", sizeText(s.size)).joinToString(" · "))
+        s.asVideo().copy(viewsText = listOfNotNull(if (s.video.height > 0) "${s.video.height}p" else null, sizeText(s.size)).joinToString(" · "))
     }
     if (items.isEmpty()) {
         Column { SectionTitle(tr("Offline downloads")); Empty(tr("Videos you download play here without internet.")) }

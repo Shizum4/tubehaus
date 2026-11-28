@@ -79,6 +79,8 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.material3.TextButton
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -312,11 +314,59 @@ fun titleOf(v: Video, app: AppState): String = branded(v, app)?.title?.ifEmpty {
 internal class VideoSelection(
     val selected: Map<String, Video>,
     val toggle: (Video) -> Unit,
+    /** every video can be ticked (to remove it), not only the ones that can be downloaded */
+    val all: Boolean = false,
 ) {
-    fun allows(video: Video) = !video.live && !video.short && !video.members
+    fun allows(video: Video) = all || (!video.live && !video.short && !video.members)
 }
 
 internal val LocalVideoSelection = androidx.compose.runtime.compositionLocalOf<VideoSelection?> { null }
+
+/**
+ * The videos ticked in a list. Pressing a video for a while starts it (channels, downloads, history,
+ * playlists), then a tap ticks or unticks; the last one unticked ends it. Not used in the Library's overview,
+ * where a long press is still the ⋮ menu.
+ */
+class SelectionController {
+    var active by androidx.compose.runtime.mutableStateOf(false)
+        private set
+    val selected = androidx.compose.runtime.mutableStateMapOf<String, Video>()
+    fun begin(v: Video) { active = true; selected[v.id] = v }
+    fun toggle(v: Video) { if (selected.remove(v.id) == null) selected[v.id] = v; if (selected.isEmpty()) active = false }
+    fun clear() { selected.clear(); active = false }
+}
+
+internal val LocalSelectable = androidx.compose.runtime.compositionLocalOf<SelectionController?> { null }
+
+/** a page whose videos can be ticked: long press starts it, Back ends it */
+@Composable
+internal fun SelectionScope(app: AppState, ctl: SelectionController, content: @Composable () -> Unit) {
+    BackHook(app, ctl.active) { ctl.clear() }
+    androidx.compose.runtime.CompositionLocalProvider(
+        LocalSelectable provides ctl,
+        LocalVideoSelection provides (if (ctl.active) VideoSelection(ctl.selected, ctl::toggle, all = true) else null),
+    ) { content() }
+}
+
+/** the bar over a list while videos are ticked: how many, Download, Save to playlist and what the page adds ([extra]) */
+@Composable
+internal fun SelectionBar(app: AppState, ctl: SelectionController, extra: List<Pair<String, (List<Video>) -> Unit>> = emptyList(), standard: Boolean = true) {
+    var saving by remember { mutableStateOf<List<Video>?>(null) }
+    val act = { f: (List<Video>) -> Unit -> f(ctl.selected.values.toList()); ctl.clear() }
+    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        IconButton(onClick = ctl::clear) { Icon(Sym.Close.fill, tr("Cancel")) }
+        Text(tr("{n} selected").replace("{n}", "${ctl.selected.size}"), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(end = 8.dp))
+        Row(Modifier.weight(1f).horizontalScroll(androidx.compose.foundation.rememberScrollState()), horizontalArrangement = Arrangement.End) {
+            if (standard && app.platform.canDownload) TextButton(onClick = { act { vs ->
+                val n = app.offline.startAll(vs.filter { !it.live && !it.short && !it.members }, app.store.settings.value.offlineHeight)
+                app.toast(if (n == 0) tr("Nothing new to download") else tr("{n} videos queued").replace("{n}", "$n"))
+            } }) { Text(tr("Download")) }
+            if (standard) TextButton(onClick = { saving = ctl.selected.values.toList() }) { Text(tr("Save to playlist")) }
+            for ((label, f) in extra) TextButton(onClick = { act(f) }) { Text(label) }
+        }
+    }
+    saving?.let { SaveListDialog(app, "", it) { saving = null; ctl.clear() } }
+}
 
 /** Thumbnail with the length badge and a red bar for how much you've watched. */
 @Composable
@@ -330,6 +380,11 @@ fun Thumb(v: Video, app: AppState, modifier: Modifier = Modifier, rounded: Int =
             Img(art, Modifier.fillMaxSize().graphicsLayer { scaleX = 2.2f; scaleY = 2.2f }.blur(28.dp))
             Box(Modifier.fillMaxSize().background(Color(0x33000000)))
             Img(art, Modifier.fillMaxHeight().aspectRatio(1f).align(Alignment.Center))
+        } else if (v.id.startsWith("file-")) {
+            // a video file put in the download folder by hand: no picture of it on YouTube
+            Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
+                Icon(Sym.PlayArrow.fill, null, Modifier.size(36.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         } else {
             var failed by remember(v.id) { mutableStateOf(false) }
             AsyncImage(
@@ -398,7 +453,11 @@ fun VideoMenu(v: Video, app: AppState, extra: List<Pair<String, () -> Unit>> = e
             when {
                 app.offline.has(v.id) -> DropdownMenuItem(text = { Text(tr("Remove download")) }, leadingIcon = { Icon(Sym.Close.outline, null) }, onClick = { open = false; app.offline.remove(v.id) })
                 app.offline.downloading(v.id) -> DropdownMenuItem(text = { Text(tr("Cancel download")) }, leadingIcon = { Icon(Sym.Close.outline, null) }, onClick = { open = false; app.offline.cancel(v.id) })
-                !v.live && app.platform.canDownload -> DropdownMenuItem(text = { Text(tr("Download")) }, leadingIcon = { Icon(Sym.Download.outline, null) }, onClick = { open = false; app.offline.asking = v })
+                !v.live && app.platform.canDownload -> {
+                    // at once with the quality chosen last; "Download options" asks
+                    DropdownMenuItem(text = { Text(tr("Download")) }, leadingIcon = { Icon(Sym.Download.outline, null) }, onClick = { open = false; app.offline.start(v, app.store.settings.value.offlineHeight) })
+                    DropdownMenuItem(text = { Text(tr("Download options")) }, leadingIcon = { Icon(Sym.Tune.outline, null) }, onClick = { open = false; app.offline.asking = v })
+                }
             }
             KeepDownloadItem(app, v) { open = false }
             if (app.platform.name == "android") DropdownMenuItem(text = { Text(tr("Download with another app")) }, leadingIcon = { Icon(Sym.DownloadForOffline.outline, null) }, onClick = {
@@ -423,12 +482,13 @@ fun VideoCard(v: Video, app: AppState, queue: List<Video> = emptyList()) {
     val calm = app.store.settings.value.calm
     val menu = remember { mutableStateOf(false) }
     val selection = LocalVideoSelection.current
+    val selectable = LocalSelectable.current
     // as the web app 1.0 draws them: a rounded picture (on a phone inside the page's 12dp margin,
     // one video per row), the avatar lined up with its edge, a bold title, the rows well apart
     val phone = LocalCompact.current
     Column(Modifier.fillMaxWidth()
         .let { if (selection == null) it.warmOnPress(app, v) else it }
-        .tvClickable(RoundedCornerShape(18.dp), onLongClick = if (selection == null) ({ menu.value = true }) else null) {
+        .tvClickable(RoundedCornerShape(18.dp), onLongClick = if (selection == null) ({ val sel = selectable; if (sel != null) sel.begin(v) else menu.value = true }) else null) {
             if (selection == null) app.watch(v, queue) else if (selection.allows(v)) selection.toggle(v)
         }.padding(bottom = if (phone) 22.dp else 32.dp)
         .let { m -> if (app.store.settings.value.dimWatched && app.current == Screen.Subs && app.store.lib.state.value.hist.any { it.id == v.id }) m.alpha(0.45f) else m }) {
@@ -457,10 +517,14 @@ fun VideoRow(v: Video, app: AppState, queue: List<Video> = emptyList(), extra: L
     if (!app.kidsAllow(v.channelId)) return
     val calm = app.store.settings.value.calm
     val menu = remember { mutableStateOf(false) }
+    val selection = LocalVideoSelection.current
+    val selectable = LocalSelectable.current
     // a narrow column (a small window, a split screen): the picture gives way so the title stays readable
     androidx.compose.foundation.layout.BoxWithConstraints { val tw = minOf(thumbWidth, maxWidth * 0.42f)
     Row(
-        Modifier.fillMaxWidth().let { if (onClick == null) it.warmOnPress(app, v) else it }.tvClickable(RoundedCornerShape(16.dp), onLongClick = { menu.value = true }) { if (onClick != null) onClick() else app.watch(v, queue) }.padding(horizontal = 12.dp, vertical = 6.dp),
+        Modifier.fillMaxWidth().let { if (onClick == null) it.warmOnPress(app, v) else it }.tvClickable(RoundedCornerShape(16.dp), onLongClick = if (selection == null) ({ val sel = selectable; if (sel != null) sel.begin(v) else menu.value = true }) else null) {
+            if (selection != null) selection.toggle(v) else if (onClick != null) onClick() else app.watch(v, queue)
+        }.padding(horizontal = 12.dp, vertical = 6.dp),
     ) {
         // big: YouTube's search results on a computer, a large picture and a larger title beside it
         if (!app.store.settings.value.hideThumbs) Thumb(v, app, Modifier.width(tw), rounded = if (big) 18 else 12)
@@ -471,7 +535,7 @@ fun VideoRow(v: Video, app: AppState, queue: List<Video> = emptyList(), extra: L
             Text(v.details(app, calm), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
         }
-        VideoMenu(v, app, extra, openState = menu)
+        if (selection == null) VideoMenu(v, app, extra, openState = menu)
     }
     }
 }

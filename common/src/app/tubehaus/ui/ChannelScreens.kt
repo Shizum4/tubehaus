@@ -94,15 +94,7 @@ fun ChannelScreen(app: AppState, id: String, name: String) {
     var query by remember { mutableStateOf<String?>(null) }
     var draft by remember { mutableStateOf("") }
     var about by remember { mutableStateOf(false) }
-    var selecting by remember(id) { mutableStateOf(false) }
-    val selected = remember(id) { androidx.compose.runtime.mutableStateMapOf<String, Video>() }
-    fun stopSelecting() {
-        selecting = false
-        selected.clear()
-    }
-    val selection = if (selecting) VideoSelection(selected) { video ->
-        if (selected.remove(video.id) == null) selected[video.id] = video
-    } else null
+    val ctl = remember(id) { SelectionController() }
     head?.let { h -> if (about) ChannelAboutSheet(app, h) { about = false } }
     val tabs = head?.tabs.orEmpty().filter { it.kind != "store" && !(app.noShorts && it.kind == "shorts") }
     val kind = when {
@@ -121,7 +113,7 @@ fun ChannelScreen(app: AppState, id: String, name: String) {
         return c
     }
     val header: @Composable () -> Unit = {
-        ChannelHeader(app, id, name, head, onAbout = { about = true }, onSelect = { selecting = true })
+        ChannelHeader(app, id, name, head, onAbout = { about = true }, onSelect = {})
         if (searching) Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { searching = false; query = null; draft = "" }) { Icon(Sym.ArrowBack.outline, tr("Back")) }
             OutlinedTextField(
@@ -145,18 +137,8 @@ fun ChannelScreen(app: AppState, id: String, name: String) {
         }
     }
     Column(Modifier.fillMaxSize()) {
-        if (selection != null) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("${selected.size} selected", modifier = Modifier.weight(1f))
-                TextButton(onClick = ::stopSelecting) { Text(tr("Cancel")) }
-                TextButton(enabled = selected.isNotEmpty(), onClick = {
-                    val count = app.offline.startAll(selected.values.toList(), app.store.settings.value.offlineHeight)
-                    app.toast(if (count == 0) "Already saved or queued" else "Queued $count videos")
-                    stopSelecting()
-                }) { Text(tr("Download")) }
-            }
-        }
-        androidx.compose.runtime.CompositionLocalProvider(LocalVideoSelection provides selection) {
+        if (ctl.active) SelectionBar(app, ctl)
+        SelectionScope(app, ctl) {
             when (kind) {
                 "featured" -> ChannelHome(app, id, tab, ::load, header) { p -> tabs.firstOrNull { it.params == p }?.let(::pick) ?: run { tab = p } }
                 "posts" -> ChannelPosts(app, id, tab, ::load, header)
@@ -169,7 +151,7 @@ fun ChannelScreen(app: AppState, id: String, name: String) {
                     if (pager.items.isEmpty() && pager.error != null && head == null) Problem(pager.error!!) { scope.launch { pager.load() } }
                     else ItemGrid(
                         pager.items, app, loading = pager.loading, onEnd = { pager.loadMore() },
-                        rows = !selecting && kind in ROW_TABS,
+                        rows = kind in ROW_TABS,
                         header = {
                             Column {
                                 header()

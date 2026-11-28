@@ -658,14 +658,38 @@ private fun Actions(app: AppState, v: Video, has: (String) -> Boolean, phone: Bo
 }
 
 /** Download → the percentage while it saves → Downloaded (it plays without internet) */
+/**
+ * The download button: one tap saves it at once with the quality chosen last, a long press asks for the
+ * settings (quality, audio track, captions). While it downloads a circle fills, and a check marks it saved.
+ */
 @Composable
 private fun DownloadChip(app: AppState, v: Video, iconOnly: Boolean = false) {
     val saved by app.offline.saved.collectAsState()
+    val tasks by app.offline.tasks.collectAsState()
     val p = app.offline.progress[v.id]
-    when {
-        v.id in saved.items -> Chip(Sym.DownloadDone.fill, tr("Downloaded"), iconOnly) { app.go(Screen.Downloads) }
-        p != null -> Chip(Sym.Downloading.outline, (if (iconOnly) tr("Downloading") + " " else "") + "${(p * 100).toInt()}%", iconOnly) { app.go(Screen.Downloads) }
-        else -> Chip(Sym.Download.outline, tr("Download"), iconOnly) { app.offline.asking = v }
+    val waiting = tasks.any { it.video.id == v.id && (it.state == DownloadState.QUEUED || it.state == DownloadState.RUNNING) }
+    val done = v.id in saved.items
+    val label = when { done -> tr("Downloaded"); p != null || waiting -> if (p != null && p > 0f) "${(p * 100).toInt()}%" else tr("Downloading"); else -> tr("Download") }
+    Row(
+        Modifier.height(40.dp)
+            .tvClickable(RoundedCornerShape(20.dp), sink = 0.94f, onLongClick = { if (!done && !waiting && p == null) app.offline.asking = v }) {
+                when {
+                    done || waiting || p != null -> app.go(Screen.Downloads)
+                    else -> { app.offline.start(v, app.store.settings.value.offlineHeight) }
+                }
+            }.clip(RoundedCornerShape(20.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = if (iconOnly) 14.dp else 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(22.dp), contentAlignment = Alignment.Center) {
+            when {
+                done -> Icon(Sym.Check.fill, tr("Downloaded"), Modifier.size(20.dp))
+                p != null && p > 0f -> androidx.compose.material3.CircularProgressIndicator(progress = { p.coerceIn(0f, 1f) }, modifier = Modifier.size(20.dp), strokeWidth = 2.5.dp)
+                p != null || waiting -> androidx.compose.material3.CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.5.dp)
+                else -> Icon(Sym.Download.outline, tr("Download"), Modifier.size(20.dp))
+            }
+        }
+        if (!iconOnly) Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1, modifier = Modifier.padding(start = 6.dp))
     }
 }
 
@@ -1201,6 +1225,7 @@ private fun PlaylistPanel(app: AppState, onFold: (() -> Unit)?) {
     val state = androidx.compose.foundation.lazy.rememberLazyListState(initialFirstVisibleItemIndex = (at - 1).coerceAtLeast(0))
     var menu by remember { mutableStateOf(false) }
     var save by remember { mutableStateOf(false) }
+    val ctl = remember { SelectionController() }
     // videos saved with only their id (imported lists): what is on screen is asked for, a few at a time
     val filled = remember { androidx.compose.runtime.mutableStateMapOf<String, Video>() }
     val asked = remember { HashSet<String>() }
@@ -1218,6 +1243,7 @@ private fun PlaylistPanel(app: AppState, onFold: (() -> Unit)?) {
             }
         }
     }
+    SelectionScope(app, ctl) {
     Column(Modifier.fillMaxSize().background(c.background).navigationBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             // the name and the count take the room, so the X sits at the far end, over the ⋮ below
@@ -1228,7 +1254,10 @@ private fun PlaylistPanel(app: AppState, onFold: (() -> Unit)?) {
             }
             if (onFold != null) IconButton(onClick = onFold) { Icon(Sym.Close.fill, tr("Close")) }
         }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (ctl.active) SelectionBar(app, ctl, listOfNotNull(
+            (tr("Remove from queue") to { vs: List<Video> -> vs.forEach { pb.unqueue(it) } }).takeIf { pb.ownQueue },
+        ))
+        else Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { pb.loopList = !pb.loopList }) {
                 Icon(if (pb.loopList) Sym.Repeat.fill else Sym.Repeat.outline, tr("Repeat playlist"), tint = if (pb.loopList) c.primary else c.onSurface)
             }
@@ -1264,6 +1293,7 @@ private fun PlaylistPanel(app: AppState, onFold: (() -> Unit)?) {
             }
         }
     }
+    }
     if (save) SaveListDialog(app, pb.panelTitle, all) { save = false }
 }
 
@@ -1275,7 +1305,7 @@ private fun downloadAll(app: AppState, videos: List<Video>) {
 
 /** Save to playlist for a whole list: into one of your playlists, or a new one named like the list */
 @Composable
-private fun SaveListDialog(app: AppState, name: String, videos: List<Video>, dismiss: () -> Unit) {
+internal fun SaveListDialog(app: AppState, name: String, videos: List<Video>, dismiss: () -> Unit) {
     val lib by app.store.lib.state.collectAsState()
     var making by remember { mutableStateOf(false) }
     fun into(id: String) { for (v in videos) app.store.setInList(id, v, true); app.toast(tr("{n} videos saved").replace("{n}", "${videos.size}")); dismiss() }

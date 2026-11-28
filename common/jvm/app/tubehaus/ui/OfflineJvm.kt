@@ -20,6 +20,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.withContext
 import okhttp3.Request
 import okio.Path.Companion.toOkioPath
@@ -69,19 +70,22 @@ class Offline(private val app: AppState) {
         if (to.canonicalPath == from.canonicalPath) return@withContext true
         if (!to.isDirectory && !to.mkdirs() || !to.canWrite()) return@withContext false
         val moved = ArrayList<String>()
-        fun move(a: File, b: File) = a.renameTo(b) || runCatching { a.copyRecursively(b, overwrite = true) }.isSuccess && a.deleteRecursively()
-        for (id in index.value.items.keys) {
-            val a = File(from, id)
+        fun move(a: File, b: File): Boolean { b.parentFile?.mkdirs(); return a.renameTo(b) || runCatching { a.copyTo(b, overwrite = true) }.isSuccess && a.delete() }
+        // every file of every saved video (one flat file each, plus its captions)
+        val names = index.value.items.values.flatMap { listOfNotNull(it.video.file, it.audio.file, it.caption?.file) }.distinct()
+        for (name in names) {
+            val a = File(from, name)
             if (!a.exists()) continue
-            if (move(a, File(to, id))) moved += id
+            if (move(a, File(to, name))) moved += name
             else {
                 // put back what already went, so every video still plays from where the list says
-                File(to, id).deleteRecursively()
+                File(to, name).delete()
                 for (m in moved) move(File(to, m), File(from, m))
                 return@withContext false
             }
         }
         app.store.settings.update { it.copy(offlineDir = if (to.canonicalPath == home.canonicalPath) "" else to.absolutePath) }
+        refresh()
         true
     }
     val saved: StateFlow<OfflineIndex> get() = index.state
@@ -107,6 +111,71 @@ class Offline(private val app: AppState) {
         } }
         if (journal.value.any { it.state in activeStates }) app.platform.keepDownloadsRunning()
         pump()
+        refresh()
+    }
+
+    private val videoExt = setOf("mp4", "mkv", "webm", "m4v", "mov", "avi", "3gp", "ts")
+    private val unsafe = Regex("[\\/:*?\"<>|\\p{Cntrl}]")
+    /** "Title [id]": the name of a saved video's file in the folder (the id lets it be found again) */
+    private fun fileBase(title: String, id: String) = (unsafe.replace(title, "_").trim().take(100).ifEmpty { id }) + " [$id]"
+
+    /**
+     * Looks at the folder: a video whose file was deleted by hand is no longer "downloaded", videos saved
+     * the old way (a folder each) are put flat into the folder, and video files that were put there by
+     * hand show up as saved videos too.
+     */
+    fun refresh() {
+        io.launch {
+            runCatching { reconcile() }
+            runCatching { migrate() }
+            runCatching { scan() }
+        }
+    }
+
+    private fun reconcile() {
+        val gone = index.value.items.values.filter { !File(dir, it.video.file).isFile || !File(dir, it.audio.file).isFile }.map { it.id }
+        if (gone.isEmpty()) return
+        index.update { it.copy(items = it.items - gone.toSet()) }
+        journal.update { list -> list.filterNot { it.video.id in gone && it.state == DownloadState.DONE } }
+        index.flushNow()
+    }
+
+    private fun migrate() {
+        for (s in index.value.items.values.toList()) {
+            if ('/' !in s.video.file) continue
+            val ext = s.video.file.substringAfterLast('.')
+            val base = fileBase(s.title, s.id)
+            val out = File(dir, "$base.$ext")
+            try {
+                val v = File(dir, s.video.file)
+                if (s.video.file == s.audio.file) { if (!v.renameTo(out)) { v.copyTo(out, overwrite = true); v.delete() } }
+                else { Mux.join(v, File(dir, s.audio.file), out); v.delete(); File(dir, s.audio.file).delete() }
+                val cap = s.caption?.let { c ->
+                    val to = "$base.${c.lang}.vtt"
+                    val f = File(dir, c.file)
+                    if (f.isFile && (f.renameTo(File(dir, to)) || runCatching { f.copyTo(File(dir, to), true) }.isSuccess)) c.copy(file = to) else null
+                }
+                File(dir, s.id).deleteRecursively()
+                index.update { it.copy(items = it.items + (s.id to s.copy(
+                    video = s.video.copy(file = out.name, init = null, index = null), audio = s.audio.copy(file = out.name, init = null, index = null), caption = cap))) }
+            } catch (_: Exception) { out.delete() }
+        }
+        index.flushNow()
+    }
+
+    private fun scan() {
+        val known = index.value.items.values.flatMap { listOf(it.video.file, it.audio.file) }.toSet()
+        val files = dir.listFiles()?.filter { it.isFile && !it.name.startsWith(".") && it.extension.lowercase() in videoExt && it.name !in known }.orEmpty()
+        if (files.isEmpty()) return
+        val add = LinkedHashMap<String, SavedVideo>()
+        for (f in files) {
+            val base = f.nameWithoutExtension
+            val id = Regex("\\[([\\w-]{11})]$").find(base)?.groupValues?.get(1) ?: ("file-" + Integer.toHexString(f.name.hashCode()))
+            val saved = SavedFile(itag = 0, mime = "video/" + f.extension.lowercase(), codecs = "", size = f.length(), file = f.name)
+            add[id] = SavedVideo(id, base.removeSuffix(" [$id]").trim().ifEmpty { base }, "", "", 0, saved, saved, at = f.lastModified() / 1000)
+        }
+        index.update { cur -> cur.copy(items = cur.items + add.filterKeys { it !in cur.items }) }
+        index.flushNow()
     }
 
     /** a saved video as a stream for the player; null when it isn't saved (or its files are gone) */
@@ -171,11 +240,11 @@ class Offline(private val app: AppState) {
                     index.flushNow()
                     change(id, DownloadState.DONE)
                 } catch (e: CancellationException) {
-                    withContext(Dispatchers.IO + kotlinx.coroutines.NonCancellable) { File(dir, id).deleteRecursively() }
+                    withContext(Dispatchers.IO + kotlinx.coroutines.NonCancellable) { File(dir, ".$id").deleteRecursively() }
                     change(id, DownloadState.CANCELLED)
                     throw e
                 } catch (e: Exception) {
-                    withContext(Dispatchers.IO) { File(dir, id).deleteRecursively() }
+                    withContext(Dispatchers.IO) { File(dir, ".$id").deleteRecursively() }
                     change(id, DownloadState.FAILED, (e.message ?: "Download failed").take(240))
                 } finally {
                     progress.remove(id)
@@ -219,10 +288,33 @@ class Offline(private val app: AppState) {
         }
     }
 
-    fun remove(id: String) {
-        index.update { it.copy(items = it.items - id) }
-        journal.update { items -> items.filterNot { it.video.id == id } }
-        io.launch { File(dir, id).deleteRecursively() }
+    fun remove(id: String) = removeAll(listOf(id))
+
+    /** takes videos off the device: their files, and their lines in the list of downloads */
+    fun removeAll(ids: Collection<String>) {
+        val set = ids.toSet()
+        val gone = index.value.items.filterKeys { it in set }.values
+        jobs.filterKeys { it in set }.values.forEach { it.cancel() }
+        index.update { it.copy(items = it.items - set) }
+        journal.update { items -> items.filterNot { it.video.id in set } }
+        io.launch {
+            for (s in gone) {
+                for (f in listOfNotNull(s.video.file, s.audio.file, s.caption?.file).distinct()) File(dir, f).delete()
+                // the old layout: a folder for the video
+                if ('/' in s.video.file) File(dir, s.id).deleteRecursively()
+            }
+            for (id in set) File(dir, ".$id").deleteRecursively()
+        }
+    }
+
+    /** puts the downloads that failed, were cancelled or are stuck in the queue again; [ids] only those, null: all of them */
+    fun retryAll(ids: Collection<String>? = null) {
+        val want = journal.value.filter { it.state != DownloadState.DONE && (ids == null || it.video.id in ids) }
+        app.scope.launch {
+            // one that is running is stopped first, then it starts again from the top
+            for (t in want) jobs[t.video.id]?.cancelAndJoin()
+            enqueue(want.map { it.copy(state = DownloadState.QUEUED, error = "") })
+        }
     }
 
     // ------------------------------------------------------------------ downloading
@@ -232,20 +324,22 @@ class Offline(private val app: AppState) {
         if (s.live) error(tr("Live streams can't be downloaded"))
         val video = pickVideo(s.video, maxHeight) ?: error(tr("This video can't be downloaded"))
         val audio = pickAudio(s.audio, video, track) ?: error(tr("This video can't be downloaded"))
-        val folder = File(dir, v.id).apply { deleteRecursively(); mkdirs() }
+        val tmp = ".${v.id}"
+        val folder = File(dir, tmp).apply { deleteRecursively(); mkdirs() }
+        val base = fileBase(s.title.ifEmpty { v.title }, v.id)
         // the captions, cleaned as the player shows them; without them the video is still saved
         val cap = caption?.let { want ->
             runCatching {
                 val c = s.captions.firstOrNull { it.lang == want.lang && it.name == want.name } ?: want
                 val text = Vtt.clean(Net.get(YouTube.captionUrl(c)))
                 require("-->" in text)
-                val name = "${v.id}/captions.vtt"
+                val name = "$base.${c.lang}.vtt"
                 File(dir, name).writeText(text)
                 SavedCaption(c.lang, c.name, name)
             }.getOrNull()
         }
-        val vName = "${v.id}/video.${ext(video)}"
-        val aName = "${v.id}/audio.${ext(audio)}"
+        val vName = "$tmp/video.${ext(video)}"
+        val aName = "$tmp/audio.${ext(audio)}"
         val total = (video.contentLength + audio.contentLength).coerceAtLeast(1)
         var before = 0L
         val vSize = fetch(v.id, video, File(dir, vName)) { got -> report(v.id, (before + got).toFloat() / total) }
@@ -253,9 +347,9 @@ class Offline(private val app: AppState) {
         val aSize = fetch(v.id, audio, File(dir, aName)) { got -> report(v.id, (before + got).toFloat() / total) }
         if (!folder.isDirectory) error("folder gone")
         // always one file: the picture and the sound put together, the two parts removed
-        val oneName = "${v.id}/${v.id}.${ext(video)}"
+        val oneName = "$base.${ext(video)}"
         Mux.join(File(dir, vName), File(dir, aName), File(dir, oneName))
-        File(dir, vName).delete(); File(dir, aName).delete()
+        folder.deleteRecursively()
         val size = File(dir, oneName).length()
         return SavedVideo(
             id = v.id, title = s.title.ifEmpty { v.title }, author = s.author.ifEmpty { v.author },

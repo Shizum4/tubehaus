@@ -474,8 +474,11 @@ fun HistoryScreen(app: AppState) {
     var q by remember { mutableStateOf("") }
     var confirm by remember { mutableStateOf(false) }
     val list = lib.hist.filter { q.isBlank() || (it.title + " " + it.author).contains(q, ignoreCase = true) }
+    val ctl = remember { SelectionController() }
+    SelectionScope(app, ctl) {
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (ctl.active) SelectionBar(app, ctl, listOf(tr("Remove from history") to { vs -> vs.forEach { app.store.removeFromHistory(it.id) } }))
+        else Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             SearchField(q, { q = it }, tr("Search your history"), Modifier.weight(1f).padding(vertical = 6.dp))
             PillButton(tr("Clear all"), height = 40.dp, modifier = Modifier.padding(start = 8.dp)) { confirm = true }
         }
@@ -484,6 +487,7 @@ fun HistoryScreen(app: AppState) {
                 VideoRow(m.video(), app, extra = listOf(tr("Remove from history") to { app.store.removeFromHistory(m.id) }))
             }
         }
+    }
     }
     if (confirm) AlertDialog(
         onDismissRequest = { confirm = false },
@@ -522,6 +526,10 @@ fun LocalListScreen(app: AppState, key: String) {
             }
         }
     }
+    val ctl = remember(key) { SelectionController() }
+    SelectionScope(app, ctl) { Column(Modifier.fillMaxSize()) {
+    if (ctl.active) SelectionBar(app, ctl, listOf(tr("Remove from this list") to { vs -> vs.forEach { app.store.setInList(key, it, false) } }))
+    Box(Modifier.weight(1f)) {
     SplitList({ header(true) }) { inList -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = if (inList) 0.dp else 8.dp)) {
         if (inList) item { header(false) }
         if (items.isEmpty()) item { Empty(tr("Nothing here")) }
@@ -533,6 +541,8 @@ fun LocalListScreen(app: AppState, key: String) {
             }
             VideoRow(v, app, extra = extra) { app.watch(v, videos.drop(i + 1), title, videos) }
         }
+    } }
+    }
     } }
     if (rename && pl != null) NameDialog(tr("Rename playlist"), pl.title, { rename = false }) { app.store.renamePlaylist(key, it) }
     if (delete && pl != null) AlertDialog(
