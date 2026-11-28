@@ -1084,6 +1084,8 @@ internal fun Track(
     rail: Color = Color(0x44FFFFFF),
     rounded: Boolean = false,
 ) {
+    val drag by rememberUpdatedState(onDrag)
+    val done by rememberUpdatedState(onDone)
     var hover by remember { mutableStateOf(false) }
     var held by remember { mutableStateOf<Float?>(null) }
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
@@ -1113,7 +1115,7 @@ internal fun Track(
                     val down = awaitFirstDown()
                     down.consume()
                     var f = at(down.position.x)
-                    held = f; onDrag(f)
+                    held = f; drag(f)
                     if (down.type == androidx.compose.ui.input.pointer.PointerType.Touch) haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.GestureThresholdActivate)
                     while (true) {
                         val e = awaitPointerEvent()
@@ -1121,10 +1123,10 @@ internal fun Track(
                         if (!c.pressed) break
                         c.consume()
                         f = at(c.position.x)
-                        held = f; onDrag(f)
+                        held = f; drag(f)
                     }
                     held = null
-                    onDone(f)
+                    done(f)
                 }
             },
         contentAlignment = Alignment.CenterStart,
