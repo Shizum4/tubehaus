@@ -25,6 +25,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -325,47 +328,42 @@ fun LibraryScreen(app: AppState) {
     val saved by app.offline.saved.collectAsState()
     val busy = app.offline.progress.size
     fun videos(n: Int) = tr("{n} videos").replace("{n}", "$n")
+    val items = saved.items.values.sortedByDescending { it.at }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+        // like YouTube's You tab: three shelves that slide sideways, the arrow opens the whole list
         item {
-            ShelfTitle(tr("History"), Sym.History.outline, onMore = { app.go(Screen.History) })
+            ShelfTitle(tr("History"), onMore = { app.go(Screen.History) })
             if (lib.hist.isEmpty()) Text(tr("Videos you watch show up here"), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp))
             else LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 items(lib.hist.take(20), key = { it.id }) { m ->
-                    val v = m.video()
-                    val menu = remember { mutableStateOf(false) }
-                    Column(Modifier.width(196.dp).tvClickable(onLongClick = { menu.value = true }) { app.watch(v) }) {
-                        Box {
-                            if (!app.store.settings.value.hideThumbs) Thumb(v, app, Modifier.fillMaxWidth(), rounded = 16)
-                            Box(Modifier.align(Alignment.BottomEnd)) {
-                                VideoMenu(v, app, extra = listOf(tr("Remove from history") to { app.store.removeFromHistory(m.id) }), openState = menu, showButton = false)
-                            }
-                        }
-                        Text(v.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
-                        if (v.author.isNotEmpty()) Text(v.author, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
+                    ShelfVideo(m.video(), app, listOf(tr("Remove from history") to { app.store.removeFromHistory(m.id) }))
                 }
             }
         }
-        item { GroupLabel(tr("Your content")) }
         item {
-            RowGroup {
-                GroupRow(Sym.History.outline, tr("History"), videos(lib.hist.size)) { app.go(Screen.History) }
-                GroupRow(Sym.WatchLater.outline, tr("Watch later"), videos(lib.wl.size)) { app.go(Screen.Local("wl")) }
-                GroupRow(Sym.ThumbUp.outline, tr("Liked videos"), videos(lib.likes.size)) { app.go(Screen.Local("likes")) }
-                if (app.platform.canDownload) GroupRow(Sym.DownloadForOffline.outline, tr("Downloads"),
-                    videos(saved.items.size) + if (busy > 0) " (+$busy)" else "") { app.go(Screen.Downloads) }
-            }
-        }
-        item { GroupLabel(tr("Playlists")) }
-        item {
-            RowGroup {
-                for ((id, p) in lib.playlists.entries.sortedByDescending { it.value.updated }) {
-                    GroupRow(Sym.PlaylistPlay.outline, p.title, videos(p.items.size)) { app.go(Screen.Local(id)) }
+            ShelfTitle(tr("Playlists"), onMore = { app.go(Screen.Playlists) })
+            LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                item { ShelfList(app, Sym.WatchLater.outline, tr("Watch later"), lib.wl, videos(lib.wl.size)) { app.go(Screen.Local("wl")) } }
+                item { ShelfList(app, Sym.ThumbUp.outline, tr("Liked videos"), lib.likes, videos(lib.likes.size)) { app.go(Screen.Local("likes")) } }
+                items(lib.playlists.entries.sortedByDescending { it.value.updated }, key = { it.key }) { (id, p) ->
+                    ShelfList(app, Sym.PlaylistPlay.outline, p.title, p.items, videos(p.items.size)) { app.go(Screen.Local(id)) }
                 }
-                GroupRow(Sym.Add.outline, tr("New playlist"), arrow = false) { newPl = true }
+                item { ShelfList(app, Sym.Add.outline, tr("New playlist"), emptyList(), "") { newPl = true } }
+            }
+        }
+        if (app.platform.canDownload) item {
+            ShelfTitle(tr("Downloads"), onMore = { app.go(Screen.Downloads) }, end = {
+                if (busy > 0) Text("+$busy", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(end = 8.dp))
+            })
+            if (items.isEmpty()) Text(tr("Videos you download play here without internet."), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp))
+            else LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                items(items.take(20), key = { it.id }) { s ->
+                    ShelfVideo(s.asVideo(), app, listOf(tr("Remove download") to { app.offline.remove(s.id) }))
+                }
             }
         }
         item {
+            Spacer(Modifier.height(20.dp))
             RowGroup {
                 GroupRow(Sym.QueueMusic.outline, "Queue", "${app.playback.queue.size}") { app.queueOpen = true }
                 GroupRow(Sym.Settings.outline, tr("Settings")) { app.go(Screen.Settings) }
@@ -376,6 +374,56 @@ fun LibraryScreen(app: AppState) {
             RowGroup {
                 GroupRow(Sym.Psychology.outline, tr("What TubeHaus learned about you")) { app.go(Screen.Learned) }
                 GroupRow(Sym.SwapVert.outline, tr("Import and export")) { app.go(Screen.SettingsPage("data")) }
+            }
+        }
+    }
+    if (newPl) NameDialog(tr("New playlist"), "", { newPl = false }) { app.store.newPlaylist(it, null) }
+}
+
+/** a video of a Library shelf: the picture, the title and the channel; a long press opens its menu */
+@Composable
+private fun ShelfVideo(v: Video, app: AppState, extra: List<Pair<String, () -> Unit>>) {
+    val menu = remember { mutableStateOf(false) }
+    Column(Modifier.width(196.dp).tvClickable(onLongClick = { menu.value = true }) { app.watch(v) }) {
+        Box {
+            if (!app.store.settings.value.hideThumbs) Thumb(v, app, Modifier.fillMaxWidth(), rounded = 16)
+            Box(Modifier.align(Alignment.BottomEnd)) { VideoMenu(v, app, extra = extra, openState = menu, showButton = false) }
+        }
+        Text(v.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
+        if (v.author.isNotEmpty()) Text(v.author, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** a list of the Playlists shelf: the first video's picture (or the icon), its name and how many videos it holds */
+@Composable
+private fun ShelfList(app: AppState, icon: ImageVector, title: String, items: List<Meta>, sub: String, onClick: () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    Column(Modifier.width(196.dp).tvClickable(onClick = onClick)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(16.dp)).background(c.surfaceContainer), contentAlignment = Alignment.Center) {
+            val first = items.firstOrNull()
+            if (first != null && !app.store.settings.value.hideThumbs) Thumb(first.video(), app, Modifier.fillMaxSize(), rounded = 16)
+            else Icon(icon, null, Modifier.size(32.dp), tint = c.onSurfaceVariant)
+        }
+        Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
+        if (sub.isNotEmpty()) Text(sub, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 1)
+    }
+}
+
+/** every list kept on this device, for the arrow of the Playlists shelf */
+@Composable
+fun PlaylistsScreen(app: AppState) {
+    val lib by app.store.lib.state.collectAsState()
+    var newPl by remember { mutableStateOf(false) }
+    fun videos(n: Int) = tr("{n} videos").replace("{n}", "$n")
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 12.dp)) {
+        item {
+            RowGroup {
+                GroupRow(Sym.WatchLater.outline, tr("Watch later"), videos(lib.wl.size)) { app.go(Screen.Local("wl")) }
+                GroupRow(Sym.ThumbUp.outline, tr("Liked videos"), videos(lib.likes.size)) { app.go(Screen.Local("likes")) }
+                for ((id, p) in lib.playlists.entries.sortedByDescending { it.value.updated }) {
+                    GroupRow(Sym.PlaylistPlay.outline, p.title, videos(p.items.size)) { app.go(Screen.Local(id)) }
+                }
+                GroupRow(Sym.Add.outline, tr("New playlist"), arrow = false) { newPl = true }
             }
         }
     }

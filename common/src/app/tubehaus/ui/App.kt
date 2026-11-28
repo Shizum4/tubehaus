@@ -410,6 +410,7 @@ private fun Shell(app: AppState) {
                         Screen.ManageSubs -> ManageSubsScreen(app)
                         Screen.SubsDirectory -> SubscriptionDirectory(app)
                         Screen.History -> HistoryScreen(app)
+                        Screen.Playlists -> PlaylistsScreen(app)
                         is Screen.Search -> SearchScreen(app, cur.query)
                         is Screen.Watch -> WatchScreen(app)
                         is Screen.Channel -> ChannelScreen(app, cur.id, cur.name)

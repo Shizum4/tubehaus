@@ -192,6 +192,7 @@ fun TvApp(app: AppState) {
                         Screen.ManageSubs -> TvPage(null) { ManageSubsScreen(app) }
                         Screen.SubsDirectory -> TvPage(null) { SubscriptionDirectory(app) }
                         Screen.History -> TvPage(tr("History")) { HistoryScreen(app) }
+                        Screen.Playlists -> TvPage(tr("Playlists")) { PlaylistsScreen(app) }
                         is Screen.Channel -> ChannelScreen(app, cur.id, cur.name)
                         is Screen.Playlist -> PlaylistScreen(app, cur.id, cur.title)
                         is Screen.Local -> TvPage(null) { LocalListScreen(app, cur.key) }

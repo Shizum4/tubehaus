@@ -1159,7 +1159,7 @@ internal fun Track(
                     .graphicsLayer { alpha = grow; scaleY = 0.3f + 0.7f * grow; transformOrigin = TransformOrigin(0.5f, 1f) },
             ) { drawPath(heatPath(heat, size), Color(0x47FFFFFF)) }
         }
-        val edgeOffset = if (playerEdge) 5.dp else 0.dp
+        val edgeOffset = if (playerEdge) 8.dp else 0.dp
         Box(Modifier.offset(y = edgeOffset).fillMaxWidth().height(thick)
             .let { if (rounded) it.clip(RoundedCornerShape(50)) else it }.background(rail)) {
             if (buffered > 0f) Box(Modifier.fillMaxWidth(buffered).height(thick).background(Color(0x77FFFFFF)))
