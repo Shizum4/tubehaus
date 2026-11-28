@@ -119,6 +119,9 @@ private fun now() = Sys.nowMs() / 1000
 @Serializable
 data class SyncOp(val path: String, val body: JsonObject, val key: String = "")
 
+@Serializable
+data class HomeSnapshot(val profile: String = "", val videos: List<Video> = emptyList())
+
 /** The app's data: library, learned taste and settings, each in its own file. */
 class Store(dir: Path) {
     private val scope = CoroutineScope(SupervisorJob() + Sys.IO)
@@ -135,11 +138,12 @@ class Store(dir: Path) {
     val stats = JsonFile(dir / "stats.json", WatchStats.serializer(), WatchStats(), scope)
     /** the music tab's recent songs, searches and pages */
     val music = JsonFile(dir / "music.json", MusicData.serializer(), MusicData(), scope)
+    val homeSnapshot = JsonFile(dir / "home-feed.json", HomeSnapshot.serializer(), HomeSnapshot(), scope)
     val people = JsonFile(dir / "people.json", People.serializer(), People(), scope)
     private val base = dir
     /** what each person has of their own; the channel pictures stay shared */
     private val own get() = listOf(lib to "library.json", taste to "taste.json", settings to "settings.json", profiles to "profiles.json",
-        queue to "sync-queue.json", stats to "stats.json", music to "music.json")
+        queue to "sync-queue.json", stats to "stats.json", music to "music.json", homeSnapshot to "home-feed.json")
     private fun folder(id: String) = base / "people" / id
 
     /**
@@ -191,7 +195,7 @@ class Store(dir: Path) {
 
     fun flush() {
         lib.flushNow(); taste.flushNow(); settings.flushNow(); profiles.flushNow(); queue.flushNow(); avatars.flushNow()
-        stats.flushNow(); music.flushNow()
+        stats.flushNow(); music.flushNow(); homeSnapshot.flushNow()
     }
 
     companion object {

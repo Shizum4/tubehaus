@@ -494,8 +494,15 @@ private fun Controls(app: AppState, fullscreen: Boolean, sideGestures: Boolean) 
                         }
                         up.consume()
                         if (!dtap) { single(up.position); return@awaitEachGesture }
+                        val pauseOnTap = app.store.settings.value.tapToPause && up.position.x in w * 0.25f..w * 0.75f
+                        if (pauseOnTap) { shown = true; poke++ }
+                        else single(up.position)
+                        // Update the overlay on release while still listening for a second tap to seek.
                         val second = withTimeoutOrNull(viewConfiguration.doubleTapTimeoutMillis) { awaitFirstDown() }
-                        if (second == null) { single(up.position); return@awaitEachGesture }
+                        if (second == null) {
+                            if (pauseOnTap) toggle()
+                            return@awaitEachGesture
+                        }
                         val s2 = sideOf(second.position.x)
                         if (s2 == 0) toggle() else jumpTo(s2, second.position, second.uptimeMillis, more = false)
                         waitForUpOrCancellation()?.consume()
@@ -581,7 +588,7 @@ private fun Controls(app: AppState, fullscreen: Boolean, sideGestures: Boolean) 
         if (st.buffering && (!shown || !touch)) {
             CircularProgressIndicator(Modifier.align(Alignment.Center).size(48.dp), color = Color.White, strokeWidth = 3.dp)
         }
-        AnimatedVisibility(shown || st.ended || !st.playing && !touch, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.fillMaxSize()) {
+        AnimatedVisibility(shown || st.ended || !st.playing && !touch, enter = fadeIn(tween(if (touch) 70 else Motion.SHORT)), exit = fadeOut(tween(if (touch) 90 else Motion.SHORT)), modifier = Modifier.fillMaxSize()) {
             if (touch) TouchOverlay(app, st, fullscreen, dragging, { dragging = it; poke++ }, { dragging = null }, ::seekBy, { poke++ }, { settings = true })
             else MouseOverlay(app, st, fullscreen, dragging, { dragging = it; poke++ }, { dragging = null }, settings, { settings = it; poke++ }, playFocus.takeIf { tv }) { inBar = it }
         }
@@ -1200,7 +1207,7 @@ private fun heatPath(pts: List<Float>, s: Size): Path = Path().apply {
 }
 
 /**
- * Quality, speed, audio track, captions, loop, sleep timer, ambient mode and stats for nerds:
+ * Quality, speed, audio track, captions, loop, sleep timer and stats for nerds:
  * a sheet on phones, a menu on the desktop.
  */
 @Composable

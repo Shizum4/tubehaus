@@ -43,6 +43,23 @@ object ServerVideo {
         auth?.let { put("Authorization", it) }
     }
 
+    suspend fun homeUploads(): List<Video> {
+        val b = base.ifEmpty { return emptyList() }
+        return parse(Net.get("$b/api/p/yt/feed", headers())).at("items").arr.mapNotNull { item ->
+            val id = item.at("id").str ?: return@mapNotNull null
+            if (!Regex("[\\w-]{11}").matches(id) || item.at("short").bool) return@mapNotNull null
+            Video(
+                id = id,
+                title = item.at("title").str.orEmpty(),
+                author = item.at("author").str.orEmpty(),
+                channelId = item.at("authorId").str.orEmpty(),
+                lengthSec = item.at("len").int ?: 0,
+                publishedAt = item.at("published").long ?: 0L,
+                live = item.at("live").bool,
+            )
+        }
+    }
+
     /** a phone between Wi-Fi and mobile data, or the server getting a fresh WARP address, can drop one
      *  request: a failed connection is tried twice more before "The server didn't answer" (#94) */
     private suspend fun fetchVideo(url: String): String {

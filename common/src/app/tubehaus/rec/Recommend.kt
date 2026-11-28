@@ -8,6 +8,10 @@ import app.tubehaus.data.storeJson
 import kotlinx.serialization.Serializable
 import app.tubehaus.data.meta
 import app.tubehaus.engine.Video
+import app.tubehaus.engine.ServerVideo
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.launch
 import app.tubehaus.engine.YouTube
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -279,6 +283,23 @@ object Profiles {
 /** New uploads of every subscription, from their RSS feeds (fast, no API quota, no account). */
 class Feed(private val store: Store) {
     private val cache = Sys.concurrentMap<String, Pair<Long, List<Video>>>()
+
+    suspend fun homeUploads(): List<Video> {
+        val subs = store.lib.value.subs
+        if (ServerVideo.on) {
+            try {
+                val remote = ServerVideo.homeUploads()
+                if (remote.isNotEmpty()) return remote.map { it.copy(avatar = subs[it.channelId]?.thumb.orEmpty()) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) { }
+        }
+        // Home needs a sample. The Subscriptions screen can still load the complete list.
+        val recent = store.lib.value.hist.map { it.authorId }.filter { it in subs }
+        val channels = (recent + subs.entries.sortedByDescending { it.value.at }.map { it.key }).distinct().take(8)
+        return coroutineScope { channels.map { cid -> async { channel(cid) } }.awaitAll().flatten() }
+    }
+
     @Volatile var updated = 0L
         private set
 
@@ -286,6 +307,8 @@ class Feed(private val store: Store) {
         cache[cid]?.let { (t, v) -> if (now() - t < maxAge) return v }
         return try {
             YouTube.feed(cid).also { cache[cid] = now() to it }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             cache[cid]?.second ?: emptyList()
         }
@@ -321,7 +344,13 @@ class Recommender(private val store: Store, private val feed: Feed) {
 
     private suspend fun pool(key: String, ttl: Long, fetch: suspend () -> List<Cand>): List<Cand> {
         pools[key]?.let { (t, v) -> if (now() - t < ttl) return v }
-        val items = try { fetch() } catch (e: Exception) { pools[key]?.second ?: emptyList() }
+        val items = try {
+            fetch()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return pools[key]?.second ?: emptyList()
+        }
         pools[key] = now() to items
         return items
     }
@@ -345,54 +374,74 @@ class Recommender(private val store: Store, private val feed: Feed) {
         return t.kw.isEmpty() && (Profiles.active(store).isNotEmpty() && t.ch.isEmpty() || lib.hist.isEmpty() && lib.subs.isEmpty())
     }
 
-    // these gather and rank hundreds of videos: off the main thread, so a slow TV box stays responsive
-    suspend fun home(n: Int = 60, skip: Set<String> = emptySet()): List<Video> = withContext(Dispatchers.Default) {
-        val t = store.taste.value
-        val lib = store.lib.value
-        val cands = ArrayList<Cand>()
-        // videos related to what you watched recently (remembered when you watched them)
-        for ((_, list) in t.related) cands += list.map { Cand(it.video(), "rel") }
-        // subscriptions: the last two weeks
-        val subs = (feed.cached().ifEmpty { feed.all() }).filter { !it.short && now() - it.publishedAt < 14 * 86400 }
-        cands += subs.map { Cand(it, "sub") }
-        // the words you like: five of your top fifteen, drawn at random by weight (the square root,
-        // so the strongest doesn't win every time), so each refresh searches a different mix; and
-        // the two you favour at this time of the week
-        val top = t.kw.entries.filter { it.value > 0.5 }.sortedByDescending { it.value }.take(15).toMutableList()
-        val drawn = ArrayList<String>()
-        while (drawn.size < 5 && top.isNotEmpty()) {
-            var r = rnd.nextDouble() * top.sumOf { sqrt(it.value) }
-            val i = top.indexOfFirst { r -= sqrt(it.value); r <= 0 }.let { if (it < 0) top.size - 1 else it }
-            drawn += top.removeAt(i).key
+    suspend fun home(
+        n: Int = 60,
+        skip: Set<String> = emptySet(),
+        firstResults: suspend (List<Video>) -> Unit = {},
+    ): List<Video> = withContext(Dispatchers.Default) {
+        val taste = store.taste.value
+        val library = store.lib.value
+        val history = library.hist.associateBy { it.id }
+        val recent = library.hist.take(12)
+        val likes = library.likes.take(8)
+        val watchedSeeds = (recent + likes).distinctBy { it.id }
+        val homeTaste = taste.copy(kw = if (watchedSeeds.isEmpty()) taste.kw else {
+            // Initial topics seed a new library. Once there is activity, recent titles drive topic affinity.
+            val recentTerms = watchedSeeds.flatMap { (Learn.tokens(it.title) + Learn.words(it.title).take(5)).distinct() }.groupingBy { it }.eachCount()
+            val kept = taste.kw.mapValues { (_, score) -> if (score > 0) score * 0.35 else score }
+            kept + recentTerms.mapValues { (term, count) -> (kept[term] ?: 0.0) + count.coerceAtMost(6) * 0.9 }
+        })
+        val remembered = when {
+            watchedSeeds.isNotEmpty() -> watchedSeeds.take(8).flatMap { taste.related[it.id].orEmpty() }
+            else -> taste.related.values.toList().takeLast(4).flatten()
         }
-        val now = t.kwTime[Learn.bucket()].orEmpty().entries.filter { it.value > 0.8 && it.key !in drawn }
-            .sortedByDescending { it.value }.take(2).map { it.key }
-        val liked = drawn + now
-        val kwPools = liked.map { kw -> async { pool("kw:$kw", 3600) { search(kw, "kw", kw, false) } } }
-        // channels you like but aren't subscribed to
-        val likedCh = t.ch.entries.sortedByDescending { it.value }.filter { it.value > 1.5 && it.key !in lib.subs }.map { it.key }.take(4)
-        val chPools = likedCh.map { cid -> async { pool("ch:$cid", 3600) { feed.channel(cid, 3600).filter { !it.short }.map { Cand(it, "chan") } } } }
-        // neighbour channels: ones YouTube lists beside the videos of two or more different channels you
-        // watched (several of your channels agreeing on one is "made for the same audience")
-        val watchedCh = lib.hist.take(300).associate { it.id to it.authorId }
-        val near = HashMap<String, MutableSet<String>>()
-        for ((vid, list) in t.related) {
-            val src = watchedCh[vid]?.takeIf { it.isNotEmpty() } ?: continue
-            for (m in list) if (m.authorId.isNotEmpty() && m.authorId != src) near.getOrPut(m.authorId) { HashSet() } += src
+        val candidates = remembered.map { Cand(it.video(), "rel") }.toMutableList()
+        val sourcesToLoad = mutableListOf<suspend () -> List<Cand>>()
+        if (library.subs.isNotEmpty()) {
+            sourcesToLoad += { feed.homeUploads().filter { !it.short }.map { Cand(it, "sub") } }
+            candidates += feed.cached().asSequence().filter { !it.short && it.channelId in library.subs }
+                .take(100).map { Cand(it, "sub") }.toList()
         }
-        val neighbours = near.entries.filter { (cid, from) ->
-            from.size >= 2 && cid !in lib.subs && cid !in likedCh && cid !in t.hiddenChannels && (t.ch[cid] ?: 0.0) > -1.0
-        }.sortedByDescending { it.value.size }.take(3).map { it.key }
-        val nearPools = neighbours.map { cid -> async { pool("near:$cid", 3600) { feed.channel(cid, 3600).filter { !it.short }.take(6).map { Cand(it, "near") } } } }
-        cands += kwPools.awaitAll().flatten() + chPools.awaitAll().flatten() + nearPools.awaitAll().flatten()
-        if (cands.size < 30) {
-            // a profile of its own stays on its words; the main one may wander into any topic
-            val any = Profiles.active(store).isEmpty() || liked.isEmpty()
-            val seeds = (liked + (if (any) topics.shuffled(rnd) else emptyList())).distinct().take(4)
-            cands += seeds.map { q -> async { pool("seed:$q", 3600) { search(q, "pop", q, false) } } }.awaitAll().flatten()
+        for (seed in watchedSeeds.filterNot { taste.related[it.id].orEmpty().isNotEmpty() }.take(4)) {
+            sourcesToLoad += {
+                pool("rel:${seed.id}", 1800) {
+                    YouTube.details(seed.id).related.filterIsInstance<Video>()
+                        .filter { !it.short && !it.live && !it.members }.take(20).map { Cand(it, "rel") }
+                }
+            }
         }
-        for (c in cands) if (c.v.id !in sources) sources[c.v.id] = c.src to (c.tag ?: "")
-        rank(cands, n, skip, t, lib.hist.associate { it.id to it }, shorts = false).also { shown(it) }
+        val terms = homeTaste.kw.entries.filter { it.value > 0.8 }.sortedByDescending { it.value }.take(3).map { it.key }
+        val queries = if (watchedSeeds.isNotEmpty()) terms else (terms + topics.shuffled(rnd)).distinct().take(3)
+        for (query in queries) {
+            sourcesToLoad += { pool("kw:$query", 3600) { search(query, if (watchedSeeds.isEmpty()) "pop" else "kw", query, false) } }
+        }
+        if (sourcesToLoad.isEmpty()) {
+            sourcesToLoad += { pool("home:discovery", 3600) { search("science explained", "pop", null, false) } }
+        }
+        fun ranked() = rank(candidates, n, skip, homeTaste, history, shorts = false)
+        var sentPreview = false
+        suspend fun preview() {
+            if (sentPreview || candidates.isEmpty()) return
+            val available = ranked()
+            if (available.isNotEmpty()) {
+                sentPreview = true
+                firstResults(available)
+            }
+        }
+        preview()
+        coroutineScope {
+            val results = Channel<List<Cand>>(Channel.UNLIMITED)
+            for (load in sourcesToLoad) launch {
+                val items = try { load() } catch (e: CancellationException) { throw e } catch (_: Exception) { emptyList() }
+                results.send(items)
+            }
+            repeat(sourcesToLoad.size) {
+                candidates += results.receive()
+                preview()
+            }
+        }
+        for (c in candidates) if (c.v.id !in sources) sources[c.v.id] = c.src to c.tag.orEmpty()
+        ranked().also { shown(it) }
     }
 
     /** where Home's videos came from (subscriptions, related, a liked word...), for the 2.0 home's rows */
@@ -437,8 +486,8 @@ class Recommender(private val store: Store, private val feed: Feed) {
         val hiddenV = t.hiddenVideos.toSet() + lib.dislikes + skip
         val hiddenC = t.hiddenChannels.toSet()
         // in a profile of its own, a subscription counts only as much as the profile likes its channel
-        val subBonus = if (Profiles.active(store).isEmpty()) 0.6 else 0.0
-        val bonus = mapOf("sub" to subBonus, "rel" to 0.5, "reel" to 0.5, "chan" to 0.4, "near" to 0.35, "kw" to 0.25, "pop" to 0.0)
+        val subBonus = if (Profiles.active(store).isEmpty()) 1.0 else 0.3
+        val bonus = mapOf("sub" to subBonus, "rel" to 1.25, "reel" to 0.5, "chan" to 0.4, "near" to 0.35, "kw" to 0.25, "pop" to 0.0)
         // the words you favour at this time of the week
         val nowKw = t.kwTime[Learn.bucket()].orEmpty()
         // enough watched to know: popular videos with nothing to do with you sink (subscriptions never)

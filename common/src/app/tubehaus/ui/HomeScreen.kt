@@ -39,7 +39,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import app.tubehaus.data.HomeSnapshot
 import app.tubehaus.engine.Item
+import app.tubehaus.engine.Video
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import app.tubehaus.rec.Learn
 import app.tubehaus.rec.Profiles
 import kotlinx.coroutines.launch
@@ -48,6 +53,8 @@ import kotlinx.coroutines.launch
 private object HomeCache {
     val items = mutableStateListOf<Item>()
     var at = 0L
+    var key: Triple<String, String, Boolean>? = null
+    var recent = ""
 }
 
 /** what the chips over the home feed (drawn with the top tabs, one row) ask the feed to do */
@@ -91,38 +98,69 @@ private fun HomeContent(app: AppState) {
         return
     }
     val profile = app.store.settings.state.collectAsState().value.profile
-    var askTopics by remember(profile) { mutableStateOf(app.rec.needsTopics()) }
+    val person = app.store.people.state.collectAsState().value.current
+    val library by app.store.lib.state.collectAsState()
+    val recent = library.hist.firstOrNull()?.id.orEmpty()
+    val key = Triple(person, profile, app.discover)
+    var askTopics by remember(person, profile) { mutableStateOf(app.rec.needsTopics()) }
     if (askTopics) {
         TopicPicker(app) { askTopics = false }
         return
     }
     val scope = rememberCoroutineScope()
-    var loading by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
+    var loading by remember(key) { mutableStateOf(false) }
+    var error by remember(key) { mutableStateOf<String?>(null) }
     suspend fun load(more: Boolean) {
         if (loading) return
         loading = true; error = null
         try {
             val skip = if (more) HomeCache.items.map { it.id }.toSet() else emptySet()
-            val got = if (app.discover) app.rec.discover(40, skip) else app.rec.home(40, skip)
-            if (!more) HomeCache.items.clear()
-            HomeCache.items.addAll(got.filter { g -> HomeCache.items.none { it.id == g.id } })
+            val got = if (app.discover) app.rec.discover(40, skip) else app.rec.home(40, skip) { preview ->
+                if (!more) withContext(Dispatchers.Main) {
+                    if (HomeCache.key == key && HomeCache.items.isEmpty()) HomeCache.items.addAll(preview)
+                }
+            }
+            if (HomeCache.key != key) return
+            if (!more && got.isNotEmpty()) HomeCache.items.clear()
+            val visible = HomeCache.items.mapTo(HashSet()) { it.id }
+            HomeCache.items.addAll(got.filter { visible.add(it.id) })
+            if (!more && !app.discover && HomeCache.items.isNotEmpty()) {
+                app.store.homeSnapshot.update { HomeSnapshot(profile, HomeCache.items.filterIsInstance<Video>().take(40)) }
+            }
             HomeCache.at = Sys.nowMs()
+            HomeCache.recent = recent
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             error = e.message ?: tr("Something went wrong")
         } finally { loading = false }
     }
-    LaunchedEffect(Unit) {
-        if (HomeCache.items.isEmpty() || Sys.nowMs() - HomeCache.at > 30 * 60_000) load(false)
+    LaunchedEffect(key, recent) {
+        if (HomeCache.key != key) {
+            HomeCache.key = key
+            HomeCache.items.clear()
+            HomeCache.at = 0L
+            if (!app.discover) {
+                val snapshot = app.store.homeSnapshot.value
+                val taste = app.store.taste.value
+                if (snapshot.profile == profile) {
+                    val hidden = taste.hiddenVideos.toSet() + library.dislikes + library.hist.map { it.id }
+                    val hiddenChannels = taste.hiddenChannels.toHashSet()
+                    HomeCache.items.addAll(snapshot.videos.filter { it.id !in hidden && it.channelId !in hiddenChannels && !it.short })
+                }
+            }
+        }
+        if (HomeCache.items.isEmpty() || HomeCache.recent != recent || Sys.nowMs() - HomeCache.at > 5 * 60_000) load(false)
     }
     // the chip already chosen, tapped again, brings a fresh feed (as does the refresh at the end)
     HomeCtl.fresh = { app.rec.clearCache(); scope.launch { load(false) }; Unit }
     HomeCtl.show = { discover ->
         if (app.discover == discover) HomeCtl.fresh()
-        else { app.discover = discover; HomeCache.items.clear(); scope.launch { load(false) } }
+        else app.discover = discover
     }
     HomeCtl.changed = { HomeCache.items.clear(); app.rec.clearCache(); scope.launch { load(false) } }
     when {
+        HomeCache.key != key -> Skeleton()
         HomeCache.items.isEmpty() && loading -> Skeleton()
         HomeCache.items.isEmpty() && error != null -> Problem(error!!) { scope.launch { load(false) } }
         HomeCache.items.isEmpty() -> Empty(tr("Nothing to show yet. Search for something you like"))
