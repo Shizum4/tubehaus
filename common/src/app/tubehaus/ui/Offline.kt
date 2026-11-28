@@ -215,8 +215,9 @@ fun OfflineDialog(app: AppState, v: Video) {
     )
 }
 
+/** where the saved videos are kept, and a way to change it (Downloads, and Settings → Feeds & focus) */
 @Composable
-private fun DownloadFolder(app: AppState) {
+fun DownloadFolder(app: AppState) {
     val scope = rememberCoroutineScope()
     var folder by remember { mutableStateOf(app.offline.folder) }
     var note by remember { mutableStateOf("") }

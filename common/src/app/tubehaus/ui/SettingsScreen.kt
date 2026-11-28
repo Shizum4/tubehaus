@@ -590,6 +590,10 @@ private fun SettingsRows(
         r.row("focus", tr("Turn off the subscription feed")) { Toggle(tr("Turn off the subscription feed"), tr("Subscriptions shows your channels, not their new videos"), s.subsFeedOff) { b -> set { it.copy(subsFeedOff = b) } } }
         r.row("focus", tr("Only my groups in Subscriptions")) { Toggle(tr("Only my groups in Subscriptions"), tr("With subscription groups: no \"All\" tab, just the groups"), s.subsHideAll) { b -> set { it.copy(subsHideAll = b) } } }
         r.row("focus", tr("Hide related videos")) { Toggle(tr("Hide related videos"), tr("Nothing suggested next to or under a video"), s.hideRelated) { b -> set { it.copy(hideRelated = b) } } }
+        if (app.platform.canDownload && (app.platform.canPickFolder || app.platform.canChooseFolder)) {
+            r.group("focus", tr("Downloads"))
+            r.row("focus", tr("Download folder") + " downloads") { DownloadFolder(app) }
+        }
         // immersive mode: what is left under the video, down to just the player
         r.group("focus", tr("Immersive mode"))
         r.row("focus", tr("Under the video") + tr("Immersive mode")) {
