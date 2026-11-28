@@ -639,6 +639,7 @@ private fun Actions(app: AppState, v: Video, has: (String) -> Boolean, phone: Bo
                             text = { Text(tr("Queue")) }, leadingIcon = { Icon(Sym.QueueMusic.outline, null) },
                             onClick = { more = false; app.queueOpen = true },
                         )
+                        KeepDownloadItem(app, v) { more = false }
                     }
                 }
             }
@@ -1238,6 +1239,15 @@ private fun PlaylistPanel(app: AppState, onFold: (() -> Unit)?) {
                 androidx.compose.material3.DropdownMenu(menu, { menu = false }) {
                     androidx.compose.material3.DropdownMenuItem(text = { Text(tr("Save to playlist")) }, leadingIcon = { Icon(Sym.PlaylistPlay.outline, null) },
                         onClick = { menu = false; save = true })
+                    // every downloaded video of the list: kept after watching, or removed with the setting
+                    val st by app.store.settings.state.collectAsState()
+                    val saved = all.filter { app.offline.has(it.id) }
+                    if (st.removeWatched && saved.isNotEmpty()) {
+                        val keepAll = saved.all { it.id in st.keepDownloads }
+                        androidx.compose.material3.DropdownMenuItem(text = { Text(tr(if (keepAll) "Remove them after watching" else "Keep them after watching")) },
+                            leadingIcon = { Icon(Sym.DownloadDone.outline, null) },
+                            onClick = { menu = false; app.keepDownloads(saved.map { it.id }, !keepAll) })
+                    }
                     if (app.platform.canDownload) androidx.compose.material3.DropdownMenuItem(text = { Text(tr("Download all")) }, leadingIcon = { Icon(Sym.Download.outline, null) },
                         onClick = { menu = false; downloadAll(app, all) })
                 }

@@ -383,7 +383,7 @@ fun LibraryScreen(app: AppState) {
 @Composable
 private fun ShelfVideo(v: Video, app: AppState, extra: List<Pair<String, () -> Unit>>) {
     val menu = remember { mutableStateOf(false) }
-    Column(Modifier.width(168.dp).tvClickable(onLongClick = { menu.value = true }) { app.watch(v) }) {
+    Column(Modifier.width(157.dp).tvClickable(onLongClick = { menu.value = true }) { app.watch(v) }) {
         Box {
             if (!app.store.settings.value.hideThumbs) Thumb(v, app, Modifier.fillMaxWidth(), rounded = 16)
             Box(Modifier.align(Alignment.BottomEnd)) { VideoMenu(v, app, extra = extra, openState = menu, showButton = false) }
@@ -397,7 +397,7 @@ private fun ShelfVideo(v: Video, app: AppState, extra: List<Pair<String, () -> U
 @Composable
 private fun ShelfList(app: AppState, icon: ImageVector, title: String, items: List<Meta>, sub: String, onClick: () -> Unit) {
     val c = MaterialTheme.colorScheme
-    Column(Modifier.width(168.dp).tvClickable(onClick = onClick)) {
+    Column(Modifier.width(157.dp).tvClickable(onClick = onClick)) {
         Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(16.dp)).background(c.surfaceContainer), contentAlignment = Alignment.Center) {
             val first = items.firstOrNull()
             if (first != null && !app.store.settings.value.hideThumbs) Thumb(first.video(), app, Modifier.fillMaxSize(), rounded = 16)

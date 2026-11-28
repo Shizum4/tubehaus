@@ -110,6 +110,7 @@ private fun cats(app: AppState) = listOfNotNull(
     Cat("player", Sym.PlayCircle, "Player & playback", "Speed, autoplay, captions, background play"),
     Cat("quality", Sym.HighQuality, "Quality", "Resolution, mobile data, video codec"),
     Cat("music", Sym.Music, "Music", "Sound only, lyrics"),
+    Cat("downloads", Sym.Download, "Downloads", "Where videos are saved, removing watched ones"),
     Cat("focus", Sym.Feed, "Feeds & focus", "Home, Shorts, thumbnails, what's under the video"),
     Cat("integrations", Sym.Extension, "Integrations", "SponsorBlock, DeArrow, dislikes"),
     Cat("wellbeing", Sym.Wellbeing, "Wellbeing", "Watch time and break reminders"),
@@ -121,13 +122,13 @@ fun catTitleOf(key: String) = catTitle(key)
 
 private fun catIcon(key: String): Symbol = when (key) {
     "display" -> Sym.Palette; "language" -> Sym.Language; "player" -> Sym.PlayCircle; "quality" -> Sym.HighQuality
-    "music" -> Sym.Music; "focus" -> Sym.Feed; "integrations" -> Sym.Extension; "wellbeing" -> Sym.Wellbeing
+    "music" -> Sym.Music; "downloads" -> Sym.Download; "focus" -> Sym.Feed; "integrations" -> Sym.Extension; "wellbeing" -> Sym.Wellbeing
     "data" -> Sym.Database; else -> Sym.Info
 }
 
 private fun catTitle(key: String): String = when (key) {
     "display" -> tr("Display & theme"); "language" -> tr("Language & region"); "player" -> tr("Player & playback")
-    "quality" -> tr("Quality"); "music" -> tr("Music"); "focus" -> tr("Feeds & focus"); "integrations" -> tr("Integrations")
+    "quality" -> tr("Quality"); "music" -> tr("Music"); "downloads" -> tr("Downloads"); "focus" -> tr("Feeds & focus"); "integrations" -> tr("Integrations")
     "wellbeing" -> tr("Wellbeing"); "data" -> tr("Your data"); "about" -> tr("About"); else -> tr("Settings")
 }
 
@@ -139,7 +140,7 @@ private fun catTitle(key: String): String = when (key) {
 @Composable
 fun SettingsScreen(app: AppState) {
     if (app.store.settings.state.collectAsState().value.kids) { KidsLock(app); return }
-    if (!app.platform.tv) SettingsHome(app, null) else TvSettingsScreen(app)
+    if (!app.platform.tv) SettingsMenu(app) else TvSettingsScreen(app)
 }
 
 @Composable
@@ -173,10 +174,9 @@ private fun TvSettingsScreen(app: AppState) {
 @Composable
 fun SettingsPageScreen(app: AppState, key: String) {
     if (app.store.settings.state.collectAsState().value.kids) { KidsLock(app); return }
-    if (!app.platform.tv) { SettingsHome(app, key); return }
     Narrow {
         Column(Modifier.fillMaxSize()) {
-            if (!app.platform.tv) SectionTitle(catTitle(key))
+            SectionTitle(catTitle(key))
             SettingsRows(app, key, "")
         }
     }
@@ -239,6 +239,42 @@ private fun SettingsHome(app: AppState, start: String?) {
                 }
                 item("search") { SearchField(q, { q = it }, tr("Search settings..."), Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) }
                 stickyHeader("nav") { NavPills(all, if (q.isEmpty()) at else "", go) }
+            }
+        }
+    }
+}
+
+/** Settings' first page as YouTube's: the categories listed under headings, each opening a page of its own; the search box finds single settings */
+@Composable
+private fun SettingsMenu(app: AppState) {
+    var q by remember { mutableStateOf("") }
+    val all = remember { cats(app) }
+    val sections = listOf(
+        tr("General") to listOf("display", "language", "focus", "wellbeing"),
+        tr("Video and audio preferences") to listOf("player", "quality", "music", "downloads", "integrations"),
+        tr("Your data and about") to listOf("data", "about"),
+    )
+    val c = MaterialTheme.colorScheme
+    Narrow {
+        Column(Modifier.fillMaxSize()) {
+            SearchField(q, { q = it }, tr("Search settings..."), Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
+            if (q.isNotBlank()) SettingsRows(app, null, q.trim())
+            else LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+                for ((name, keys) in sections) {
+                    val rows = keys.mapNotNull { k -> all.firstOrNull { it.key == k } }
+                    if (rows.isEmpty()) continue
+                    item { Text(name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 22.dp, bottom = 6.dp)) }
+                    items(rows, key = { it.key }) { cat ->
+                        Row(Modifier.fillMaxWidth().tvClickable(RoundedCornerShape(12.dp)) { app.go(Screen.SettingsPage(cat.key)) }.padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Icon(cat.icon.outline, null, Modifier.size(24.dp), tint = c.onSurface)
+                            Column(Modifier.weight(1f).padding(start = 24.dp)) {
+                                Text(tr(cat.title), style = MaterialTheme.typography.bodyLarge)
+                                Text(tr(cat.sub), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -355,16 +391,14 @@ private class Rows(val scope: LazyListScope, val cat: String?, val q: String, va
 @Composable
 private fun Piece(tv: Boolean, first: Boolean, last: Boolean, content: @Composable () -> Unit) {
     if (tv) { content(); return }
-    Segment(first, last, Modifier.padding(horizontal = if (LocalCompact.current) 12.dp else 16.dp)) { content() }
+    Box(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) { content() }
 }
 
 /** a category's name at the top of its card, with its icon in a small rounded square */
 @Composable
 private fun CatHead(icon: Symbol, title: String) {
     Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(36.dp).clip(RoundedCornerShape(11.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh), contentAlignment = Alignment.Center) {
-            Icon(icon.outline, null, Modifier.size(20.dp), tint = accent)
-        }
+        Icon(icon.outline, null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.onSurface)
         Text(title, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.3).sp, modifier = Modifier.padding(start = 12.dp))
     }
 }
@@ -590,9 +624,12 @@ private fun SettingsRows(
         r.row("focus", tr("Turn off the subscription feed")) { Toggle(tr("Turn off the subscription feed"), tr("Subscriptions shows your channels, not their new videos"), s.subsFeedOff) { b -> set { it.copy(subsFeedOff = b) } } }
         r.row("focus", tr("Only my groups in Subscriptions")) { Toggle(tr("Only my groups in Subscriptions"), tr("With subscription groups: no \"All\" tab, just the groups"), s.subsHideAll) { b -> set { it.copy(subsHideAll = b) } } }
         r.row("focus", tr("Hide related videos")) { Toggle(tr("Hide related videos"), tr("Nothing suggested next to or under a video"), s.hideRelated) { b -> set { it.copy(hideRelated = b) } } }
-        if (app.platform.canDownload && (app.platform.canPickFolder || app.platform.canChooseFolder)) {
-            r.group("focus", tr("Downloads"))
-            r.row("focus", tr("Download folder") + " downloads") { DownloadFolder(app) }
+        // ------------------------------------------------------------------ downloads
+        if (app.platform.canDownload) {
+            if (app.platform.canPickFolder || app.platform.canChooseFolder) r.row("downloads", tr("Download folder") + " downloads") { DownloadFolder(app) }
+            r.row("downloads", tr("Remove downloads once watched") + " delete") {
+                Toggle(tr("Remove downloads once watched"), tr("A downloaded video leaves this device when you watch it to the end. Keep one with More → Keep after watching."), s.removeWatched) { b -> set { it.copy(removeWatched = b) } }
+            }
         }
         // immersive mode: what is left under the video, down to just the player
         r.group("focus", tr("Immersive mode"))
@@ -1036,7 +1073,7 @@ private fun Choice(title: String, value: String, options: List<Pair<String, Stri
             val box = RoundedCornerShape(12.dp)
             Row(
                 Modifier.height(40.dp).widthIn(min = if (phone) 0.dp else 180.dp, max = if (phone) 170.dp else 260.dp).clip(box)
-                    .background(c.surfaceContainerHigh).border(1.dp, c.outline, box).padding(start = 14.dp, end = 10.dp),
+                    .background(c.surfaceContainerHigh).padding(start = 14.dp, end = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(value, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = !phone))

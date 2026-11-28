@@ -215,6 +215,21 @@ fun OfflineDialog(app: AppState, v: Video) {
     )
 }
 
+/** More → "Keep after watching": these downloads stay although "Remove downloads once watched" is on */
+fun AppState.keepDownloads(ids: Collection<String>, keep: Boolean) =
+    store.settings.update { it.copy(keepDownloads = if (keep) it.keepDownloads + ids else it.keepDownloads - ids.toSet()) }
+
+/** the menu entry for one video: only while it is downloaded and the removing is on */
+@Composable
+fun KeepDownloadItem(app: AppState, v: Video, close: () -> Unit) {
+    val s by app.store.settings.state.collectAsState()
+    if (!s.removeWatched || !app.offline.has(v.id)) return
+    val keep = v.id in s.keepDownloads
+    DropdownMenuItem(text = { Text(tr(if (keep) "Remove after watching" else "Keep after watching")) },
+        leadingIcon = { androidx.compose.material3.Icon(Sym.DownloadDone.outline, null) },
+        onClick = { close(); app.keepDownloads(listOf(v.id), !keep) })
+}
+
 /** where the saved videos are kept, and a way to change it (Downloads, and Settings → Feeds & focus) */
 @Composable
 fun DownloadFolder(app: AppState) {

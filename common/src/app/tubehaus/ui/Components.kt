@@ -229,7 +229,35 @@ fun Video.badge(): String {
 /** The line under a title; with thumbnails switched off it starts with the length they would show. */
 @Composable
 fun Video.details(app: AppState, calm: Boolean): String =
-    listOf(badge().takeIf { app.store.settings.value.hideThumbs } ?: "", subline(calm)).filter { it.isNotEmpty() }.joinToString(" · ")
+    listOf(badge().takeIf { app.store.settings.value.hideThumbs } ?: "", withInfo(app, calm).subline(calm)).filter { it.isNotEmpty() }.joinToString(" · ")
+
+/** a card that came with only the views or only the date (YouTube leaves one out of many lists): the other is asked for once, a few at a time */
+private object InfoFill {
+    val found = androidx.compose.runtime.mutableStateMapOf<String, Video>()
+    val asked = HashSet<String>()
+    val gate = Semaphore(3)
+}
+
+@Composable
+private fun Video.withInfo(app: AppState, calm: Boolean): Video {
+    val views = viewsText.isNotEmpty() || this.views > 0
+    val date = publishedText.isNotEmpty() || publishedAt > 0
+    if ((views && date) || live || short || calm || id.isEmpty()) return this
+    InfoFill.found[id]?.let { return it }
+    val online by app.platform.online.collectAsState()
+    val v = this
+    LaunchedEffect(id, online) {
+        if (!online || !InfoFill.asked.add(id)) return@LaunchedEffect
+        InfoFill.gate.withPermit {
+            val d = runCatching { YouTube.details(id) }.getOrNull() ?: return@withPermit
+            InfoFill.found[id] = v.copy(
+                viewsText = v.viewsText.ifEmpty { d.viewsText },
+                publishedText = if (date) v.publishedText else d.publishedText,
+            )
+        }
+    }
+    return this
+}
 
 /**
  * A channel's picture for a card whose list came without one (YouTube leaves it out of many lists):
@@ -372,6 +400,7 @@ fun VideoMenu(v: Video, app: AppState, extra: List<Pair<String, () -> Unit>> = e
                 app.offline.downloading(v.id) -> DropdownMenuItem(text = { Text(tr("Cancel download")) }, leadingIcon = { Icon(Sym.Close.outline, null) }, onClick = { open = false; app.offline.cancel(v.id) })
                 !v.live && app.platform.canDownload -> DropdownMenuItem(text = { Text(tr("Download")) }, leadingIcon = { Icon(Sym.Download.outline, null) }, onClick = { open = false; app.offline.asking = v })
             }
+            KeepDownloadItem(app, v) { open = false }
             if (app.platform.name == "android") DropdownMenuItem(text = { Text(tr("Download with another app")) }, leadingIcon = { Icon(Sym.DownloadForOffline.outline, null) }, onClick = {
                 open = false; app.download(v)
             })
@@ -1154,7 +1183,7 @@ fun Segment(first: Boolean, last: Boolean, modifier: Modifier = Modifier, conten
 /** a section's name over its group: small, bold, in the accent colour */
 @Composable
 fun SectionLabel(t: String, modifier: Modifier = Modifier) {
-    Text(t, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = accent,
+    Text(t, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
         modifier = modifier.padding(start = 24.dp, end = 24.dp, top = 20.dp, bottom = 8.dp))
 }
 

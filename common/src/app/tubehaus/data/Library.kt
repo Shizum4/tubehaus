@@ -188,6 +188,10 @@ data class Settings(
     val offlineHeight: Int = 720,
     /** desktop: where downloads are kept; "" = the app's own folder */
     val offlineDir: String = "",
+    /** a download is deleted from the device once the video has been watched to its end */
+    val removeWatched: Boolean = false,
+    /** the downloads that stay although they were watched (More → Keep after watching) */
+    val keepDownloads: Set<String> = emptySet(),
     /** desktop: the sound output mpv plays to (a name from its list); "" = the system's default */
     val audioDevice: String = "",
     /** Android: the TV layout and remote keys; 0 when the device is a TV, 1 always, 2 never */

@@ -290,6 +290,7 @@ class Playback(private val app: AppState) {
     private fun openVideo(v: Video, newQueue: List<Video>, startSec: Long?, asSong: Boolean) {
         if (upNextJob?.isActive == true && upNext?.id != v.id) cancelUpNext()
         upNext = null
+        if (video?.id != v.id) removeIfWatched(video)
         finishCurrent()
         if (!asSong) { music = false; songs = emptyList(); songAt = 0; radio = false }
         withVideo = false
@@ -508,6 +509,12 @@ class Playback(private val app: AppState) {
             store.savePosition(v, s.positionMs / 1000, s.durationMs / 1000)
     }
 
+    /** "Remove downloads once watched": a video that played to its end leaves the device when the next one opens or playback stops */
+    private fun removeIfWatched(v: Video?) {
+        val s = store.settings.value
+        if (v != null && endHandled && !music && s.removeWatched && v.id !in s.keepDownloads && app.offline.has(v.id)) app.offline.remove(v.id)
+    }
+
     private fun finishCurrent() {
         saveCurrentPosition()
         if (watchedMs > 0) learnNow()
@@ -516,6 +523,7 @@ class Playback(private val app: AppState) {
     /** close the video entirely */
     fun close() {
         cancelUpNext()
+        removeIfWatched(video)
         finishCurrent()
         job?.cancel()
         player.stop()
