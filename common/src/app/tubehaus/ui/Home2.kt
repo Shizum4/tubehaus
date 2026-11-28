@@ -88,7 +88,7 @@ fun HomeFeed(
     hero: Boolean, header: @Composable () -> Unit, refresh: (suspend () -> Unit)? = null,
 ) {
     if (LocalLook.current == 3 && !LocalCompact.current && !app.discover && !app.platform.tv) Home2(app, items, loading, onEnd, header, refresh)
-    else ItemGrid(items, app, loading = loading, onEnd = onEnd, hero = hero && !LocalCompact.current, header = header, refresh = refresh)
+    else ItemGrid(items, app, state = app.homeGrid, loading = loading, onEnd = onEnd, hero = hero && !LocalCompact.current, header = header, refresh = refresh)
 }
 
 /** the colours of a picture, blurred, behind the top of a page; it fades to the page's background below */
@@ -153,7 +153,7 @@ private fun Home2(app: AppState, items: List<Item>, loading: Boolean, onEnd: sus
     val inShelf = shelves.flatMap { s -> s.videos.map { it.id } }.toSet()
     val rest = videos.filter { it.id !in inShelf }
     val phone = LocalCompact.current
-    val list = rememberLazyListState()
+    val list = app.homeList
     val scope = rememberCoroutineScope()
     LaunchedEffect(list, items.size) {
         snapshotFlow { list.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }.collect { last ->

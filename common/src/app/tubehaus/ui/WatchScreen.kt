@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -170,7 +171,7 @@ fun WatchScreen(app: AppState) {
                     }
                 }
                 val tabs = buildList {
-                    if (hasRelated) add("next" to tr("Up next"))
+                    if (hasRelated) add("next" to if (listed(app)) pb.listTitle else tr("Up next"))
                     if (token != null) add("comments" to tr("Comments"))
                     if (tablet && set.underVideo != 2) add("details" to tr("Details"))
                     // the transcript as a tab next to the others; alone (up next and comments hidden) only
@@ -189,6 +190,7 @@ fun WatchScreen(app: AppState) {
                             shown == "comments" && token != null -> Comments(app, token)
                             shown == "details" -> LazyColumn(Modifier.fillMaxSize()) { item { Info(app, v) } }
                             shown == "transcript" -> TranscriptPanel(app, if (tabs.size == 1) ({ transcriptOpen = false }) else null)
+                            listed(app) -> PlaylistPanel(app, null)
                             else -> LazyColumn(Modifier.fillMaxSize()) { related(app, localRelated, big = false, thumb = if (sideWidth < 340.dp) 128.dp else 200.dp) }
                         }
                     }
@@ -226,7 +228,9 @@ fun WatchScreen(app: AppState) {
                         if (token != null) item { CommentsTeaser(token, pb.details?.commentsCount.orEmpty()) { commentsOpen = true } }
                         // phones: full-width cards; an upright tablet: rows with a larger picture
                         if (narrow) related(app, localRelated, big = true) else related(app, localRelated, big = false, thumb = 240.dp)
+                        if (listed(app) && !pb.listPanel) item { Spacer(Modifier.height(72.dp)) }
                     }
+                    PlaylistLayer(app)
                     // the comments slide up over the space under the video, as on YouTube, and back
                     // down when closed; the video keeps playing above
                     androidx.compose.animation.AnimatedVisibility(
@@ -603,13 +607,6 @@ private fun Actions(app: AppState, v: Video, has: (String) -> Boolean, phone: Bo
                     }
                 }
             }
-            // how many of the votes are likes: a thin line along the bottom of the pill, as YouTube once had
-            val vt = votes?.takeIf { showVotes && it.likes + it.dislikes > 0 }
-            if (vt != null) Box(Modifier.matchParentSize().padding(start = 16.dp, end = 16.dp, bottom = 4.dp), contentAlignment = Alignment.BottomStart) {
-                Box(Modifier.fillMaxWidth().height(2.dp).clip(RoundedCornerShape(1.dp)).background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))) {
-                    Box(Modifier.fillMaxWidth(vt.likes.toFloat() / (vt.likes + vt.dislikes)).height(2.dp).background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f)))
-                }
-            }
           }
         }
         if (phone) {
@@ -761,7 +758,7 @@ private fun LazyListScope.related(app: AppState, local: List<Video>?, big: Boole
     }
     val pb = app.playback
     val queue = pb.queue
-    if (queue.isNotEmpty()) {
+    if (queue.isNotEmpty() && !listed(app)) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 SectionTitle(tr("Up next"), Modifier.weight(1f))
@@ -1100,7 +1097,9 @@ private fun PhoneBody(app: AppState, v: Video, list: androidx.compose.foundation
             under(app, v, openDescription = { commentsOpen = false; transcriptOpen = false; descOpen = true })
             if (token != null) item { CommentsTeaser(token, pb.details?.commentsCount.orEmpty()) { commentsOpen = true } }
             related(app, localRelated, big = true)
+            if (listed(app) && !pb.listPanel) item { Spacer(Modifier.height(72.dp)) }
         }
+        PlaylistLayer(app)
         androidx.compose.animation.AnimatedVisibility(
             commentsOpen && token != null,
             enter = androidx.compose.animation.slideInVertically(tween(Motion.MEDIUM, easing = Motion.emphasizedIn)) { it } +
@@ -1161,5 +1160,84 @@ private fun PullDown(onClose: () -> Unit, content: @Composable (grip: Modifier) 
     Box(Modifier.fillMaxSize().onSizeChanged { tall = it.height.toFloat().coerceAtLeast(1f) }
         .graphicsLayer { translationY = down.value }.background(MaterialTheme.colorScheme.background).navigationBarsPadding()) {
         content(grip)
+    }
+}
+
+// ---------------------------------------------------------------- playlist panel
+
+/** a named list is playing (Watch later, a playlist): the page shows its panel, as YouTube's does */
+private fun listed(app: AppState) = app.playback.listTitle.isNotEmpty() && app.playback.round.size > 1 && app.playback.video != null
+
+/** the panel over the space under the video, or folded to a bar at the bottom */
+@Composable
+private fun BoxScope.PlaylistLayer(app: AppState) {
+    if (!listed(app)) return
+    val pb = app.playback
+    androidx.compose.animation.AnimatedVisibility(
+        pb.listPanel, modifier = Modifier.fillMaxSize(),
+        enter = androidx.compose.animation.slideInVertically(tween(Motion.MEDIUM, easing = Motion.emphasizedIn)) { it } + androidx.compose.animation.fadeIn(tween(Motion.SHORT)),
+        exit = androidx.compose.animation.slideOutVertically(tween(Motion.SHORT + 50, easing = Motion.emphasizedOut)) { it } + androidx.compose.animation.fadeOut(tween(Motion.SHORT + 50)),
+    ) { PlaylistPanel(app) { pb.listPanel = false } }
+    androidx.compose.animation.AnimatedVisibility(
+        !pb.listPanel, modifier = Modifier.align(Alignment.BottomCenter),
+        enter = androidx.compose.animation.slideInVertically(tween(Motion.MEDIUM, easing = Motion.emphasizedIn)) { it } + androidx.compose.animation.fadeIn(tween(Motion.SHORT)),
+        exit = androidx.compose.animation.slideOutVertically(tween(Motion.SHORT, easing = Motion.emphasizedOut)) { it } + androidx.compose.animation.fadeOut(tween(Motion.SHORT)),
+    ) { PlaylistBar(app) { pb.listPanel = true } }
+}
+
+/** YouTube's playlist panel: the list's name and where you are in it, repeat and shuffle, then the videos with the playing one shaded */
+@Composable
+private fun PlaylistPanel(app: AppState, onFold: (() -> Unit)?) {
+    val pb = app.playback
+    val cur = pb.video ?: return
+    val all = pb.round
+    val at = all.indexOfFirst { it.id == cur.id }
+    val c = MaterialTheme.colorScheme
+    val state = androidx.compose.foundation.lazy.rememberLazyListState(initialFirstVisibleItemIndex = (at - 1).coerceAtLeast(0))
+    Column(Modifier.fillMaxSize().background(c.background).navigationBarsPadding()) {
+        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(pb.listTitle, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false))
+            Text("  ${at + 1}/${all.size}", style = MaterialTheme.typography.titleMedium, color = c.onSurfaceVariant, maxLines = 1)
+            Spacer(Modifier.weight(1f))
+            if (onFold != null) IconButton(onClick = onFold) { Icon(Sym.Close.fill, tr("Close")) }
+        }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = { pb.loopList = !pb.loopList }) {
+                Icon(if (pb.loopList) Sym.Repeat.fill else Sym.Repeat.outline, tr("Repeat playlist"), tint = if (pb.loopList) c.primary else c.onSurface)
+            }
+            IconButton(onClick = { pb.shuffleQueue() }) { Icon(Sym.Shuffle.outline, tr("Shuffle")) }
+        }
+        LazyColumn(Modifier.fillMaxSize(), state = state) {
+            items(all, key = { "pl" + it.id }) { v ->
+                Box(Modifier.fillMaxWidth().background(if (v.id == cur.id) c.surfaceContainerHigh else Color.Transparent)) {
+                    VideoRow(v, app, thumbWidth = 150.dp) {
+                        pb.open(v, all.dropWhile { it.id != v.id }.drop(1))
+                        app.stack[app.stack.size - 1] = Screen.Watch(v.id)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** the folded panel: what plays next and where in the list, a tap brings the panel back */
+@Composable
+private fun PlaylistBar(app: AppState, open: () -> Unit) {
+    val pb = app.playback
+    val c = MaterialTheme.colorScheme
+    val at = pb.round.indexOfFirst { it.id == pb.video?.id }
+    Row(
+        Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 8.dp, vertical = 8.dp)
+            .clip(RoundedCornerShape(14.dp)).background(c.surfaceContainerHigh).clickable(onClick = open).padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Sym.QueueMusic.outline, null)
+        Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {
+            val next = pb.next
+            if (next != null) Text(tr("Next") + ": " + next.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(pb.listTitle + " \u2022 ${at + 1}/${pb.round.size}", style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Icon(Sym.KeyboardArrowUp.fill, tr("Open"))
     }
 }

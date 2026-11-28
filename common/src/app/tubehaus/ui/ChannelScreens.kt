@@ -303,7 +303,7 @@ private fun ShelfRow(app: AppState, s: Shelf, openTab: (String) -> Unit) {
             Text(s.title, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f).then(if (pid != null) Modifier.clickable { app.go(Screen.Playlist(pid, s.title)) } else Modifier))
             when {
-                pid != null && videos.isNotEmpty() -> TextButton(onClick = { app.watch(videos[0], videos.drop(1)) }) {
+                pid != null && videos.isNotEmpty() -> TextButton(onClick = { app.watch(videos[0], videos.drop(1), s.title, videos) }) {
                     Icon(Sym.PlayArrow.fill, null, Modifier.size(18.dp))
                     Text(tr("Play all"), modifier = Modifier.padding(start = 4.dp))
                 }
@@ -518,8 +518,8 @@ fun PlaylistScreen(app: AppState, id: String, title: String) {
                 title = head?.title ?: title,
                 line = listOf(head?.author ?: "", head?.countText ?: "").filter { it.isNotEmpty() }.joinToString(" · "),
                 enabled = videos.isNotEmpty(),
-                play = { videos.firstOrNull()?.let { app.watch(it, videos.drop(1)) } },
-                shuffle = { val s = videos.shuffled(); app.watch(s[0], s.drop(1)) },
+                play = { videos.firstOrNull()?.let { app.watch(it, videos.drop(1), head?.title ?: title, videos) } },
+                shuffle = { val s = videos.shuffled(); app.watch(s[0], s.drop(1), head?.title ?: title, s) },
                 panel = panel,
             ) {
                     PillButton(tr("Save to library"), Sym.LibraryAdd.outline, height = 36.dp, enabled = videos.isNotEmpty()) {

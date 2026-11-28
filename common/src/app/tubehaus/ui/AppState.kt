@@ -117,6 +117,9 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
     var update by mutableStateOf<Remote.Release?>(null)
     var updateDialogOpen by mutableStateOf(false)
     var queueOpen by mutableStateOf(false)
+    /** where Home was scrolled to: back from a video it is still there */
+    val homeGrid = androidx.compose.foundation.lazy.grid.LazyGridState()
+    val homeList = androidx.compose.foundation.lazy.LazyListState()
     var playerLocked by mutableStateOf(false)
 
     /** each time the app opens or syncs (at most every 30 seconds) unless [now]; [quiet]: say nothing when there is nothing new */
@@ -280,11 +283,11 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
     /** a Short opened from a list: the Shorts player starts on it (then goes on with others) */
     var shortFirst: Video? = null
 
-    fun watch(v: Video, queue: List<Video> = emptyList()) {
+    fun watch(v: Video, queue: List<Video> = emptyList(), title: String? = null, all: List<Video>? = null) {
         // a middle click: in a window of its own
         if (NewWindow.next && !v.short) { NewWindow.next = false; if (platform.newWindow(v, queue)) return }
         if (v.short) return
-        playback.open(v, queue.filterNot { it.short })
+        playback.open(v, queue.filterNot { it.short }, title = title, all = all?.filterNot { it.short })
         go(Screen.Watch(v.id))
     }
 

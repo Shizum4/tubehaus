@@ -73,8 +73,16 @@ class Playback(private val app: AppState) {
         }
 
     /** the playlist or queue that was started, all of it: "Repeat playlist" (#91) starts it again after the last one */
-    private var round: List<Video> = emptyList()
+    var round by mutableStateOf<List<Video>>(emptyList())
+        private set
     var loopList by mutableStateOf(false)
+    /** the name of the playlist that was started ("Watch later"): the page then shows YouTube's playlist panel */
+    var listTitle by mutableStateOf("")
+        private set
+    /** the playlist panel is open (over the page); folded, it is a bar at the bottom */
+    var listPanel by mutableStateOf(true)
+    /** the rest of the playlist in another order */
+    fun shuffleQueue() { queue = queue.shuffled() }
     /** the videos after [n]: the queue, or the whole list again when it starts over */
     private fun rest(n: Video): List<Video> =
         if (queue.isEmpty() && loopList && round.firstOrNull()?.id == n.id) round.drop(1)
@@ -259,8 +267,15 @@ class Playback(private val app: AppState) {
         }
     }
 
-    fun open(v: Video, newQueue: List<Video> = emptyList(), startSec: Long? = null) {
+    fun open(v: Video, newQueue: List<Video> = emptyList(), startSec: Long? = null, title: String? = null, all: List<Video>? = null) {
+        val before = round
         openVideo(v, newQueue, startSec, asSong = false)
+        val replaced = round !== before
+        // the whole list, played videos too, for the panel's count and place
+        if (all != null && newQueue.isNotEmpty()) round = all
+        // a named list that was started: its panel opens; going on in it keeps it, any other list or video drops it
+        if (!title.isNullOrEmpty() && newQueue.isNotEmpty()) { listTitle = title; listPanel = true }
+        else if (title != null || replaced || round.none { it.id == v.id } || round.size < 2) listTitle = ""
     }
 
     private fun openVideo(v: Video, newQueue: List<Video>, startSec: Long?, asSong: Boolean) {

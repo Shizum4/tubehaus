@@ -773,8 +773,11 @@ private fun MiniPlayer(app: AppState) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (song != null) SongCover(song, Modifier.padding(8.dp).size(44.dp).clip(RoundedCornerShape(8.dp)))
-            else if (!app.store.settings.value.hideThumbs) Img(v.thumb, Modifier.width(100.dp).aspectRatio(16f / 9f))
-            else Spacer(Modifier.width(4.dp))
+            // the playing video itself, small, as YouTube's mini player (it is the same picture the page had)
+            else Box(Modifier.width(150.dp).aspectRatio(16f / 9f).background(Color.Black)) {
+                if (st.videoId == v.id) app.player.View(Modifier.fillMaxSize())
+                else if (!app.store.settings.value.hideThumbs) Img(v.thumb, Modifier.fillMaxSize())
+            }
             Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
                 Text(v.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (song != null) MiniLyricLine(app, song, v.author)
