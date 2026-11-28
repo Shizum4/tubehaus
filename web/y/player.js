@@ -376,9 +376,13 @@ export class Player {
 
   play() {
     const p = this.video.play();
-    if (p) p.catch(() => {
-      // if autoplay with sound is blocked, start muted and say so
-      // (this mute is not saved; one tap on the video lifts it)
+    if (p) p.catch((error) => {
+      if (error.name !== "NotAllowedError") return;
+      if (!isTouch && !TV_DEVICE) {
+        this.showCtl(true);
+        return;
+      }
+      // Touch devices and TVs can still start muted when the browser blocks sound.
       if (!this.video.muted) {
         this.autoMuted = true;
         this.video.muted = true;
