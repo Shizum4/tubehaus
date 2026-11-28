@@ -256,7 +256,7 @@ export class Player {
   }
 
   // ------------------------------------------------------------ load
-  async load(info, { start = 0, autoplay = true } = {}) {
+  async load(info, { start = 0, autoplay = true, reconnect = false } = {}) {
     this.snd?.level(info.loudnessDb ?? NaN);
     // iPhone and iPad: the device's own player (HLS) instead of Shaka. Shaka runs on ManagedMediaSource there, which starts
     // with a black picture (on iPadOS Chrome it stays black), has no Picture-in-Picture over other apps and no AirPlay
@@ -268,7 +268,7 @@ export class Player {
     this.info = info;
     this.live = !!(info.liveNow && info.hlsUrl);
     this.lockH = null;
-    this.retried = 0;
+    if (!reconnect) this.retried = 0;
     this.skipped = new Set(); this.sbLast = -1;
     this.segments = [];
     this.heat = null;
@@ -1343,6 +1343,7 @@ export class Player {
       return;
     }
     if (d.severity === 1) return;   // recoverable errors are handled by Shaka itself
+    if (this.mode !== "mini" && document.body.dataset.route === "watch" && this.on.fallback) return this.on.fallback();
     this.showErr(`${$t("재생 중 문제가 생겼어요 (오류 {0})", d.code || "?")}`, $t("다시 시도"), () => this.on.reload?.(this.info?.videoId, this.video.currentTime));
   }
   showErr(msg, btn, fn) {

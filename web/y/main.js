@@ -1,5 +1,5 @@
 // Entry point: header (search, notifications, account), side menu, routes, global shortcuts
-import { $, $$, esc, icon, api, lib, settings, local, toast, thumb, normVideo, ago, modeReady, siteName, pickName, LINKS, GUEST, toGate, dropCache } from "./util.js";
+import { $, $$, esc, icon, api, lib, settings, local, toast, thumb, normVideo, ago, modeReady, siteName, pickName, LINKS, GUEST, toGate, dropCache, ACCENTS } from "./util.js";
 import { dialog } from "./core.js";
 import { player, routes, state, loadLib, navigate, render, renderGuideSubs, popup, mi, keysDialog, initCardHover, markRestore, saveScroll, known, videoMenu, pageCleanup } from "./core.js";
 import * as P from "./pages.js";
@@ -56,11 +56,13 @@ function applyTheme() {
     (stored === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
   document.documentElement.dataset.theme = dark ? "dark" : "light";
   document.documentElement.dataset.look = "1";
+  const color = ACCENTS.find(([id]) => id === settings.accentName) || ACCENTS[0];
+  document.documentElement.style.setProperty("--hi-accent", color[dark ? 3 : 2]);
   $('meta[name="theme-color"]').content = dark ? "#171413" : "#fbfaf9";
 }
 applyTheme();
 matchMedia("(prefers-color-scheme: light)").addEventListener("change", applyTheme);
-addEventListener("settings", (e) => { if (e.detail === "theme" || e.detail === "themeLight" || e.detail === "themeDark" || e.detail === "look") applyTheme(); });
+addEventListener("settings", (e) => { if (e.detail === "accentName" || e.detail === "theme" || e.detail === "themeLight" || e.detail === "themeDark" || e.detail === "look") applyTheme(); });
 
 // ---------------------------------------------------------------- link interception (no page reloads)
 function openVideoMenu(menu, point) {
@@ -361,7 +363,8 @@ async function refreshLibrary() {
   syncingLibrary = true;
   try {
     const before = state.lib;
-    const after = await loadLib();
+    const after = await loadLib({ strict: true });
+    dispatchEvent(new CustomEvent("hikari:sync-status", { detail: new Date() }));
     paintProfile();
     const historyChanged = before.historyRevision && before.historyRevision !== after.historyRevision;
     const subscriptionsChanged = JSON.stringify(before.subs) !== JSON.stringify(after.subs);
@@ -379,10 +382,12 @@ async function refreshLibrary() {
       markRestore();
       await render();
     }
-  } finally { syncingLibrary = false; }
+  } catch { dispatchEvent(new CustomEvent("hikari:sync-status", { detail: null })); }
+  finally { syncingLibrary = false; }
 }
 refreshLibrary().then(() => bell());
 setInterval(refreshLibrary, 5000);
+addEventListener("hikari:sync", refreshLibrary);
 addEventListener("focus", refreshLibrary);
 document.addEventListener("visibilitychange", refreshLibrary);
 if (!history.state) history.replaceState({ k: "first" }, "");

@@ -1,5 +1,5 @@
 // List pages: home, search, channel, playlist, subscriptions, history, you, trending, settings
-import { $, $$, el, esc, icon, api, lib, settings, local, toast, fmtTime, fmtViews, ago, thumb, normVideo, pickThumb, localUrl, safeHtml, linkify, dropCache, PUBLIC, GUEST, localLibrary, IPHONE, IPAD, siteName, KEEP, kept, modeReady, SERVER_SETTINGS } from "./util.js";
+import { $, $$, el, esc, icon, api, lib, settings, local, toast, fmtTime, fmtViews, ago, thumb, normVideo, pickThumb, localUrl, safeHtml, linkify, dropCache, PUBLIC, GUEST, localLibrary, IPHONE, IPAD, siteName, KEEP, kept, modeReady, SERVER_SETTINGS, ACCENTS } from "./util.js";
 import { state, card, metaLine, chAvatar, channelCard, playlistCard, norm, remember, known, fillProgress, infinite, avatar, subBtn, isSub, navigate, popup, mi, videoMenu, dialog, loadLib, setList, pageCleanup, renderGuideSubs } from "./core.js";
 import { SB_CATS } from "./player.js";
 import { $t, LANG, LANGS, LOCALE, REGION, fmtShort, langLabel } from "./i18n.js";
@@ -757,9 +757,18 @@ export function settingsPage(page) {
     : `<button class="sx-tile ${cls}"><span class="sx-ic">${icon(ic)}</span><b>${label}</b></button>`;
   const plain = (t) => t.replace(/<svg[\s\S]*?<\/svg>/g, "").trim();
   const sections = [
+    ["sync", "account", "Sync", `
+      ${row("Library sync", '<button class="pill hikari-sync">Sync now</button>', '<span class="hikari-sync-status" role="status">Checking the PC library…</span>')}
+    `],
+    ["updates", "download", "Updates", `
+      ${row("Android release on this PC", '<button class="pill hikari-update">Check release</button>', '<span class="hikari-update-status" role="status">Checking the signed release feed…</span>')}
+      ${row("Desktop website", "", "Served from your PC. Reload this page after a desktop update.")}
+    `],
     ["look", "dark", $t("모양"), `
       ${row(langLabel(), sel("lang", [["auto", $t("자동 (브라우저 언어)")], ...LANGS]))}
       ${row($t("테마"), sel("theme", [["system", "System"], ["light", "Light"], ["dark", "Dark"]]), "Follow your device or pick a fixed appearance")}
+      ${row("Accent color", `<div class="hikari-swatches" role="radiogroup" aria-label="Accent color">${ACCENTS.map(([id, label, light, dark]) =>
+        `<label><input type="radio" data-k="accentName" name="hikari-accent" value="${id}" ${S.accentName === id ? "checked" : ""}><i style="--sample:${dark}"></i><span>${label}</span></label>`).join("")}</div>`, "", "wide")}
       ${tog("smart", $t("이 영상 한눈에"), $t("영상 아래에 자주 나오는 말과 중요한 순간 · 이 브라우저에서 자막으로 만들어요"))}
       ${tog("ambient", $t("앰비언트 모드"), $t("영상 색이 플레이어 뒤로 은은하게 번져요 (어두운 테마)"))}
       ${PUBLIC ? "" : tog("trTitles", $t("제목 번역"), $t("다른 글자로 쓰인 영상 제목을 내 언어로 보여줘요. 제목이 이 서버를 거쳐 번역기(구글)로 가요"))}
@@ -907,6 +916,25 @@ export function settingsPage(page) {
       };
     };
   }).catch(() => { });
+  const syncStatus = $(".hikari-sync-status", page);
+  const onSync = (event) => {
+    syncStatus.textContent = event.detail ? `Synced at ${event.detail.toLocaleTimeString()}` : "Couldn’t reach your PC library.";
+  };
+  addEventListener("hikari:sync-status", onSync);
+  pageCleanup.push(() => removeEventListener("hikari:sync-status", onSync));
+  $(".hikari-sync", page).onclick = () => dispatchEvent(new Event("hikari:sync"));
+  dispatchEvent(new Event("hikari:sync"));
+  async function checkRelease() {
+    const output = $(".hikari-update-status", page);
+    if (!output) return;
+    output.textContent = "Checking the signed release feed…";
+    try {
+      const release = await api("/api/p/hikari/update", { quiet: true });
+      output.textContent = `Hikari ${release.version} is available on your PC feed.`;
+    } catch (error) { output.textContent = error.message; }
+  }
+  $(".hikari-update", page).onclick = checkRelease;
+  checkRelease();
   $(".sx-sound", page).onclick = async () => (await import("./soundui.js")).soundDialog();
   $(".simp", page).onclick = () => $(".simpfile", page).click();
   $(".simpfile", page).onchange = (e) => importFiles(e.target.files);

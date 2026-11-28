@@ -59,10 +59,16 @@ export const IPHONE = /iPhone|iPod/.test(navigator.userAgent);
 // iPad (newer ones report themselves as a Mac with a touch screen): the device's own player too, see player.js load()
 export const IPAD = /iPad/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 
+export const ACCENTS = [
+  ["ember", "Ember", "#a1491f", "#ffbb80"], ["violet", "Violet", "#6542a7", "#c2a7ff"],
+  ["sakura", "Sakura", "#a02e71", "#ff9ed3"], ["cyan", "Cyan", "#006a80", "#78daf2"],
+  ["mint", "Mint", "#006c55", "#73e3b9"], ["ice", "Ice", "#465d9a", "#b6c8ff"],
+];
 const DEFAULTS = {
   lang: "auto",           // interface language: auto = the browser's
   look: "2",              // design: 2 = TubeHaus 2.0 (as in the apps), 1 = the Flow look before it
   smart: true,            // "this video at a glance" under a video
+  accentName: "ember",
   theme: "system",        // light | dark | system | spatial | spatial-light
   themeLight: "light",    // following the system: the light theme it uses (light | spatial-light) (#78)
   themeDark: "dark",      // ... and the dark one (dark | spatial)

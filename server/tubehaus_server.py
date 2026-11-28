@@ -7571,6 +7571,18 @@ class H(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(data)
             return
+        if p == "/api/p/hikari/update":
+            try:
+                data_home = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share")
+                path = data_home / "app-updates/hikari/latest.json"
+                with path.open(encoding="utf-8") as manifest:
+                    release = json.load(manifest)
+                version = release.get("version", "")
+                if not re.fullmatch(r"\d+\.\d+\.\d+", version):
+                    raise ValueError("invalid release version")
+            except (OSError, ValueError, TypeError):
+                return self.send(503, {"error": "The PC update feed is unavailable"})
+            return self.send(200, {"version": version})
         if p.endswith("/api/p/health"):
             return self.send(200, health())
         if p.endswith("/plog"):

@@ -14,9 +14,14 @@ export const state = {
 };
 
 // ---------------------------------------------------------------- my library (stored on the server -> same on every device)
-export function loadLib() {
-  state.libReady = lib("lib").then((d) => { if (d) state.lib = d; renderGuideSubs(); return state.lib; }).catch(() => state.lib);
-  return state.libReady;
+export function loadLib({ strict = false } = {}) {
+  const request = lib("lib").then((data) => {
+    if (data) state.lib = data;
+    renderGuideSubs();
+    return state.lib;
+  });
+  state.libReady = request.catch(() => state.lib);
+  return strict ? request : state.libReady;
 }
 export const isSub = (cid) => !!state.lib.subs[cid];
 export const inList = (list, id) => (list === "wl" || list === "likes" ? state.lib[list].some((v) => v.id === id) : list === "dislikes" ? state.lib.dislikes.includes(id) : (state.lib.playlists[list]?.ids || []).includes(id));

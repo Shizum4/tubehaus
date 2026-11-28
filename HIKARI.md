@@ -9,7 +9,9 @@ Hikari is a personal video library with a Kotlin and Compose Android app and a d
 - Home uses recent subscriptions and viewing history to find related videos. A new library starts with public discovery results.
 - To share library data between the phone and the PC, open **Settings → Your data → Connect to your PC** on Android and choose **Use my PC**. This merges the current phone profile’s library into the PC library. This PC accepts sync traffic only from the configured phone over Tailscale, as well as locally.
 - Use **Subscriptions** and the notifications bell for new uploads. Their visibility can be configured independently. Hikari filters entries that its source identifies as Shorts.
-- Android downloads default to the phone. The download dialog can also save a copy on the PC, where it can be played through the web app.
+- Android downloads default to the phone. Channel pages offer **Select videos**, **Save all videos**, and **Save new videos**. The Downloads screen shows queued, running, failed, and finished jobs.
+- Open the playback queue from Library, the player, or a video menu. Changes to the playback queue are local to the phone.
+- If the desktop stream fails, Hikari can show the official YouTube player and offer a link to the video. The embedded player uses YouTube’s own controls.
 
 ## Running and updating
 
@@ -17,7 +19,7 @@ Hikari is a personal video library with a Kotlin and Compose Android app and a d
 
 The default source is the fork’s signed-out YouTube provider. To use an Invidious instance for the desktop and for playback through the connected Hikari server, set `HIKARI_INVIDIOUS_URL=https://your-instance.example` in `~/.config/hikari/server.env` and run `systemctl --user restart hikari`. The provider needs to expose the Invidious search, video, and local media endpoints. Remove the setting to use the default provider. Android search in standalone mode uses its built-in source.
 
-Android checks the existing PC-hosted app-update service for signed Hikari releases. The installer verifies the APK SHA-256, and Android requires the installed signing identity. Use the PC signing key under `~/.config/hikari` to build a release and run `scripts/publish-hikari.sh` from the web checkout after increasing the version and version code.
+Android checks the PC-hosted app-update service for signed Hikari releases and shows available updates at the top of Home. Desktop Settings shows sync status and the Android release available on the PC. The installer verifies the APK SHA-256, and Android requires the installed signing identity. Use the PC signing key under `~/.config/hikari` to build a release and run `scripts/publish-hikari.sh` from the web checkout after increasing the version and version code.
 
 ## Source
 

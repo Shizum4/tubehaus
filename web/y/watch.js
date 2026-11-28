@@ -80,8 +80,11 @@ player.on.reload = async (id, t) => {
   if (!id) return;
   try {
     const info = await api(`/api/v1/videos/${id}`);
-    await player.load(info, { start: t });
-  } catch (e) { player.showErr(e.message, $t("다시 시도"), () => player.on.reload(id, t)); }
+    if (W.id === id) await player.load(info, { start: t, reconnect: true });
+  } catch (e) {
+    if (W.id === id && state.route === "watch" && player.on.fallback) player.on.fallback();
+    else if (W.id === id) player.showErr(e.message, $t("다시 시도"), () => player.on.reload(id, t));
+  }
 };
 player.on.keys = () => keysDialog();
 player.on.chapters = () => openPanel("chapters");
@@ -155,7 +158,7 @@ export function initMini() {
 // ---------------------------------------------------------------- watch page
 function layoutWatch() {
   const page = $(".watch");
-  if (!page) return;
+  if (!page || page.classList.contains("official-playback")) return;
   // TVs: always large, even though they report a small width in CSS pixels
   const th = settings.theater && (innerWidth >= 1000 || document.documentElement.classList.contains("tv"));
   page.classList.toggle("theater", th);
@@ -167,6 +170,29 @@ function layoutWatch() {
   player.setIcons();
 }
 addEventListener("resize", () => { if (state.route === "watch") layoutWatch(); });
+
+function youtubeFallback(page, id, start = 0) {
+  if (!page.isConnected || !/^[\w-]{11}$/.test(id)) return;
+  stopPlayer();
+  const watch = $(".watch", page);
+  watch.classList.remove("theater");
+  watch.classList.add("official-playback");
+  const slot = $(".w-slot", page);
+  const frame = document.createElement("iframe");
+  const params = new URLSearchParams({ playsinline: "1" });
+  if (start > 0) params.set("start", String(Math.floor(start)));
+  frame.src = `https://www.youtube.com/embed/${id}?${params}`;
+  frame.title = "YouTube player";
+  frame.allow = "encrypted-media; picture-in-picture; fullscreen";
+  frame.allowFullscreen = true;
+  frame.referrerPolicy = "strict-origin-when-cross-origin";
+  slot.replaceChildren(frame);
+  $(".w-glance", page).replaceChildren();
+  $(".w-info", page).innerHTML = `<p class="official-source">YouTube player</p>
+    <a class="pill" href="https://www.youtube.com/watch?v=${id}" target="_blank" rel="noopener">Open on YouTube</a>
+    <button class="pill retry-hikari">Retry Hikari playback</button>`;
+  $(".retry-hikari", page).onclick = () => navigate(location.pathname + location.search, { replace: true });
+}
 
 export async function watch(page, m, alive) {
   const sp = new URLSearchParams(location.search);
@@ -214,15 +240,16 @@ export async function watch(page, m, alive) {
       // not started yet (upcoming live / premiere): Invidious says "This live event will begin in 7 hours."
       const up = /(?:begin|premieres?) in (\d+) (minute|hour|day)/i.exec(e.message || "");
       const soon = /begin in a few moments/i.test(e.message || "");
-      const msg = up ? $t("예정된 라이브 방송이에요. {0} 시작해요", new Intl.RelativeTimeFormat(LOCALE).format(+up[1], up[2].toLowerCase()))
-        : soon ? $t("곧 시작하는 라이브 방송이에요")
-        : e.status === 500 || e.status === 502 ? $t("영상을 불러오지 못했어요. 잠시 뒤 다시 시도해 주세요.") : e.message;
-      player.showErr(msg, $t("다시 시도"), () => navigate(location.pathname + location.search, { replace: true }));
-      $(".w-info", page).innerHTML = "";
+      if (up || soon) {
+        const msg = up ? $t("예정된 라이브 방송이에요. {0} 시작해요", new Intl.RelativeTimeFormat(LOCALE).format(+up[1], up[2].toLowerCase()))
+          : $t("곧 시작하는 라이브 방송이에요");
+        player.showErr(msg, $t("다시 시도"), () => navigate(location.pathname + location.search, { replace: true }));
+        $(".w-info", page).innerHTML = "";
+      } else youtubeFallback(page, id, tParam);
       return;
     }
     if (!alive()) return;
-    if (info.error) { player.showErr(info.error); return; }
+    if (info.error) { youtubeFallback(page, id, tParam); return; }
   }
   W.info = info;
   W.v = remember([normVideo(info)])[0];
@@ -253,6 +280,7 @@ export async function watch(page, m, alive) {
     }
     player.next = nextItem()?.v || null;
     player.hasPrev = !!prevItem();
+    player.on.fallback = () => { if (alive()) youtubeFallback(page, id, player.video.currentTime || start); };
     player.load(info, { start: start || 0 });
   } else {
     player.next = nextItem()?.v || null;
