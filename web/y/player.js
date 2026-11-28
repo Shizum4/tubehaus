@@ -1529,7 +1529,8 @@ export class Player {
       case ",": if (v.paused) v.currentTime = Math.max(0, v.currentTime - frame); break;
       case ".": if (v.paused) v.currentTime += frame; break;
       case "N": if (e.shiftKey) this.on.next?.(); else return false; break;
-      case "P": if (e.shiftKey) this.on.prev?.(); else return false; break;
+      case "P": if (e.shiftKey) this.on.prev?.(); else this.pip(); break;
+      case "p": this.pip(); break;
       case "Escape": if (this.menuOpen) this.closeMenu(); else return false; break;
       default:
         if (/^[0-9]$/.test(k) && !this.live) { this.seek((this.range()[1] * +k) / 10); break; }
