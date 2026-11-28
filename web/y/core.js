@@ -191,7 +191,7 @@ export function infinite(container, loadMore) {
 export const pageCleanup = [];
 
 // ---------------------------------------------------------------- popup menu (⋮)
-export function popup(anchor, html, onClick, { align = "right", point } = {}) {
+export function popup(anchor, html, onClick, { align = "right", point, pinnedTo } = {}) {
   closePopup();
   const p = $("#popup");
   p.innerHTML = html;
@@ -204,6 +204,29 @@ export function popup(anchor, html, onClick, { align = "right", point } = {}) {
   x = Math.max(8, Math.min(innerWidth - w - 8, x));
   p.style.left = x + "px";
   p.style.top = y + "px";
+  if (pinnedTo) {
+    const initial = pinnedTo.getBoundingClientRect();
+    const follow = (event) => {
+      if (event.target instanceof Node && p.contains(event.target)) return;
+      const rect = pinnedTo.getBoundingClientRect();
+      const top = parseFloat(getComputedStyle(document.body).paddingTop) || 0;
+      const left = x + rect.left - initial.left;
+      const yNow = y + rect.top - initial.top;
+      if (!pinnedTo.isConnected || rect.bottom <= top || rect.top >= innerHeight ||
+          yNow + hgt <= top || yNow >= innerHeight) {
+        closePopup();
+        return;
+      }
+      p.style.left = left + "px";
+      p.style.top = yNow + "px";
+    };
+    window.addEventListener("scroll", follow, true);
+    window.addEventListener("resize", follow);
+    unpin = () => {
+      window.removeEventListener("scroll", follow, true);
+      window.removeEventListener("resize", follow);
+    };
+  }
   p.onclick = (e) => {
     const it = e.target.closest("[data-a]");
     if (!it) return;
@@ -211,15 +234,18 @@ export function popup(anchor, html, onClick, { align = "right", point } = {}) {
     closePopup();
     onClick(it.dataset.a, it);
   };
-  setTimeout(() => {
+  closeTimer = setTimeout(() => {
+    closeTimer = null;
     closer = (e) => { if (!p.contains(e.target)) closePopup(); };
     document.addEventListener("click", closer);
   }, 0);
 }
-let closer = null;
+let closer = null, unpin = null, closeTimer = null;
 export function closePopup() {
   const p = $("#popup");
   if (p) p.className = "";
+  clearTimeout(closeTimer); closeTimer = null;
+  unpin?.(); unpin = null;
   if (closer) { document.removeEventListener("click", closer); closer = null; }
 }
 export const mi = (a, ic, label) => `<div class="mi" data-a="${a}">${icon(ic)}<span>${label}</span></div>`;
@@ -261,7 +287,7 @@ export function videoMenu(anchor, v, ctx = {}, point) {
       await setList(ctx.pl, v, false);
       anchor.closest(".card")?.remove();
     }
-  }, { point });
+  }, { point, pinnedTo: point ? (anchor.closest(".card") || anchor) : undefined });
 }
 
 // ---------------------------------------------------------------- dialogs

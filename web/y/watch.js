@@ -431,7 +431,7 @@ function renderInfo(page, info) {
     if (a === "yt") open(`https://www.youtube.com/watch?v=${v.id}`, "_blank", "noopener");
     if (a === "loop") { player.video.loop = !player.video.loop; toast(player.video.loop ? $t("반복 재생 켜짐") : $t("반복 재생 꺼짐")); }
     if (a === "keys") keysDialog();
-  }, { point });
+  }, { point, pinnedTo: point ? player.root : undefined });
   more.onclick = () => openMore();
   more.addEventListener("player-context", (event) => openMore(event.detail));
   // dislike count (Return YouTube Dislike)
