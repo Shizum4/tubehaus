@@ -830,7 +830,7 @@ private fun LazyListScope.related(app: AppState, local: List<Video>?, big: Boole
     items(d.related.filter { !(app.noShorts && it is Video && it.short) }, key = { "r" + it.id }) {
         when (it) {
             is Video -> if (big) VideoCard(it, app) else VideoRow(it, app, thumbWidth = thumb)
-            is Playlist -> PlaylistRow(it, app)
+            is Playlist -> if (big) PlaylistCard(it, app) else PlaylistRow(it, app)
             is Channel -> ChannelRow(it, app)
         }
     }

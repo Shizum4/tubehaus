@@ -557,6 +557,37 @@ fun ChannelRow(c: Channel, app: AppState) {
     }
 }
 
+/** A playlist drawn as a video card: the big picture (with its count) and below it the name and details */
+@Composable
+fun PlaylistCard(p: Playlist, app: AppState) {
+    val phone = LocalCompact.current
+    val c = MaterialTheme.colorScheme
+    Column(Modifier.fillMaxWidth().tvClickable(RoundedCornerShape(18.dp)) { app.go(Screen.Playlist(p.id, p.title)) }
+        .padding(bottom = if (phone) 22.dp else 32.dp)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(if (phone) 0.dp else 16.dp)).background(c.surfaceVariant)) {
+            if (!app.store.settings.value.hideThumbs && p.thumb.isNotEmpty()) Img(p.thumb, Modifier.fillMaxSize())
+            Row(
+                Modifier.align(Alignment.BottomEnd).padding(8.dp).background(Color(0xB3000000), RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Sym.PlaylistPlay.outline, null, tint = Color.White, modifier = Modifier.size(16.dp))
+                Text(p.countText, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 4.dp))
+            }
+        }
+        Row(Modifier.padding(top = if (phone) 10.dp else 12.dp).padding(horizontal = if (phone) 12.dp else 0.dp)) {
+            Box(Modifier.size(36.dp).clip(androidx.compose.foundation.shape.CircleShape).background(c.surfaceVariant), contentAlignment = Alignment.Center) {
+                Icon(Sym.PlaylistPlay.outline, null, Modifier.size(20.dp))
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(p.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(listOf(p.author, tr("Playlist"), p.countText).filter { it.isNotEmpty() }.joinToString(" · "),
+                    style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 3.dp))
+            }
+        }
+    }
+}
+
 @Composable
 fun PlaylistRow(p: Playlist, app: AppState) {
     Row(
@@ -736,7 +767,7 @@ fun ItemGrid(
                         else if (look == 1 || look == 3) GlassCard(it, app, solid = true)
                         else VideoCard(it, app)
                     is Channel -> ChannelRow(it, app)
-                    is Playlist -> PlaylistRow(it, app)
+                    is Playlist -> if (rows) PlaylistRow(it, app) else PlaylistCard(it, app)
                 }
             }
         }
