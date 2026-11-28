@@ -1,3 +1,4 @@
+@font-face { font-family: "Roboto"; src: url("font/Roboto.ttf") format("truetype"); font-weight: 100 900; font-display: swap; }
 /* TubeHaus - the layout follows the classic YouTube look of varun-jasti/Youtube-UI-UX (MIT):
    white header + 72px icon rail + light grey background + 4-column grid + square-cornered thumbnails.
    The player progress bar and volume slider follow pncsoares/youtube-video-player-clone (MIT). */
@@ -937,7 +938,7 @@ html.tv .ytp-menu.show ~ .ytp-tvhint { display: none; }
   --fg2: #a7abb2; --acc: #2dd4bf; --acc-soft: rgba(45, 212, 191, .18); --glass: rgba(15, 15, 15, .78); --pop: #1f2023; --input: #1c1d20;
   --shadow: 0 16px 48px rgba(0, 0, 0, .6), 0 0 0 1px rgba(255, 255, 255, .07);
 }
-:root { --font: "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont, system-ui, "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", Roboto, sans-serif; }
+:root { --font: Roboto, "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont, system-ui, "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", sans-serif; }
 body { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
 html { scrollbar-color: var(--chip-h) transparent; }
 /* menu icons carry both shapes: outlined, filled for the page you are on */
