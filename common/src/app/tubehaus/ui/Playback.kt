@@ -21,6 +21,7 @@ import app.tubehaus.engine.Song
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
@@ -298,11 +299,12 @@ class Playback(private val app: AppState) {
         job?.cancel()
         job = app.scope.launch {
             val online = app.platform.online.value
-            if (online && store.settings.value.sponsor) launch {
-                val s = SponsorBlock.segments(v.id, store.settings.value.sponsorCats)
-                if (video?.id == v.id) segments = s
-            }
-            if (online) launch {
+            launch {
+                app.platform.online.first { it }
+                if (store.settings.value.sponsor) launch {
+                    val s = SponsorBlock.segments(v.id, store.settings.value.sponsorCats)
+                    if (video?.id == v.id) segments = s
+                }
                 try {
                     val d = Infos.get(app.scope, v.id)
                     if (video?.id == v.id) {
@@ -317,6 +319,8 @@ class Playback(private val app: AppState) {
                         }
                         Learn.rememberRelated(store, v.id, d.related.filterIsInstance<Video>())
                     }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
                 } catch (_: Exception) {}
             }
             try {

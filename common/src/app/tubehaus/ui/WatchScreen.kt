@@ -48,6 +48,8 @@ import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -64,6 +66,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.graphics.graphicsLayer
@@ -219,7 +223,7 @@ fun WatchScreen(app: AppState) {
                 Box(Modifier.fillMaxSize().riseIn(v.id)) {
                     LazyColumn(Modifier.fillMaxSize()) {
                         under(app, v, openDescription = { commentsOpen = false; transcriptOpen = false; descOpen = true })
-                        if (token != null) item { CommentsTeaser(token) { commentsOpen = true } }
+                        if (token != null) item { CommentsTeaser(token, pb.details?.commentsCount.orEmpty()) { commentsOpen = true } }
                         // phones: full-width cards; an upright tablet: rows with a larger picture
                         if (narrow) related(app, localRelated, big = true) else related(app, localRelated, big = false, thumb = 240.dp)
                     }
@@ -359,6 +363,7 @@ private fun Info(app: AppState, v: Video, flush: Boolean = false, openDescriptio
     // larger channel line, and the views, date and the start of the description in a grey box below
     // flush: beside the up-next panel, where the page's margin already lines it up with the video
     val desk = !LocalCompact.current && !app.platform.touch
+    val phone = app.platform.name == "android" && LocalCompact.current
     Column(Modifier.padding(horizontal = if (flush) 0.dp else 12.dp, vertical = 10.dp)) {
         if (desk) {
             if (has("title")) SelectionContainer {
@@ -370,16 +375,33 @@ private fun Info(app: AppState, v: Video, flush: Boolean = false, openDescriptio
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { if (openDescription != null) openDescription() else sheet = true }) {
                 if (has("title")) Text(titleOf(v, app), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(line, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    val metadata = if (phone && has("channel")) listOf(v.author, line).filter { it.isNotBlank() }.joinToString(" · ") else line
+                    Text(metadata, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                     if (desc.isNotEmpty())
                         Text(tr("...more"), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 6.dp))
                 }
             }
         }
-        // the channel and its subscribe button side by side, then the buttons
         val showSub = v.channelId.isNotEmpty() && has("subscribe")
-        if (has("channel") || showSub) Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        val compactChannel: (@Composable () -> Unit)? = if (phone && (showSub || has("channel"))) {
+            {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val photo = d?.avatar?.ifBlank { null } ?: v.avatar
+                    if (has("channel")) {
+                        IconButton(
+                            onClick = { app.go(Screen.Channel(v.channelId, v.author)) },
+                            enabled = v.channelId.isNotEmpty(),
+                            modifier = Modifier.semantics { contentDescription = v.author.ifBlank { tr("Channel") } },
+                        ) {
+                            Avatar(channelAvatar(app, v.channelId, photo), size = 36)
+                        }
+                    }
+                    if (showSub) SubscribeButton(v.channelId, v.author, photo, app)
+                }
+            }
+        } else null
+        if (!phone && (has("channel") || showSub)) Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             if (has("channel")) {
                 val open = { if (v.channelId.isNotEmpty()) app.go(Screen.Channel(v.channelId, v.author)) }
                 Avatar(d?.avatar?.ifEmpty { null } ?: v.avatar.ifEmpty { null } ?: lib.subs[v.channelId]?.thumb ?: "", if (desk) 40 else 36, Modifier.clickable { open() })
@@ -392,7 +414,7 @@ private fun Info(app: AppState, v: Video, flush: Boolean = false, openDescriptio
             }
             if (showSub) SubscribeButton(v.channelId, v.author, d?.avatar?.ifEmpty { null } ?: v.avatar, app)
         }
-        Actions(app, v, ::has)
+        Actions(app, v, ::has, phone, compactChannel)
         // a computer opens the description in place, as YouTube's website does (a sheet from the bottom
         // in the middle of a wide window looked like a phone's); "Show less" folds it back
         if (desk && (line.isNotEmpty() || desc.isNotEmpty())) Column(
@@ -521,17 +543,21 @@ private fun ChapterCards(app: AppState, modifier: Modifier, after: () -> Unit) {
 }
 
 /**
- * The buttons under the video: like (with its count) and dislike in one pill, then watch later,
- * save, share, download and next, whichever Settings → Under the video keeps.
+ * Watch actions kept by Settings → Under the video. Compact screens put the channel in the same row.
  */
 @Composable
-private fun Actions(app: AppState, v: Video, has: (String) -> Boolean) {
+private fun Actions(app: AppState, v: Video, has: (String) -> Boolean, phone: Boolean, channel: (@Composable () -> Unit)?) {
     val pb = app.playback
     val lib by app.store.lib.state.collectAsState()
     val liked = lib.likes.any { it.id == v.id }
     val disliked = v.id in lib.dislikes
     val saved = lib.wl.any { it.id == v.id }
-    var pick by remember { mutableStateOf(false) }
+    var pick by remember(v.id) { mutableStateOf(false) }
+    var more by remember(v.id) { mutableStateOf(false) }
+    var send by remember(v.id) { mutableStateOf(false) }
+    val canSend = app.store.settings.value.nearby && app.near.available
+    val canDownload = has("download") && !v.live && app.platform.canDownload
+    val hasTranscript = !pb.stream?.captions.isNullOrEmpty() && !app.platform.tv
     val calm = app.store.settings.value.calm
     // the dislike count YouTube hides: Return YouTube Dislike's estimate
     var votes by remember(v.id) { mutableStateOf<Dislikes.Votes?>(null) }
@@ -545,7 +571,12 @@ private fun Actions(app: AppState, v: Video, has: (String) -> Boolean) {
         a.animateTo(0.7f, tween(80))
         a.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.35f, stiffness = 500f))
     }
-    LazyRow(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    LazyRow(
+        Modifier.fillMaxWidth().padding(top = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (channel != null) item { channel() }
         if (has("likes")) item {
           Box(Modifier.clip(RoundedCornerShape(20.dp))) {
             Row(Modifier.height(40.dp).background(MaterialTheme.colorScheme.surfaceVariant),
@@ -581,44 +612,71 @@ private fun Actions(app: AppState, v: Video, has: (String) -> Boolean) {
             }
           }
         }
-        if (has("later")) item { Chip(if (saved) Sym.WatchLater.fill else Sym.WatchLater.outline, tr("Watch later")) { app.store.setInList("wl", v, !saved) } }
-        if (has("save")) item { Chip(Sym.LibraryAdd.outline, tr("Save")) { pick = true } }
-        if (has("share")) item { Chip(Sym.Share.outline, tr("Share")) { app.share(v.title, "https://youtu.be/${v.id}") } }
-        // nearby devices: carry on with this video on the TV or the computer
-        if (app.store.settings.value.nearby && app.near.available) item {
-            var open by remember { mutableStateOf(false) }
-            Chip(Sym.Cast.outline, tr("Other device")) { open = true }
-            if (open) SendToDialog(app, v) { open = false }
+        if (phone) {
+            if (has("share")) item {
+                Chip(Sym.Share.outline, tr("Share"), iconOnly = true) { app.share(v.title, "https://youtu.be/${v.id}") }
+            }
+            if (canDownload) item { DownloadChip(app, v, iconOnly = true) }
+            if (has("save")) item { Chip(Sym.LibraryAdd.outline, tr("Save"), iconOnly = true) { pick = true } }
+            item {
+                Box {
+                    Chip(Sym.MoreVert.outline, tr("More"), iconOnly = true) { more = true }
+                    DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
+                        if (hasTranscript) DropdownMenuItem(
+                            text = { Text(tr("Transcript")) }, leadingIcon = { Icon(Sym.Transcript.outline, null) },
+                            onClick = { more = false; pb.transcriptAsked = true },
+                        )
+                        if (pb.next != null && has("next")) DropdownMenuItem(
+                            text = { Text(tr("Next")) }, leadingIcon = { Icon(Sym.SkipNext.outline, null) },
+                            onClick = { more = false; pb.skipNext() },
+                        )
+                        if (canSend) DropdownMenuItem(
+                            text = { Text(tr("Other device")) }, leadingIcon = { Icon(Sym.Cast.outline, null) },
+                            onClick = { more = false; send = true },
+                        )
+                        DropdownMenuItem(
+                            text = { Text(tr("Queue")) }, leadingIcon = { Icon(Sym.QueueMusic.outline, null) },
+                            onClick = { more = false; app.queueOpen = true },
+                        )
+                    }
+                }
+            }
+        } else {
+            if (has("later")) item { Chip(if (saved) Sym.WatchLater.fill else Sym.WatchLater.outline, tr("Watch later")) { app.store.setInList("wl", v, !saved) } }
+            if (has("save")) item { Chip(Sym.LibraryAdd.outline, tr("Save")) { pick = true } }
+            if (has("share")) item { Chip(Sym.Share.outline, tr("Share")) { app.share(v.title, "https://youtu.be/${v.id}") } }
+            if (canSend) item { Chip(Sym.Cast.outline, tr("Other device")) { send = true } }
+            if (canDownload) item { DownloadChip(app, v) }
+            if (hasTranscript) item { Chip(Sym.Transcript.outline, tr("Transcript")) { pb.transcriptAsked = true } }
+            if (pb.next != null && has("next")) item { Chip(Sym.SkipNext.outline, tr("Next")) { pb.skipNext() } }
         }
-        if (has("download") && !v.live && app.platform.canDownload) item { DownloadChip(app, v) }
-        if (!pb.stream?.captions.isNullOrEmpty() && !app.platform.tv) item { Chip(Sym.Transcript.outline, tr("Transcript")) { pb.transcriptAsked = true } }
-        if (pb.next != null && has("next")) item { Chip(Sym.SkipNext.outline, tr("Next")) { pb.skipNext() } }
     }
     if (pick) PlaylistPicker(v, app) { pick = false }
+    if (send) SendToDialog(app, v) { send = false }
 }
 
 /** Download → the percentage while it saves → Downloaded (it plays without internet) */
 @Composable
-private fun DownloadChip(app: AppState, v: Video) {
+private fun DownloadChip(app: AppState, v: Video, iconOnly: Boolean = false) {
     val saved by app.offline.saved.collectAsState()
     val p = app.offline.progress[v.id]
     when {
-        v.id in saved.items -> Chip(Sym.DownloadDone.fill, tr("Downloaded")) { app.go(Screen.Downloads) }
-        p != null -> Chip(Sym.Downloading.outline, "${(p * 100).toInt()}%") { app.go(Screen.Downloads) }
-        else -> Chip(Sym.Download.outline, tr("Download")) { app.offline.asking = v }
+        v.id in saved.items -> Chip(Sym.DownloadDone.fill, tr("Downloaded"), iconOnly) { app.go(Screen.Downloads) }
+        p != null -> Chip(Sym.Downloading.outline, (if (iconOnly) tr("Downloading") + " " else "") + "${(p * 100).toInt()}%", iconOnly) { app.go(Screen.Downloads) }
+        else -> Chip(Sym.Download.outline, tr("Download"), iconOnly) { app.offline.asking = v }
     }
 }
 
 /** A grey pill, 36dp tall: an icon and a short label */
 @Composable
-private fun Chip(icon: ImageVector, label: String, onClick: () -> Unit) {
+private fun Chip(icon: ImageVector, label: String, iconOnly: Boolean = false, onClick: () -> Unit) {
     Row(
         Modifier.height(40.dp).tvClickable(RoundedCornerShape(20.dp), sink = 0.94f, onClick = onClick).clip(RoundedCornerShape(20.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = 16.dp),
+            .background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = if (iconOnly) 14.dp else 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, null, Modifier.size(20.dp))
-        Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1, modifier = Modifier.padding(start = 6.dp))
+        Icon(icon, label.takeIf { iconOnly }, Modifier.size(20.dp))
+        if (!iconOnly) Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1, modifier = Modifier.padding(start = 6.dp))
     }
 }
 
@@ -754,7 +812,7 @@ private fun LazyListScope.related(app: AppState, local: List<Video>?, big: Boole
 
 /** A card under the buttons: "Comments" and two lines of the first one; a tap opens them all. */
 @Composable
-private fun CommentsTeaser(token: String, open: () -> Unit) {
+private fun CommentsTeaser(token: String, count: String, open: () -> Unit) {
     val pager = rememberPager(token, { YouTube.comments(token) }, { YouTube.comments(it) })
     val first = pager.items.firstOrNull()
     Column(
@@ -762,10 +820,15 @@ private fun CommentsTeaser(token: String, open: () -> Unit) {
             .background(MaterialTheme.colorScheme.surfaceContainer)
             .tvClickable(onClick = open).padding(12.dp),
     ) {
-        Text(tr("Comments"), style = MaterialTheme.typography.titleSmall)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(tr("Comments"), style = MaterialTheme.typography.titleSmall)
+            if (count.isNotBlank()) Text(count, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.weight(1f))
+            Icon(Sym.ChevronRight.outline, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+        }
         if (first != null) Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Avatar(first.avatar, 24)
-            Text(first.text, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            Text(first.text, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(start = 10.dp))
         }
     }
@@ -1035,7 +1098,7 @@ private fun PhoneBody(app: AppState, v: Video, list: androidx.compose.foundation
         LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = androidx.compose.foundation.layout.WindowInsets.navigationBars.asPaddingValues()) {
             item { PlayerNotes(app) }
             under(app, v, openDescription = { commentsOpen = false; transcriptOpen = false; descOpen = true })
-            if (token != null) item { CommentsTeaser(token) { commentsOpen = true } }
+            if (token != null) item { CommentsTeaser(token, pb.details?.commentsCount.orEmpty()) { commentsOpen = true } }
             related(app, localRelated, big = true)
         }
         androidx.compose.animation.AnimatedVisibility(

@@ -634,6 +634,7 @@ private fun TouchOverlay(
     onDrag: (Float) -> Unit, onDragEnd: () -> Unit, seekBy: (Int) -> Unit, poke: () -> Unit, openSettings: () -> Unit,
 ) {
     val player = app.player
+    val portrait = !fullscreen && LocalCompact.current && app.platform.name == "android"
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     var remaining by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxSize().background(Color(0x3D000000)).drawWithCache {
@@ -659,9 +660,9 @@ private fun TouchOverlay(
                     if (!v?.author.isNullOrEmpty()) Text(v!!.author, color = Color(0xCCFFFFFF), style = MaterialTheme.typography.bodySmall, maxLines = 1)
                 }
             }
-            if (!fullscreen && app.platform.canPip && app.casting.link == null)
+            if (!fullscreen && !portrait && app.platform.canPip && app.casting.link == null)
                 IconButton(onClick = { app.platform.startPip() }) { Icon(Sym.Pip.outline, tr("Picture in picture"), tint = Color.White) }
-            if (!fullscreen) CastButton(app) { poke() }
+            if (!fullscreen && !portrait) CastButton(app) { poke() }
             CaptionsButton(app, st) { poke() }
             IconButton(onClick = openSettings) { Icon(Sym.Settings.outline, tr("Settings"), tint = Color.White) }
         }
@@ -684,15 +685,27 @@ private fun TouchOverlay(
                 .let { if (fullscreen) it.navigationBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp) else it },
         ) {
             Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                TimePills(app, st, dragging, remaining) { remaining = !remaining; poke() }
+                if (portrait) {
+                    val pos = dragging?.let { (it * st.durationMs).toLong() } ?: st.positionMs
+                    val stamp = if (app.playback.video?.live == true) tr("LIVE") else {
+                        val elapsed = if (remaining) "-" + durationMs((st.durationMs - pos).coerceAtLeast(0)) else durationMs(pos)
+                        "$elapsed / ${durationMs(st.durationMs)}"
+                    }
+                    Text(stamp, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium,
+                        modifier = Modifier.clickable { remaining = !remaining; poke() }.padding(vertical = 10.dp))
+                } else {
+                    TimePills(app, st, dragging, remaining) { remaining = !remaining; poke() }
+                }
                 Spacer(Modifier.weight(1f))
                 if (st.speed != 1f) Text("${st.speed}x", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold,
                     modifier = Modifier.padding(end = 6.dp).height(28.dp).clip(CircleShape).background(PILL).clickable(onClick = openSettings).wrapContentHeight().padding(horizontal = 12.dp))
                 FullscreenButton(app, fullscreen)
             }
-            // outside full screen the bar ran to the video's edges and the handle stuck out past them (#56)
-            Box(Modifier.padding(horizontal = if (fullscreen) 0.dp else 12.dp)) {
-                SeekBar(app, st, dragging, onDrag) { f -> player.seekTo((f * st.durationMs).toLong()); onDragEnd() }
+            Box(Modifier.padding(horizontal = if (fullscreen || portrait) 0.dp else 12.dp)) {
+                SeekBar(app, st, dragging, onDrag, playerEdge = portrait) { f ->
+                    player.seekTo((f * st.durationMs).toLong())
+                    onDragEnd()
+                }
             }
             if (fullscreen) FullscreenActions(app, openSettings) { poke() }
         }
@@ -1013,7 +1026,10 @@ private fun CaptionsButton(app: AppState, st: PlayerState, onPress: () -> Unit) 
 
 /** the seek bar: gaps between chapters, and while dragging the picture, chapter and time at that point */
 @Composable
-private fun SeekBar(app: AppState, st: PlayerState, dragging: Float?, onDrag: (Float) -> Unit, onDone: (Float) -> Unit) {
+private fun SeekBar(
+    app: AppState, st: PlayerState, dragging: Float?, onDrag: (Float) -> Unit,
+    playerEdge: Boolean = false, onDone: (Float) -> Unit,
+) {
     if (st.durationMs <= 0) { Spacer(Modifier.height(24.dp)); return }
     val chapters = app.playback.chapters
     val board = app.playback.storyboard
@@ -1025,6 +1041,7 @@ private fun SeekBar(app: AppState, st: PlayerState, dragging: Float?, onDrag: (F
         buffered = if (live && st.durationMs - st.positionMs < 30_000) 1f else (st.bufferedMs.toFloat() / st.durationMs).coerceIn(0f, 1f),
         color = Red, onDrag = onDrag, onDone = onDone,
         modifier = Modifier.fillMaxWidth(),
+        playerEdge = playerEdge,
         marks = chapters.drop(1).map { it.startMs.toFloat() / st.durationMs },
         heat = heat?.points ?: emptyList(),
         spans = if (live || !app.store.settings.value.sponsor) emptyList() else app.playback.segments.map { s ->
@@ -1083,6 +1100,7 @@ internal fun Track(
     /** the bar under the played part; rounded ends (the music player's) */
     rail: Color = Color(0x44FFFFFF),
     rounded: Boolean = false,
+    playerEdge: Boolean = false,
 ) {
     val drag by rememberUpdatedState(onDrag)
     val done by rememberUpdatedState(onDone)
@@ -1141,7 +1159,9 @@ internal fun Track(
                     .graphicsLayer { alpha = grow; scaleY = 0.3f + 0.7f * grow; transformOrigin = TransformOrigin(0.5f, 1f) },
             ) { drawPath(heatPath(heat, size), Color(0x47FFFFFF)) }
         }
-        Box(Modifier.fillMaxWidth().height(thick).let { if (rounded) it.clip(RoundedCornerShape(50)) else it }.background(rail)) {
+        val edgeOffset = if (playerEdge) 5.dp else 0.dp
+        Box(Modifier.offset(y = edgeOffset).fillMaxWidth().height(thick)
+            .let { if (rounded) it.clip(RoundedCornerShape(50)) else it }.background(rail)) {
             if (buffered > 0f) Box(Modifier.fillMaxWidth(buffered).height(thick).background(Color(0x77FFFFFF)))
             Box(Modifier.fillMaxWidth(shown).height(thick).background(color))
             for ((r, c) in spans) {
@@ -1158,7 +1178,9 @@ internal fun Track(
         }) { above(h) }
         // the handle: 12dp, 20dp while dragging (YouTube's sizes)
         val knob by androidx.compose.animation.core.animateDpAsState(if (held != null) 20.dp else if (active) 14.dp else 12.dp, androidx.compose.animation.core.spring(dampingRatio = 0.6f, stiffness = 700f))
-        Box(Modifier.offset(x = maxWidth * shown - knob / 2).size(knob).background(color, CircleShape))
+        val knobX = maxWidth * shown - knob / 2
+        val visibleX = if (playerEdge) knobX.coerceIn(0.dp, (maxWidth - knob).coerceAtLeast(0.dp)) else knobX
+        Box(Modifier.offset(x = visibleX, y = edgeOffset).size(knob).background(color, CircleShape))
     }
 }
 
@@ -1244,6 +1266,15 @@ internal fun ColumnScope.SettingsPages(app: AppState, pageState: androidx.compos
             val pref = app.store.settings.state.collectAsState().value
             SheetRow(Sym.ArrowBack.outline, tr("Back"), "") { page = "" }
             SheetGroup(app) {
+                if (!app.fullscreen && !pb.music && app.platform.name == "android" && LocalCompact.current) {
+                    if (app.platform.canPip && app.casting.link == null) SheetRow(Sym.Pip.outline, tr("Picture in picture"), "") {
+                        dismiss()
+                        app.platform.startPip()
+                    }
+                    if (app.platform.caster != null && (!pref.hideCastButton || app.casting.link != null))
+                        SheetRow(Sym.Cast.outline, tr("Cast"), "") { dismiss(); app.casting.open() }
+                    if (pb.chapters.isNotEmpty()) SheetRow(Sym.ViewList.outline, tr("Chapters"), "") { dismiss(); app.chaptersOpen = true }
+                }
                 SheetRow(Sym.Replay.outline, tr("Loop video"), tr(if (pb.loop) "On" else "Off")) { pb.loopVideo(!pb.loop) }
                 if (pref.enableABRepeat) SheetRow(Sym.SwapVert.outline, "A–B repeat", when {
                     pb.abB > 0 -> durationMs(pb.abA) + "–" + durationMs(pb.abB)

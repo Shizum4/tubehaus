@@ -51,6 +51,8 @@ import app.tubehaus.data.SubGroup
 import androidx.compose.material3.HorizontalDivider
 import app.tubehaus.engine.Video
 import app.tubehaus.engine.Sys
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.background
 import androidx.compose.ui.draw.clip
 import kotlinx.coroutines.launch
@@ -323,9 +325,7 @@ fun LibraryScreen(app: AppState) {
     val saved by app.offline.saved.collectAsState()
     val busy = app.offline.progress.size
     fun videos(n: Int) = tr("{n} videos").replace("{n}", "$n")
-    // as music apps lay it out: the recap first, then what you watched, then rounded boxes of lists
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
-        item { RecapCard(app) }
         item {
             ShelfTitle(tr("History"), Sym.History.outline, onMore = { app.go(Screen.History) })
             if (lib.hist.isEmpty()) Text(tr("Videos you watch show up here"), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp))
@@ -380,37 +380,6 @@ fun LibraryScreen(app: AppState) {
         }
     }
     if (newPl) NameDialog(tr("New playlist"), "", { newPl = false }) { app.store.newPlaylist(it, null) }
-}
-
-/** this month's watch time and who it went to; opens the whole recap */
-@Composable
-private fun RecapCard(app: AppState) {
-    val st by app.store.stats.state.collectAsState()
-    val m = monthSums(st).firstOrNull { it.month == Sys.today().take(7) }
-    val c = MaterialTheme.colorScheme
-    val shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp)
-    Row(
-        Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 4.dp).fillMaxWidth().clip(shape)
-            .background(c.surfaceContainer)
-            .background(androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(Red.copy(alpha = 0.16f), Teal.copy(alpha = 0.16f))))
-            .tvClickable(shape) { app.go(Screen.Stats) }.padding(18.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(Modifier.size(52.dp).clip(androidx.compose.foundation.shape.CircleShape)
-            .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(Red, Teal))), contentAlignment = Alignment.Center) {
-            Icon(Sym.Insights.outline, null, Modifier.size(28.dp), tint = androidx.compose.ui.graphics.Color.White)
-        }
-        Column(Modifier.weight(1f).padding(start = 16.dp)) {
-            Text(tr("Recap") + " · " + monthName(Sys.today().take(7)), style = MaterialTheme.typography.titleMedium)
-            Text(
-                if (m == null || m.video + m.music < 60) tr("What you watched and listened to, month by month")
-                else tr("{t} in all · {v} videos, {m} music").replace("{t}", minutesText((m.video + m.music) / 60))
-                    .replace("{v}", minutesText(m.video / 60)).replace("{m}", minutesText(m.music / 60)),
-                style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp),
-            )
-        }
-        Icon(Sym.ChevronRight.outline, null, tint = c.onSurfaceVariant)
-    }
 }
 
 @Composable
@@ -578,13 +547,10 @@ fun PlaylistPicker(v: Video, app: AppState, dismiss: () -> Unit) {
         onDismissRequest = dismiss,
         title = { Text(tr("Save to playlist")) },
         text = {
-            Column {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                PlaylistChoice(tr("Watch later"), lib.wl.any { it.id == v.id }) { app.store.setInList("wl", v, it) }
                 for ((id, p) in lib.playlists.entries.sortedByDescending { it.value.updated }) {
-                    val on = p.items.any { it.id == v.id }
-                    Row(Modifier.fillMaxWidth().clickable { app.store.setInList(id, v, !on) }, verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(on, { app.store.setInList(id, v, !on) })
-                        Text(p.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
+                    PlaylistChoice(p.title, p.items.any { it.id == v.id }) { app.store.setInList(id, v, it) }
                 }
                 TextButton(onClick = { making = true }) {
                     Icon(Sym.Add.outline, null, Modifier.size(18.dp)); Text(tr("New playlist"), Modifier.padding(start = 6.dp))
@@ -594,6 +560,14 @@ fun PlaylistPicker(v: Video, app: AppState, dismiss: () -> Unit) {
         confirmButton = { TextButton(onClick = dismiss) { Text(tr("Done")) } },
     )
     if (making) NameDialog(tr("New playlist"), "", { making = false }) { app.store.newPlaylist(it, v) }
+}
+
+@Composable
+private fun PlaylistChoice(title: String, saved: Boolean, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable { onChange(!saved) }, verticalAlignment = Alignment.CenterVertically) {
+        Checkbox(saved, onChange)
+        Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
 }
 
 /**
