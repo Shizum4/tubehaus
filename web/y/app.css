@@ -957,7 +957,7 @@ html { scrollbar-color: var(--chip-h) transparent; }
 #voice { width: 44px; height: 44px; background: var(--box); }
 #sugg { top: 52px; left: 0; right: -58px; border-radius: 20px; padding: 8px 0; }
 .sg { margin: 0 8px; padding: 4px 16px 4px 12px; height: 38px; border-radius: 12px; }
-.acct span { background: linear-gradient(135deg, #ff3355, #14b8a6); font-weight: 700; }
+.acct span { background: linear-gradient(135deg, #ff3355, var(--acc)); font-weight: 700; }
 [aria-label]:is(#voice, #bell, #acct, .sbtn, #guideBtn):hover::after { border-radius: 8px; background: #2b2d31; }
 
 /* side rail: the icon sits in a pill, filled for the page you're on */
@@ -1065,7 +1065,7 @@ html:not(.tv) #mguide a .ic { width: 56px; height: 32px; padding: 4px 16px; bord
 .you-sec { border-bottom: 0; }
 .you-h h3 { font-size: 22px; font-weight: 800; letter-spacing: -.4px; }
 .you-top h1 { font-weight: 800; letter-spacing: -.5px; }
-.you-top .av.xxl { background: linear-gradient(135deg, #ff3355, #14b8a6); color: #fff; }
+.you-top .av.xxl { background: linear-gradient(135deg, #ff3355, var(--acc)); color: #fff; }
 .rgroup { background: var(--box); border-radius: 22px; padding: 6px; margin: 4px 0 24px; }
 .grow { display: flex; align-items: center; gap: 16px; padding: 10px 12px; border-radius: 16px; }
 .grow:hover { background: var(--chip-h); }
@@ -1876,6 +1876,11 @@ html:not(.tv) .grow .gic { background: none; width: 26px; height: 26px; color: v
 :root { --hi-accent: #a1491f; }
 :root[data-theme="dark"] { --hi-accent: #ffbb80; }
 :root:not(.spatial), :root:not(.spatial)[data-look="2"] { --acc: var(--hi-accent); }
+/* everything that used the stock teal or blue follows the picked accent */
+:root:not(.spatial) { --acc-soft: color-mix(in srgb, var(--acc) 18%, transparent); --blue: var(--acc); }
+:root[data-theme="dark"]:not(.spatial) :is(.pill.blue, .snd-presets .chip.on) { color: #1a1a1a; }
+:root:not(.spatial) #toast button { color: var(--acc); }
+:root:not(.spatial) .rep-btn:hover { background: var(--acc-soft); }
 :root[data-theme="dark"]:not(.spatial), :root[data-theme="dark"]:not(.spatial)[data-look="2"] {
   --bg: #171413; --bg2: #201b19; --box: #2a231f; --chip: #302723; --chip-h: #42332b; --line: #362b25;
 }
@@ -1902,7 +1907,9 @@ html:not(.tv) .grow .gic { background: none; width: 26px; height: 26px; color: v
   :root .sbtn { border-radius: 0 6px 6px 0; }
   :root:not(.tv) .sbox { border-radius: 10px 0 0 10px; }
   :root:not(.tv) .sbtn { border-radius: 0 10px 10px 0; }
-  :root .card .th, :root .card .thumb, :root .chip, :root .gi, :root .pill { border-radius: 6px; }
+  :root .card .th, :root .card .thumb, :root .gi { border-radius: 6px; }
+  :root:not(.tv) :is(.chip, .pill, .subbtn, .rep-btn) { border-radius: 999px; }
+  :root:not(.tv) #toast { border-radius: 12px; }
   :root:not(.tv) body[data-route="home"] #page > .chips > .chip { border-radius: 18px; }
   :root:not(.tv) .watch .w-actions > .pill:is(.cast, .party, .share, .dl, .save) { border-radius: 20px; }
   :root #mguide a { border-radius: 6px; }

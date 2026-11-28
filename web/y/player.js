@@ -1061,6 +1061,8 @@ export class Player {
     b.classList.remove("go");
     void b.offsetWidth;
     b.classList.add("go");
+    // a finished animation would play again whenever the player moves into or out of the mini player
+    b.onanimationend = () => b.classList.remove("go");
   }
   seekFx(side, n) {
     const f = this.q(side < 0 ? ".ytp-seekfx.l" : ".ytp-seekfx.r");
@@ -1068,6 +1070,7 @@ export class Player {
     f.classList.remove("go");
     void f.offsetWidth;
     f.classList.add("go");
+    f.onanimationend = () => f.classList.remove("go");
   }
   flash(text) {
     const f = this.q(".ytp-flash");
@@ -1075,6 +1078,7 @@ export class Player {
     f.classList.remove("go");
     void f.offsetWidth;
     f.classList.add("go");
+    f.onanimationend = () => f.classList.remove("go");
   }
 
   async fullscreen() {
