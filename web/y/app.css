@@ -1898,9 +1898,12 @@ html:not(.tv) .grow .gic { background: none; width: 26px; height: 26px; color: v
   #mast, #mguide, #guide { background: var(--bg); backdrop-filter: none; }
   html #page .chips:not(.small) { background: var(--bg); -webkit-backdrop-filter: none; backdrop-filter: none; }
   #mast { border-bottom: 1px solid var(--line); }
-  :root .sbox, :root .sbtn { border-radius: 6px 0 0 6px; }
+  :root .sbox { border-radius: 6px 0 0 6px; }
   :root .sbtn { border-radius: 0 6px 6px 0; }
+  :root:not(.tv) .sbox { border-radius: 10px 0 0 10px; }
+  :root:not(.tv) .sbtn { border-radius: 0 10px 10px 0; }
   :root .card .th, :root .card .thumb, :root .chip, :root .gi, :root .pill { border-radius: 6px; }
+  :root:not(.tv) .watch .w-actions > .pill:is(.cast, .party, .share, .dl, .save) { border-radius: 20px; }
   :root #mguide a { border-radius: 6px; }
   :root .sx-card, :root .sx-tile, :root #popup, :root .dlg, :root .glance { border-radius: 8px; }
   body #page.enter, body #page .carry-in { animation: none; }
