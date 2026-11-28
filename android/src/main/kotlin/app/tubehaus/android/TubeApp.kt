@@ -230,8 +230,11 @@ class AndroidPlatform(private val app: Application) : Platform {
         Thread {
             val ok = runCatching {
                 val dir = File(app.cacheDir, "updates").apply { mkdirs(); listFiles()?.forEach { it.delete() } }
-                val apk = File(dir, "TubeHaus.apk")
-                Net.client.newCall(Request.Builder().url(url).build()).execute().use { r ->
+                val apk = File(dir, "Hikari.apk")
+                val hash = url.substringAfterLast('#', "")
+                require(Regex("[a-f0-9]{64}").matches(hash))
+                val digest = java.security.MessageDigest.getInstance("SHA-256")
+                Net.client.newCall(Request.Builder().url(url.substringBefore('#')).build()).execute().use { r ->
                     require(r.isSuccessful) { "HTTP ${r.code}" }
                     val body = r.body ?: error("empty")
                     val total = body.contentLength().takeIf { it > 0 } ?: -1
@@ -243,12 +246,16 @@ class AndroidPlatform(private val app: Application) : Platform {
                             while (true) {
                                 val n = inp.read(buf)
                                 if (n < 0) break
-                                out.write(buf, 0, n); got += n
+                                out.write(buf, 0, n); digest.update(buf, 0, n); got += n
                                 val pct = if (total > 0) (got * 100 / total).toInt() else 0
                                 if (pct != shown) { shown = pct; main.post { progress(pct / 100f) } }
                             }
                         }
                     }
+                }
+                if (digest.digest().joinToString("") { "%02x".format(it) } != hash) {
+                    apk.delete()
+                    error("Hikari update checksum mismatch")
                 }
                 val uri = FileProvider.getUriForFile(app, app.packageName + ".updates", apk)
                 main.post { progress(1f) }

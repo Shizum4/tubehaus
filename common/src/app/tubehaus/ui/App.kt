@@ -248,7 +248,7 @@ private fun tabs(app: AppState, phone: Boolean): List<Tab> {
     return listOfNotNull(
         if (app.store.settings.value.homeOff && !phone) null else Tab(Screen.Home, tr("Home"), Sym.Home.fill, Sym.Home.outline),
         if (app.noShorts) null else Tab(Screen.Shorts, tr("Shorts"), Sym.Bolt.fill, Sym.Bolt.outline),
-        if (phone) null else Tab(Screen.Subs, tr("Subscriptions"), Sym.Subscriptions.fill, Sym.Subscriptions.outline),
+        if (app.store.settings.value.hideSubscriptions) null else Tab(Screen.Subs, tr("Subscriptions"), Sym.Subscriptions.fill, Sym.Subscriptions.outline),
         if (app.store.settings.value.hideMusicTab) null else Tab(Screen.Music, tr("Music"), Sym.Music.fill, Sym.Music.outline),
         Tab(Screen.Library, tr("Library"), Sym.VideoLibrary.fill, Sym.VideoLibrary.outline),
     )
@@ -400,6 +400,7 @@ private fun Shell(app: AppState) {
                         Screen.Home -> HomeScreen(app)
                         Screen.Shorts -> ShortsScreen(app)
                         Screen.Subs -> SubsScreen(app)
+                        Screen.Notifications -> NotificationsScreen(app)
                         Screen.Library -> LibraryScreen(app)
                         Screen.Settings -> SettingsScreen(app)
                         Screen.Learned -> LearnedScreen(app)
@@ -543,12 +544,11 @@ private fun FullscreenWatch(app: AppState) {
 /** true when full screen can show the comments beside the video (a wide screen, a video with comments) */
 val LocalSideComments = compositionLocalOf { false }
 
-/** The TubeHaus mark (web/y/icon.svg): a teal house with an arched door and a play triangle in it */
+/** Hikari’s light mark, also used by the desktop website. */
 @Composable
 fun HouseMark(modifier: Modifier = Modifier) {
-    val house = remember { PathParser().parsePathString("M72 244 256 82l184 162h-42v184H114V244z").toPath() }
-    val door = remember { PathParser().parsePathString("M204 428V312a52 52 0 0 1 104 0v116z").toPath() }
-    val play = remember { PathParser().parsePathString("m226 286 58 26-58 26z").toPath() }
+    val house = remember { PathParser().parsePathString("M256 82 302 210 440 256 302 302 256 428 210 302 72 256 210 210Z").toPath() }
+    val door = remember { PathParser().parsePathString("M256 225a31 31 0 1 0 0 62 31 31 0 1 0 0 -62Z").toPath() }
     Canvas(modifier) {
         // the house spans x 72..440, y 82..428 of the 512 grid
         val s = minOf(size.width / 368f, size.height / 346f)
@@ -557,9 +557,8 @@ fun HouseMark(modifier: Modifier = Modifier) {
             scale(s, s, pivot = Offset.Zero)
             translate(-72f, -82f)
         }) {
-            drawPath(house, Color(0xFF2DD4BF))
-            drawPath(door, Color(0xFF14283F))
-            drawPath(play, Color.White)
+            drawPath(house, Color(0xFFFFBB80))
+            drawPath(door, Color(0xFF28201E))
         }
     }
 }
@@ -569,7 +568,7 @@ fun Logo(modifier: Modifier = Modifier) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         HouseMark(Modifier.size(width = 26.dp, height = 22.dp))
         Spacer(Modifier.width(6.dp))
-        Text("TubeHaus", fontWeight = FontWeight.ExtraBold, fontSize = 19.sp, letterSpacing = (-0.6).sp)
+        Text("Hikari", fontWeight = FontWeight.ExtraBold, fontSize = 19.sp, letterSpacing = (-0.6).sp)
     }
 }
 
@@ -604,6 +603,9 @@ private fun TopBar(app: AppState, onMenu: (() -> Unit)? = null, page: Screen = a
                 Spacer(Modifier.weight(1f))
                 IconButton(onClick = { app.go(Screen.Search()) }) { Icon(Sym.Search.outline, tr("Search")) }
             }
+            if (!app.store.settings.value.hideNotifications) {
+                IconButton(onClick = { app.go(Screen.Notifications) }) { Icon(Sym.Bell.outline, "Notifications") }
+            }
             if (LocalCompact.current || (onMenu != null && app.store.settings.value.railCollapsed)) IconButton(onClick = { app.go(Screen.Settings) }) { Icon(Sym.Settings.outline, tr("Settings")) }
         }
         // every device: Home, Subscriptions, Music, Live and More under the logo, on those pages themselves
@@ -619,7 +621,7 @@ private fun UpdateDialog(app: AppState, r: app.tubehaus.engine.Remote.Release) {
     var failed by remember { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = { if (got == null) app.update = null },
-        title = { Text(tr("TubeHaus {v} is out").replace("{v}", r.version)) },
+        title = { Text("Hikari {v} is out".replace("{v}", r.version)) },
         text = {
             Column {
                 Text(tr("You have {v}.").replace("{v}", VERSION) + " " + tr(r.download?.let { "Download it and install it over this one; your library stays." } ?: "Pick the file for your system on the release page."))

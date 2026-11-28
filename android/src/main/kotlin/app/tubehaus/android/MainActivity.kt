@@ -117,6 +117,7 @@ class MainActivity : ComponentActivity() {
             else -> null
         } ?: return
         val url = Regex("https?://\\S+").find(text)?.value ?: return
+        if ("/shorts/" in url) return
         state.scope.launch {
             val r = runCatching { YouTube.resolve(url) }.getOrNull() ?: return@launch
             when (r.first) {

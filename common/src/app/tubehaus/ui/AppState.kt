@@ -24,6 +24,7 @@ sealed interface Screen {
     data object Home : Screen
     data object Shorts : Screen
     data object Subs : Screen
+    data object Notifications : Screen
     data object Library : Screen
     data object Settings : Screen
     data object Learned : Screen
@@ -119,23 +120,9 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
         if (!now && (!set.checkUpdates || Sys.nowMs() - set.checkedAt < 10 * 60_000L)) return
         scope.launch {
             store.settings.update { it.copy(checkedAt = Sys.nowMs()) }
-            Remote.refreshClients()
-            val os = Sys.osName()
-            // Linux: the release page, to pick deb/rpm/tar.gz
-            // macOS: the Apple Silicon or the Intel build, whichever this Mac runs
-            val mac = if (Sys.osArch() == "aarch64") "-mac-arm64.dmg" else "-mac-x64.dmg"
-            val desktopFile = when { os.startsWith("Windows") -> ".msi"; os.startsWith("Mac") -> mac; else -> null }
-            // one release per version (app-v*) carries every platform's file
-            // Android: the APK signed with the same key as this one, or the system refuses it
-            // ("App not installed"): TubeHaus-release-*.apk for the release key, TubeHaus-*.apk otherwise
-            val pick: ((String) -> Boolean)? = when {
-                platform.name != "android" -> desktopFile?.let { f -> { n: String -> n.endsWith(f) } }
-                platform.releaseKey -> { n: String -> n.startsWith("TubeHaus-release-") && n.endsWith(".apk") }
-                else -> { n: String -> n.endsWith(".apk") && !n.startsWith("TubeHaus-release-") }
-            }
-            val r = Remote.newerReleaseWhere("app-v", VERSION, pick)
+            val r = Remote.hikariRelease(VERSION)
             if (r != null && (now || r.version != store.settings.value.skipVersion)) update = r
-            else if (!quiet) toast(tr("TubeHaus is up to date"))
+            else if (!quiet) toast("No Hikari update found on the PC")
         }
     }
 
@@ -149,8 +136,8 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
     fun showWhatsNew() {
         whatsNew = emptyList()
         scope.launch {
-            val all = Remote.releaseNotes()
-            if (all == null) { whatsNew = null; toast(tr("Couldn't reach GitHub")); return@launch }
+            val all = Remote.hikariRelease(VERSION, includeCurrent = true)?.let { listOf(Remote.Notes(it.version, it.notes)) }
+            if (all == null) { whatsNew = null; toast("Couldn’t reach the Hikari release feed"); return@launch }
             whatsNew = all.filter { !Remote.newer(it.version, VERSION) }.take(6).ifEmpty { null }
         }
     }
@@ -170,7 +157,7 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
         }
         scope.launch {
             // no answer from GitHub: try again next time the app opens
-            val all = Remote.releaseNotes() ?: return@launch
+            val all = Remote.hikariRelease(VERSION, includeCurrent = true)?.let { listOf(Remote.Notes(it.version, it.notes)) } ?: return@launch
             store.settings.update { it.copy(seenVersion = VERSION) }
             val since = s.seenVersion
             val list = all.filter { !Remote.newer(it.version, VERSION) && (if (since.isEmpty()) it.version == VERSION else Remote.newer(it.version, since)) }.take(5)
@@ -196,7 +183,7 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
     var shortsKeys: ((androidx.compose.ui.input.key.Key) -> Boolean)? = null
 
     /** Shorts are hidden everywhere: by their own switch or by calm mode */
-    val noShorts: Boolean get() = store.settings.value.let { it.calm || it.hideShorts }
+    val noShorts: Boolean get() = true
 
     /** how the last page change went, for its animation: 1 forward, -1 back, 0 to a tab */
     var lastMove = 0
@@ -224,6 +211,7 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
     }
 
     fun go(s: Screen) {
+        if (s == Screen.Shorts) return
         ahead.clear()
         if (s in TABS) {
             if (stack.size == 1 && stack[0] == s) { reselect++; return }
@@ -281,21 +269,14 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
     fun watch(v: Video, queue: List<Video> = emptyList()) {
         // a middle click: in a window of its own
         if (NewWindow.next && !v.short) { NewWindow.next = false; if (platform.newWindow(v, queue)) return }
-        // a Short plays upright in the Shorts player, as on YouTube, not in the wide video page
-        if (v.short && !noShorts) {
-            playback.close()
-            shortFirst = v
-            // on top of where it was tapped, so Back returns there (the Shorts tab itself starts over)
-            ahead.clear(); lastMove = 1
-            if (current != Screen.Shorts) stack.add(Screen.Shorts)
-            return
-        }
-        playback.open(v, queue)
+        if (v.short) return
+        playback.open(v, queue.filterNot { it.short })
         go(Screen.Watch(v.id))
     }
 
     /** a downloader app (YTDLnis, Seal) takes the link; without one, say which to get */
     fun download(v: Video) {
+        if (v.short) return
         if (!platform.externalDownload("https://www.youtube.com/watch?v=${v.id}")) toast(tr("Install YTDLnis or Seal to download videos"))
     }
 
@@ -305,6 +286,7 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
         if (!Regex("^https?://([\\w-]+\\.)?(youtube\\.com|youtu\\.be)/", RegexOption.IGNORE_CASE).containsMatchIn(u)) {
             platform.openExternal(u); return
         }
+        if ("/shorts/" in u) return
         Regex("/hashtag/([^/?#]+)").find(u)?.let { go(Screen.Search("#" + urlDecode(it.groupValues[1]))); return }
         scope.launch {
             val r = runCatching { YouTube.resolve(u) }.getOrNull()

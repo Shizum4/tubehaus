@@ -61,6 +61,28 @@ object Remote {
     /** [notes]: its "What's new" lines (see [whatsNew]) */
     data class Release(val version: String, val page: String, val download: String?, val notes: List<String> = emptyList())
 
+    /** Hikari builds come from the owner’s local APK feed. */
+    suspend fun hikariRelease(current: String, includeCurrent: Boolean = false): Release? {
+        val feeds = listOf(
+            "http://shizu.tail957e27.ts.net:7720/hikari/",
+            "http://192.168.100.163:7720/hikari/",
+        )
+        for (base in feeds) {
+            val d = kotlinx.coroutines.withTimeoutOrNull(2500) {
+                runCatching { parse(Net.get(base + "latest.json")) }.getOrNull()
+            } ?: continue
+            val version = d.at("version").str ?: continue
+            val name = d.at("url").str ?: continue
+            val hash = d.at("sha256").str ?: continue
+            if (!Regex("[0-9]+[.][0-9]+[.][0-9]+").matches(version)) continue
+            if (!Regex("[a-zA-Z0-9._-]+[.]apk").matches(name) || !Regex("[a-f0-9]{64}").matches(hash)) continue
+            if (!newer(version, current) && !(includeCurrent && version == current)) return null
+            val notes = d.at("notes").str.orEmpty().lineSequence().filter { it.isNotBlank() }.toList()
+            return Release(version, base + "latest.json", base + name + "#" + hash, notes)
+        }
+        return null
+    }
+
     /** one version's "What's new" lines */
     data class Notes(val version: String, val lines: List<String>)
 

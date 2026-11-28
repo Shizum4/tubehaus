@@ -13,7 +13,7 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "io.github.biolend83.tubehaus"
+        applicationId = "io.github.shizum4.hikari"
         minSdk = 25
         targetSdk = 36
         versionCode = appVersionCode
@@ -22,7 +22,7 @@ android {
         val sabrOnly = (findProperty("sabrOnly") ?: "false").toString()
         manifestPlaceholders["sabrOnly"] = sabrOnly
         // the test build installs beside the real app: its own id and name
-        manifestPlaceholders["appLabel"] = if (sabrOnly == "true") "TubeHaus-test" else "TubeHaus"
+        manifestPlaceholders["appLabel"] = if (sabrOnly == "true") "Hikari-test" else "Hikari"
         if (sabrOnly == "true") applicationIdSuffix = ".test"
         // -Parm64=true: an APK for 64-bit ARM phones only (most phones; much smaller)
         if (findProperty("arm64") == "true") ndk.abiFilters += "arm64-v8a"

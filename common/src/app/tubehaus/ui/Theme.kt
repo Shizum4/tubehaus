@@ -23,14 +23,14 @@ import androidx.compose.ui.unit.sp
 // boxes instead of lines, big round corners, pill buttons and tabs, a soft teal for "you are here",
 // bolder titles, and the Pretendard font.
 val Red = Color(0xFFFF0033)
-val Blue = Color(0xFF065FD4)
+val Blue = Color(0xFFA1491F)
 /** the TubeHaus teal (the house in the logo); on a TV it marks what the remote has selected */
 val Teal = Color(0xFF2DD4BF)
 
 /** the teal of "you are here" and of switches that are on: deeper on a light page, as on the web (--acc) */
 val accent: Color
     @Composable @ReadOnlyComposable get() = when {
-        LocalLook.current == 3 -> if (MaterialTheme.colorScheme.background.luminance() < 0.5f) Color(0xFF3EA6FF) else Color(0xFF065FD4)
+        LocalLook.current == 3 -> if (MaterialTheme.colorScheme.background.luminance() < 0.5f) Color(0xFFFFBB80) else Color(0xFFA1491F)
         LocalLook.current != 0 -> if (MaterialTheme.colorScheme.background.luminance() < 0.5f) Color(0xFFB7A9FF) else Color(0xFF6750A4)
         MaterialTheme.colorScheme.background.luminance() < 0.5f -> Teal
         else -> Color(0xFF0D9488)
@@ -65,18 +65,18 @@ private val cardsLight by lazy { light.copy(
 // TubeHaus 1.5: YouTube's own greys, a near-black night (dark) or plain white (light), with YouTube's
 // blue for "you are here" (it was a blue-tinted night with periwinkle, which looked unlike YouTube)
 private val auroraDark by lazy { dark.copy(
-    background = Color(0xFF0F0F0F), surface = Color(0xFF0F0F0F), surfaceContainerLowest = Color(0xFF0F0F0F),
-    surfaceContainerLow = Color(0xFF161616), surfaceContainer = Color(0xFF1E1E1E), surfaceContainerHigh = Color(0xFF272727),
-    surfaceContainerHighest = Color(0xFF3A3A3A), surfaceVariant = Color(0xFF272727), onSurfaceVariant = Color(0xFFAAAAAA),
-    outline = Color(0xFF303030), outlineVariant = Color(0xFF303030), secondaryContainer = Color(0x333EA6FF),
-    secondary = Color(0xFF3EA6FF),
+    background = Color(0xFF171413), surface = Color(0xFF171413), surfaceContainerLowest = Color(0xFF171413),
+    surfaceContainerLow = Color(0xFF201B19), surfaceContainer = Color(0xFF1E1E1E), surfaceContainerHigh = Color(0xFF302723),
+    surfaceContainerHighest = Color(0xFF3A3A3A), surfaceVariant = Color(0xFF302723), onSurfaceVariant = Color(0xFFAAAAAA),
+    outline = Color(0xFF362B25), outlineVariant = Color(0xFF362B25), secondaryContainer = Color(0x333EA6FF),
+    secondary = Color(0xFFFFBB80),
 ) }
 private val auroraLight by lazy { light.copy(
     background = Color.White, surface = Color.White, surfaceContainerLowest = Color.White,
     surfaceContainerLow = Color(0xFFF9F9F9), surfaceContainer = Color(0xFFF2F2F2), surfaceContainerHigh = Color.White,
     surfaceContainerHighest = Color(0xFFE5E5E5), surfaceVariant = Color(0xFFF2F2F2), onSurfaceVariant = Color(0xFF606060),
     outline = Color(0xFFE5E5E5), outlineVariant = Color(0xFFE5E5E5), secondaryContainer = Color(0x29065FD4),
-    secondary = Color(0xFF065FD4),
+    secondary = Color(0xFFA1491F),
 ) }
 private val glassDark by lazy { cardsDark.copy(
     background = Color(0xFF121118), surface = Color(0xFF121118), surfaceContainerLowest = Color(0xFF121118),
@@ -92,11 +92,11 @@ private val glassLight by lazy { cardsLight.copy(
 // rows, settings and descriptions (--box); surfaceContainerHigh: what sits on a box, such as the circle
 // behind a row's icon (--box2); secondaryContainer: the pill behind the open tab (--acc-soft)
 private val light = lightColorScheme(
-    primary = Color(0xFF0F0F0F), onPrimary = Color.White,
+    primary = Color(0xFF171413), onPrimary = Color.White,
     secondary = Blue, onSecondary = Color.White,
-    secondaryContainer = Color(0x2914B8A6), onSecondaryContainer = Color(0xFF0F0F0F),
-    background = Color.White, onBackground = Color(0xFF0F0F0F),
-    surface = Color.White, onSurface = Color(0xFF0F0F0F),
+    secondaryContainer = Color(0x2914B8A6), onSecondaryContainer = Color(0xFF171413),
+    background = Color.White, onBackground = Color(0xFF171413),
+    surface = Color.White, onSurface = Color(0xFF171413),
     surfaceVariant = Color(0xFFEEF0F2), onSurfaceVariant = Color(0xFF5F6368),
     surfaceContainerLowest = Color.White, surfaceContainerLow = Color(0xFFF7F8F9),
     surfaceContainer = Color(0xFFF2F3F5), surfaceContainerHigh = Color.White, surfaceContainerHighest = Color(0xFFE1E4E8),
@@ -104,13 +104,13 @@ private val light = lightColorScheme(
 )
 
 private val dark = darkColorScheme(
-    primary = Color(0xFFF1F1F1), onPrimary = Color(0xFF0F0F0F),
-    secondary = Color(0xFF3EA6FF), onSecondary = Color(0xFF0F0F0F),
+    primary = Color(0xFFF1F1F1), onPrimary = Color(0xFF171413),
+    secondary = Color(0xFFFFBB80), onSecondary = Color(0xFF171413),
     secondaryContainer = Color(0x2E2DD4BF), onSecondaryContainer = Color(0xFFF1F1F1),
-    background = Color(0xFF0F0F0F), onBackground = Color(0xFFF1F1F1),
-    surface = Color(0xFF0F0F0F), onSurface = Color(0xFFF1F1F1),
+    background = Color(0xFF171413), onBackground = Color(0xFFF1F1F1),
+    surface = Color(0xFF171413), onSurface = Color(0xFFF1F1F1),
     surfaceVariant = Color(0xFF232428), onSurfaceVariant = Color(0xFFA7ABB2),
-    surfaceContainerLowest = Color(0xFF0F0F0F), surfaceContainerLow = Color(0xFF16171A),
+    surfaceContainerLowest = Color(0xFF171413), surfaceContainerLow = Color(0xFF16171A),
     surfaceContainer = Color(0xFF1C1D20), surfaceContainerHigh = Color(0xFF2B2D31), surfaceContainerHighest = Color(0xFF303237),
     outline = Color(0xFF2A2C30), outlineVariant = Color(0xFF2A2C30), error = Color(0xFFFF4E45),
 )

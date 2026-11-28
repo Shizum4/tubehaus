@@ -245,7 +245,7 @@ private fun Words(app: AppState, edge: androidx.compose.ui.unit.Dp) {
 @Composable
 private fun ShortsShelf(app: AppState, edge: androidx.compose.ui.unit.Dp) {
     val s = app.store.settings.value
-    if (s.hideShorts || s.calm || s.kids) return
+    if (app.noShorts || s.calm || s.kids) return
     val list = remember { mutableStateListOf<Video>() }
     LaunchedEffect(Unit) { if (list.isEmpty()) runCatching { app.rec.shorts(12) }.getOrNull()?.let { list.addAll(it) } }
     if (list.isEmpty()) return

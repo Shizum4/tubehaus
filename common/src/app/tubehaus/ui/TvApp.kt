@@ -183,6 +183,7 @@ fun TvApp(app: AppState) {
                     when (cur) {
                         Screen.Home -> TvHome(app)
                         Screen.Subs -> TvSubs(app)
+                        Screen.Notifications -> NotificationsScreen(app)
                         Screen.Library -> TvLibrary(app)
                         is Screen.Search -> SearchScreen(app, cur.query)
                         Screen.Shorts -> ShortsScreen(app)

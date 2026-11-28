@@ -53,6 +53,25 @@ import androidx.compose.foundation.background
 import androidx.compose.ui.draw.clip
 import kotlinx.coroutines.launch
 
+@Composable
+fun NotificationsScreen(app: AppState) {
+    val lib by app.store.lib.state.collectAsState()
+    var videos by remember { mutableStateOf(app.feed.cached()) }
+    var loading by remember { mutableStateOf(false) }
+    suspend fun load(force: Boolean) {
+        loading = true
+        try { videos = app.feed.all(force) } finally { loading = false }
+    }
+    LaunchedEffect(lib.subs.size) { load(false) }
+    val items = videos.filter { !it.short && it.channelId in lib.subs }.sortedByDescending { it.publishedAt }.take(25)
+    ItemGrid(items, app, loading = loading, refresh = { load(true) }, header = {
+        Column(Modifier.fillMaxWidth().padding(16.dp)) {
+            Text("Notifications", style = MaterialTheme.typography.titleLarge)
+            if (items.isEmpty() && !loading) Text("New videos from your subscriptions will appear here.")
+        }
+    })
+}
+
 // ---------------------------------------------------------------- subscriptions
 @Composable
 fun SubsScreen(app: AppState) {

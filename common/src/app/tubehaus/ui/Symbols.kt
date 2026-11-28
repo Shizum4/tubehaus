@@ -21,6 +21,7 @@ class Symbol(val outline: ImageVector, val fill: ImageVector)
 private fun pair(name: String, mirror: Boolean, o: String, f: String) = Symbol(sym(name, o, mirror), sym(name + "Fill", f, mirror))
 
 object Sym {
+    val Bell by lazy { pair("notifications", false, "M160-200v-80h80v-280q0-83 50-147t130-84v-29q0-25 18-42.5t42-17.5q24 0 42 17.5t18 42.5v29q80 20 130 84t50 147v280h80v80H160Zm320 120q-33 0-56.5-23.5T400-160h160q0 33-23.5 56.5T480-80ZM320-280h320v-280q0-66-47-113t-113-47q-66 0-113 47t-47 113v280Z", "M160-200v-80h80v-280q0-83 50-147t130-84v-29q0-25 18-42.5t42-17.5q24 0 42 17.5t18 42.5v29q80 20 130 84t50 147v280h80v80H160Zm320 120q-33 0-56.5-23.5T400-160h160q0 33-23.5 56.5T480-80ZM320-280h320v-280q0-66-47-113t-113-47q-66 0-113 47t-47 113v280Z") }
     val ChevronRight by lazy { pair("chevron_right", true,
         "M504-480 348-636q-11-11-11-28t11-28q11-11 28-11t28 11l184 184q6 6 8.5 13t2.5 15q0 8-2.5 15t-8.5 13L404-268q-11 11-28 11t-28-11q-11-11-11-28t11-28l156-156Z",
         "M504-480 348-636q-11-11-11-28t11-28q11-11 28-11t28 11l184 184q6 6 8.5 13t2.5 15q0 8-2.5 15t-8.5 13L404-268q-11 11-28 11t-28-11q-11-11-11-28t11-28l156-156Z") }

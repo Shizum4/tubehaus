@@ -39,7 +39,7 @@ fun WhatsNewDialog(app: AppState, notes: List<Remote.Notes>) {
                 items(notes, key = { it.version }) { n ->
                     // focusable: a TV remote moves through the versions, and the list scrolls with it
                     Column(Modifier.fillMaxWidth().focusable().padding(bottom = 16.dp)) {
-                        Text("TubeHaus ${n.version}", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 6.dp))
+                        Text("Hikari ${n.version}", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 6.dp))
                         NoteLines(n.lines)
                     }
                 }
@@ -47,7 +47,6 @@ fun WhatsNewDialog(app: AppState, notes: List<Remote.Notes>) {
         },
         confirmButton = { TextButton(onClick = { app.whatsNew = null }) { Text(tr("Close")) } },
         dismissButton = {
-            TextButton(onClick = { app.platform.openExternal("https://github.com/biolend83/tubehaus/releases"); app.whatsNew = null }) { Text(tr("All releases")) }
         },
     )
 }
