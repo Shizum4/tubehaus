@@ -303,8 +303,14 @@ fun LibraryScreen(app: AppState) {
             else LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 items(lib.hist.take(20), key = { it.id }) { m ->
                     val v = m.video()
-                    Column(Modifier.width(196.dp).tvClickable { app.watch(v) }) {
-                        if (!app.store.settings.value.hideThumbs) Thumb(v, app, Modifier.fillMaxWidth(), rounded = 16)
+                    val menu = remember { mutableStateOf(false) }
+                    Column(Modifier.width(196.dp).tvClickable(onLongClick = { menu.value = true }) { app.watch(v) }) {
+                        Box {
+                            if (!app.store.settings.value.hideThumbs) Thumb(v, app, Modifier.fillMaxWidth(), rounded = 16)
+                            Box(Modifier.align(Alignment.BottomEnd)) {
+                                VideoMenu(v, app, extra = listOf(tr("Remove from history") to { app.store.removeFromHistory(m.id) }), openState = menu, showButton = false)
+                            }
+                        }
                         Text(v.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
                         if (v.author.isNotEmpty()) Text(v.author, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
@@ -328,6 +334,14 @@ fun LibraryScreen(app: AppState) {
                     GroupRow(Sym.PlaylistPlay.outline, p.title, videos(p.items.size)) { app.go(Screen.Local(id)) }
                 }
                 GroupRow(Sym.Add.outline, tr("New playlist"), arrow = false) { newPl = true }
+            }
+        }
+        item {
+            RowGroup {
+                if (!app.store.settings.state.collectAsState().value.hideNotifications) {
+                    GroupRow(Sym.Bell.outline, "Notifications") { app.go(Screen.Notifications) }
+                }
+                GroupRow(Sym.Settings.outline, tr("Settings")) { app.go(Screen.Settings) }
             }
         }
         item { GroupLabel(tr("Your data")) }

@@ -140,7 +140,7 @@ fun App(app: AppState) {
             .build()
     }
     key(lang, settings.tvMode) {
-        TubeTheme(settings.dark, app.platform::wallpaperColors, app.platform.font, look = if (app.platform.tv) 0 else settings.look, night = settings.nightTheme) {
+        TubeTheme(settings.dark, app.platform::wallpaperColors, app.platform.font, look = if (app.platform.tv) 0 else settings.look, night = settings.nightTheme, accentName = settings.accentName) {
             val bg = MaterialTheme.colorScheme.background
             LaunchedEffect(bg) { app.platform.titleBar(bg) }
             val tv = app.platform.tv
@@ -603,10 +603,7 @@ private fun TopBar(app: AppState, onMenu: (() -> Unit)? = null, page: Screen = a
                 Spacer(Modifier.weight(1f))
                 IconButton(onClick = { app.go(Screen.Search()) }) { Icon(Sym.Search.outline, tr("Search")) }
             }
-            if (!app.store.settings.value.hideNotifications) {
-                IconButton(onClick = { app.go(Screen.Notifications) }) { Icon(Sym.Bell.outline, "Notifications") }
-            }
-            if (LocalCompact.current || (onMenu != null && app.store.settings.value.railCollapsed)) IconButton(onClick = { app.go(Screen.Settings) }) { Icon(Sym.Settings.outline, tr("Settings")) }
+            ViewerProfileButton(app)
         }
         // every device: Home, Subscriptions, Music, Live and More under the logo, on those pages themselves
         if (depth == 1 && page.underHome()) TopTabs(app)

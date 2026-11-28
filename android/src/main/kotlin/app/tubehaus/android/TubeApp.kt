@@ -169,6 +169,11 @@ class AndroidPlatform(private val app: Application) : Platform {
         activity?.saveFile(name, mime, bytes, done) ?: done(false)
     }
 
+    override val canPickProfilePhoto = true
+    override fun pickProfilePhoto(done: (String?) -> Unit) {
+        activity?.pickProfilePhoto(done) ?: done(null)
+    }
+
     override fun openTextFile(done: (String?) -> Unit) {
         activity?.openTextFile(done) ?: done(null)
     }

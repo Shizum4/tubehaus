@@ -36,6 +36,9 @@ data class PlaylistData(val title: String, val items: List<Meta> = emptyList(), 
 data class SubGroup(val name: String, val channels: List<String> = emptyList())
 
 @Serializable
+data class ViewerProfile(val name: String, val avatar: String = "")
+
+@Serializable
 data class Library(
     val subs: Map<String, Sub> = emptyMap(),
     val hist: List<Meta> = emptyList(),
@@ -47,6 +50,7 @@ data class Library(
     val playlists: Map<String, PlaylistData> = emptyMap(),
     /** subscription groups, in the order of their tabs (kept on this device; a server doesn't have them) */
     val groups: List<SubGroup> = emptyList(),
+    val profile: ViewerProfile? = null,
 )
 
 /** What the recommenders learned. Everything here can be seen and wiped in Settings. */
@@ -217,6 +221,7 @@ data class Settings(
     val dailyMinutes: Int = 0,
     /** Settings → Display → Design: 0 classic, 1 cards, 2 glass (ui/Theme.kt, Components.kt) */
     val look: Int = 3,
+    val accentName: String = "ember",
     /** kids mode (ui/Kids.kt): only [kidsChannels], [kidsMinutes] a day (0 no limit), [kidsPin] to leave it;
      *  [kidsSaved] the Music tab, Shorts and comments switches as they were before it */
     val kids: Boolean = false,

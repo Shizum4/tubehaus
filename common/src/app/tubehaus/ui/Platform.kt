@@ -45,6 +45,8 @@ interface Platform {
     /** asks where to save [bytes]; calls [done] with true when written */
     fun saveFile(name: String, mime: String, bytes: ByteArray, done: (Boolean) -> Unit)
     /** lets the user pick a file; calls [done] with its text (null when cancelled) */
+    val canPickProfilePhoto: Boolean get() = false
+    fun pickProfilePhoto(done: (String?) -> Unit) { done(null) }
     fun openTextFile(done: (String?) -> Unit)
     /** lets the user pick one file or several; calls [done] with each one's name and text (none when cancelled) */
     fun openTextFiles(done: (List<Pair<String, String>>) -> Unit) = openTextFile { t -> done(if (t == null) emptyList() else listOf("" to t)) }

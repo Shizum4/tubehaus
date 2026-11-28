@@ -5,6 +5,7 @@ import app.tubehaus.engine.Net
 import app.tubehaus.engine.ServerVideo
 import app.tubehaus.engine.at
 import app.tubehaus.engine.bool
+import app.tubehaus.engine.obj
 import app.tubehaus.engine.str
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
@@ -40,6 +41,8 @@ class ServerSync(private val store: Store, private val scope: CoroutineScope) {
     private val mutex = Mutex()
     private val kick = Channel<Unit>(Channel.CONFLATED)
 
+    @kotlin.concurrent.Volatile var foreground = true
+
     val connected get() = store.settings.value.server.isNotEmpty()
 
     init {
@@ -55,10 +58,11 @@ class ServerSync(private val store: Store, private val scope: CoroutineScope) {
         } }
         scope.launch {
             while (true) {
-                // a change: send it a little later, so a burst (a playing video saves its position
-                // every few seconds) goes together; with nothing to send, look at the server every 5 minutes
-                val changed = withTimeoutOrNull(300_000) { kick.receive(); delay(15_000) } != null
-                if (connected) runCatching { sync(pull = !changed) }
+                val changed = withTimeoutOrNull(if (foreground) 5_000L else 60_000L) {
+                    kick.receive()
+                    delay(750)
+                } != null
+                if (connected && (foreground || changed)) runCatching { sync(pull = foreground) }
             }
         }
     }
@@ -119,7 +123,7 @@ class ServerSync(private val store: Store, private val scope: CoroutineScope) {
         val lib = storeJson.decodeFromString(Library.serializer(), text)
         // a change made while it was on its way goes first; the next sync brings it back
         // the groups stay: the server doesn't keep them
-        if (store.queue.value.isEmpty()) store.lib.update { cur -> lib.copy(groups = cur.groups) }
+        if (store.queue.value.isEmpty()) store.lib.update { cur -> lib.copy(groups = cur.groups, profile = lib.profile ?: cur.profile) }
         pullMusic(base)
         syncedAt.value = Sys.nowMs()
     }
@@ -234,6 +238,14 @@ class ServerSync(private val store: Store, private val scope: CoroutineScope) {
         return mutex.withLock {
             try {
                 pushAll(base, s)
+                val localProfile = store.lib.value.profile
+                if (localProfile != null) {
+                    val remote = storeJson.parseToJsonElement(Net.get("$base/api/p/yt/lib", headers(s)))
+                    if (remote.at("profile").obj == null) {
+                        val body = storeJson.encodeToString(ViewerProfile.serializer(), localProfile)
+                        Net.post("$base/api/p/yt/profile", body, headers(s))
+                    }
+                }
                 store.queue.update { emptyList() }
                 store.settings.update { s }
                 pull(base)

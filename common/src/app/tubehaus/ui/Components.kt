@@ -307,43 +307,43 @@ fun Thumb(v: Video, app: AppState, modifier: Modifier = Modifier, rounded: Int =
 
 /** The ⋮ menu of a video: save, add to playlist, not interested, share. */
 @Composable
-fun VideoMenu(v: Video, app: AppState, extra: List<Pair<String, () -> Unit>> = emptyList(), openState: MutableState<Boolean>? = null) {
+fun VideoMenu(v: Video, app: AppState, extra: List<Pair<String, () -> Unit>> = emptyList(), openState: MutableState<Boolean>? = null, showButton: Boolean = true) {
     val opener = openState ?: remember { mutableStateOf(false) }
     var open by opener
     var pick by remember { mutableStateOf(false) }
     Box {
-        IconButton(onClick = { open = true }, modifier = Modifier.size(32.dp).notOnTv()) {
+        if (showButton) IconButton(onClick = { open = true }, modifier = Modifier.size(32.dp).notOnTv()) {
             Icon(Sym.MoreVert.fill, tr("More"), modifier = Modifier.size(18.dp))
         }
         DropdownMenu(open, onDismissRequest = { open = false }) {
             val inWl = app.store.inList("wl", v.id)
-            DropdownMenuItem(text = { Text(tr(if (inWl) "Remove from Watch later" else "Save to Watch later")) }, onClick = {
+            DropdownMenuItem(text = { Text(tr(if (inWl) "Remove from Watch later" else "Save to Watch later")) }, leadingIcon = { Icon(Sym.WatchLater.outline, null) }, onClick = {
                 app.store.setInList("wl", v, !inWl); open = false
             })
-            DropdownMenuItem(text = { Text(tr("Save to playlist")) }, onClick = { open = false; pick = true })
+            DropdownMenuItem(text = { Text(tr("Save to playlist")) }, leadingIcon = { Icon(Sym.PlaylistPlay.outline, null) }, onClick = { open = false; pick = true })
             // while a video plays: line this one up after it (#59)
             val pb = app.playback
             if (pb.video != null && !pb.music && pb.video?.id != v.id) {
-                DropdownMenuItem(text = { Text(tr("Play next")) }, onClick = { open = false; pb.queueNext(v); app.toast(tr("Plays next")) })
-                DropdownMenuItem(text = { Text(tr("Add to queue")) }, onClick = { open = false; pb.queueAdd(v); app.toast(tr("Added to the queue")) })
+                DropdownMenuItem(text = { Text(tr("Play next")) }, leadingIcon = { Icon(Sym.PlayCircle.outline, null) }, onClick = { open = false; pb.queueNext(v); app.toast(tr("Plays next")) })
+                DropdownMenuItem(text = { Text(tr("Add to queue")) }, leadingIcon = { Icon(Sym.QueueMusic.outline, null) }, onClick = { open = false; pb.queueAdd(v); app.toast(tr("Added to the queue")) })
             }
-            DropdownMenuItem(text = { Text(tr("Share")) }, onClick = {
+            DropdownMenuItem(text = { Text(tr("Share")) }, leadingIcon = { Icon(Sym.Share.outline, null) }, onClick = {
                 open = false; app.share(v.title, "https://youtu.be/${v.id}")
             })
             // saved on this device to watch without internet
             when {
-                app.offline.has(v.id) -> DropdownMenuItem(text = { Text(tr("Remove download")) }, onClick = { open = false; app.offline.remove(v.id) })
-                app.offline.downloading(v.id) -> DropdownMenuItem(text = { Text(tr("Cancel download")) }, onClick = { open = false; app.offline.cancel(v.id) })
-                !v.live && app.platform.canDownload -> DropdownMenuItem(text = { Text(tr("Download")) }, onClick = { open = false; app.offline.asking = v })
+                app.offline.has(v.id) -> DropdownMenuItem(text = { Text(tr("Remove download")) }, leadingIcon = { Icon(Sym.Close.outline, null) }, onClick = { open = false; app.offline.remove(v.id) })
+                app.offline.downloading(v.id) -> DropdownMenuItem(text = { Text(tr("Cancel download")) }, leadingIcon = { Icon(Sym.Close.outline, null) }, onClick = { open = false; app.offline.cancel(v.id) })
+                !v.live && app.platform.canDownload -> DropdownMenuItem(text = { Text(tr("Download")) }, leadingIcon = { Icon(Sym.Download.outline, null) }, onClick = { open = false; app.offline.asking = v })
             }
-            if (app.platform.name == "android") DropdownMenuItem(text = { Text(tr("Download with another app")) }, onClick = {
+            if (app.platform.name == "android") DropdownMenuItem(text = { Text(tr("Download with another app")) }, leadingIcon = { Icon(Sym.DownloadForOffline.outline, null) }, onClick = {
                 open = false; app.download(v)
             })
-            for ((label, act) in extra) DropdownMenuItem(text = { Text(label) }, onClick = { open = false; act() })
-            DropdownMenuItem(text = { Text(tr("Not interested")) }, onClick = {
+            for ((label, act) in extra) DropdownMenuItem(text = { Text(label) }, leadingIcon = { Icon(Sym.Tune.outline, null) }, onClick = { open = false; act() })
+            DropdownMenuItem(text = { Text(tr("Not interested")) }, leadingIcon = { Icon(Sym.Close.outline, null) }, onClick = {
                 open = false; Learn.notInterested(app.store, v, channel = false); app.toast(tr("Got it. You'll see less like this"))
             })
-            if (v.channelId.isNotEmpty()) DropdownMenuItem(text = { Text(tr("Don't recommend this channel")) }, onClick = {
+            if (v.channelId.isNotEmpty()) DropdownMenuItem(text = { Text(tr("Don't recommend this channel")) }, leadingIcon = { Icon(Sym.Person.outline, null) }, onClick = {
                 open = false; Learn.notInterested(app.store, v, channel = true); app.toast(tr("This channel won't be recommended"))
             })
         }

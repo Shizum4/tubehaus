@@ -1,6 +1,15 @@
 // The people on one device: adding someone, and the PIN asked before switching to a person who set one
 package app.tubehaus.ui
 
+import app.tubehaus.data.ViewerProfile
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -133,4 +142,66 @@ fun AddPersonDialog(app: AppState, close: () -> Unit) {
         },
         dismissButton = { TextButton(onClick = close) { Text(tr("Cancel")) } },
     )
+}
+
+@OptIn(kotlin.io.encoding.ExperimentalEncodingApi::class)
+@Composable
+fun ViewerAvatar(name: String, photo: String, size: Int, description: String? = null) {
+    val image = androidx.compose.runtime.remember(photo) {
+        if (!photo.startsWith("data:image/jpeg;base64,") || photo.length > 48000) null
+        else runCatching { kotlin.io.encoding.Base64.decode(photo.substringAfter(',')) }.getOrNull()
+    }
+    androidx.compose.foundation.layout.Box(
+        Modifier.size(size.dp).clip(androidx.compose.foundation.shape.CircleShape)
+            .background(MaterialTheme.colorScheme.secondaryContainer),
+        contentAlignment = androidx.compose.ui.Alignment.Center,
+    ) {
+        if (image != null) coil3.compose.AsyncImage(image, description, Modifier.fillMaxSize(),
+            contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+        else Text(name.trim().take(1).uppercase().ifEmpty { "Y" },
+            style = MaterialTheme.typography.labelLarge)
+    }
+}
+
+@Composable
+fun ViewerProfileButton(app: AppState) {
+    val library by app.store.lib.state.collectAsState()
+    val people by app.store.people.state.collectAsState()
+    val profile = library.profile
+    val name = profile?.name ?: people.names.firstOrNull { Store.personId(it) == people.current }
+        ?.let { personLabel(app, it) } ?: people.firstName.ifBlank { "You" }
+    val photo = profile?.avatar.orEmpty()
+    var editing by remember { mutableStateOf(false) }
+    androidx.compose.material3.IconButton(onClick = { editing = true },
+        modifier = Modifier.semantics { contentDescription = "Edit profile: $name" }) {
+        ViewerAvatar(name, photo, 32)
+    }
+    if (editing) {
+        var draftName by remember { mutableStateOf(name) }
+        var draftPhoto by remember { mutableStateOf(photo) }
+        AlertDialog(
+            onDismissRequest = { editing = false },
+            title = { Text("Edit profile") },
+            text = {
+                Column(verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp)) {
+                    ViewerAvatar(draftName, draftPhoto, 64)
+                    if (app.platform.canPickProfilePhoto) TextButton(
+                        onClick = { app.platform.pickProfilePhoto { if (it != null) draftPhoto = it } },
+                    ) { Text("Choose photo") }
+                    if (draftPhoto.isNotEmpty()) TextButton(onClick = { draftPhoto = "" }) {
+                        Text("Remove photo")
+                    }
+                    OutlinedTextField(draftName, { draftName = it.take(40) },
+                        label = { Text("Display name") }, singleLine = true)
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = draftName.isNotBlank(), onClick = {
+                    app.store.setViewerProfile(ViewerProfile(draftName.trim(), draftPhoto))
+                    editing = false
+                }) { Text(tr("Save")) }
+            },
+            dismissButton = { TextButton(onClick = { editing = false }) { Text(tr("Cancel")) } },
+        )
+    }
 }

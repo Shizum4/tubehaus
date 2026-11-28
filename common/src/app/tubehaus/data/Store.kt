@@ -208,6 +208,19 @@ class Store(dir: Path) {
         onQueued?.invoke()
     }
 
+    fun setViewerProfile(profile: ViewerProfile) {
+        lib.update { it.copy(profile = profile) }
+        people.update { p ->
+            if (p.current.isEmpty()) p.copy(firstName = profile.name)
+            else p.copy(names = p.names.map { if (personId(it) == p.current) "${p.current}:${profile.name}" else it })
+        }
+        people.flushNow()
+        push("/yt/profile", "profile") {
+            put("name", profile.name)
+            put("avatar", profile.avatar)
+        }
+    }
+
     private fun JsonObjectBuilder.video(m: Meta) = put("video", storeJson.encodeToJsonElement(Meta.serializer(), m))
 
     // ---------------------------------------------------------- watch time

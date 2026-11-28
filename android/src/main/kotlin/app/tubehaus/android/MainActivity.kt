@@ -44,6 +44,42 @@ class MainActivity : ComponentActivity() {
     private var pendingOpen: ((String?) -> Unit)? = null
     private var pendingOpenMany: ((List<Pair<String, String>>) -> Unit)? = null
 
+    private var pendingProfilePhoto: ((String?) -> Unit)? = null
+    private val photoPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val done = pendingProfilePhoto ?: return@registerForActivityResult
+        pendingProfilePhoto = null
+        if (uri == null) return@registerForActivityResult done(null)
+        lifecycleScope.launch {
+            val photo = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching { profilePhoto(uri) }.getOrNull()
+            }
+            if (photo == null) state.toast("Couldn’t read that picture")
+            done(photo)
+        }
+    }
+
+    fun pickProfilePhoto(done: (String?) -> Unit) {
+        pendingProfilePhoto = done
+        photoPicker.launch(arrayOf("image/*"))
+    }
+
+    private fun profilePhoto(uri: android.net.Uri): String? {
+        val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it, null, bounds) }
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        val opts = android.graphics.BitmapFactory.Options()
+        while (maxOf(bounds.outWidth, bounds.outHeight) / opts.inSampleSize.coerceAtLeast(1) > 384) {
+            opts.inSampleSize = opts.inSampleSize.coerceAtLeast(1) * 2
+        }
+        val bitmap = contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it, null, opts) } ?: return null
+        val side = minOf(bitmap.width, bitmap.height)
+        val square = android.graphics.Bitmap.createBitmap(bitmap, (bitmap.width - side) / 2, (bitmap.height - side) / 2, side, side)
+        val resized = android.graphics.Bitmap.createScaledBitmap(square, 144, 144, true)
+        val bytes = java.io.ByteArrayOutputStream()
+        if (!resized.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, bytes) || bytes.size() > 35000) return null
+        return "data:image/jpeg;base64," + android.util.Base64.encodeToString(bytes.toByteArray(), android.util.Base64.NO_WRAP)
+    }
+
     private val saver = registerForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri ->
         val (bytes, done) = pendingSave ?: return@registerForActivityResult
         pendingSave = null
@@ -205,6 +241,7 @@ class MainActivity : ComponentActivity() {
         // opening the app again (it often stays alive in the background): look for a new version
         state.checkForUpdates()
         // and what the other devices changed, when a server is connected
+        state.sync.foreground = true
         state.sync.refreshSoon()
     }
 
@@ -272,6 +309,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        state.sync.foreground = false
         super.onStop()
         tube.platform.appOnScreen = false
         state.store.flush()

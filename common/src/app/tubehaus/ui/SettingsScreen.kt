@@ -1,5 +1,8 @@
 package app.tubehaus.ui
 
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.selectable
+
 import app.tubehaus.engine.Net
 import app.tubehaus.data.Store
 import androidx.compose.foundation.selection.toggleable
@@ -385,15 +388,35 @@ private fun SettingsRows(
         val r = Rows(this, cat, q, app.platform.tv, top, starts)
         // ------------------------------------------------------------------ display
         run {
-            val themes = listOf("0" to tr("Follow the system"), "1" to tr("Light"), "2" to tr("Dark"), "3" to tr("Black (AMOLED)")) +
-                // Android 12+: Material You, the colours of the wallpaper
-                listOfNotNull(("4" to tr("Wallpaper colours")).takeIf { app.platform.wallpaperColors(false) != null })
-            r.row("display", tr("Theme") + " dark light black") { Seg(tr("Theme"), "${s.dark}", themes) { c -> set { it.copy(dark = c.toInt()) } } }
-            if (s.dark == 0) r.row("display", tr("When it's dark") + " night dark black amoled") {
-                Seg(tr("When it's dark"), "${s.nightTheme}", listOf("2" to tr("Dark"), "3" to tr("Black (AMOLED)"))) { c -> set { it.copy(nightTheme = c.toInt()) } }
+            val themes = listOf("0" to "System", "1" to tr("Light"), "2" to tr("Dark"), "3" to "AMOLED")
+            r.row("display", "Theme dark light black") {
+                Seg(tr("Theme"), if (s.dark == 4) "0" else "${s.dark}", themes) { c -> set { it.copy(dark = c.toInt()) } }
             }
-            if (!app.platform.tv) r.row("display", tr("Design") + " look style layout cards glass") {
-                Seg(tr("Design"), "${s.look}", listOf("3" to "Hikari", "0" to tr("Classic"), "1" to tr("Big cards"), "2" to tr("Glass"))) { c -> set { it.copy(look = c.toInt()) } }
+            r.row("display", "Accent color palette") {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
+                    Text("Accent color", style = MaterialTheme.typography.titleSmall)
+                    androidx.compose.foundation.layout.FlowRow(
+                        Modifier.padding(top = 8.dp).selectableGroup(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        for (option in AccentOptions) {
+                            val active = s.accentName == option.id && s.dark != 4
+                            Column(
+                                Modifier.width(64.dp).clip(RoundedCornerShape(10.dp)).selectable(
+                                    selected = active, role = androidx.compose.ui.semantics.Role.RadioButton,
+                                    onClick = { set { it.copy(accentName = option.id, dark = if (it.dark == 4) 0 else it.dark) } },
+                                ).padding(vertical = 6.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                Box(Modifier.size(32.dp).clip(androidx.compose.foundation.shape.CircleShape).background(option.dark),
+                                    contentAlignment = Alignment.Center) {
+                                    if (active) Icon(Sym.Check.outline, null, Modifier.size(18.dp), tint = androidx.compose.ui.graphics.Color(0xFF171413))
+                                }
+                                Text(option.label, style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                    }
+                }
             }
             val sizes = listOf(1f to tr("Normal"), 1.15f to tr("Large"), 1.3f to tr("Larger"), 1.5f to tr("Largest"))
             r.row("display", tr("Text size") + " font") {
@@ -694,13 +717,7 @@ private fun SettingsRows(
             }
         }
         r.row("about", tr("What's new") + " changelog") { SItem(tr("What's new"), tr("What changed in the last versions")) { app.showWhatsNew() } }
-        r.row("about", "TubeHaus version") {
-            SItem("Hikari ${app.platform.appVersion}", "Your profile is stored on this device. Connect to your PC to share your library.") {
-                app.platform.openExternal("https://github.com/biolend83/tubehaus/tree/android-app")
-            }
-        }
-        r.row("about", tr("Source code and updates") + " github") { SItem("TubeHaus source", "github.com/biolend83/tubehaus") { app.platform.openExternal("https://github.com/biolend83/tubehaus") } }
-        r.row("about", tr("Disclaimer")) { SItem(tr("Disclaimer"), tr("TubeHaus is independent, free, open-source software, not affiliated with YouTube or Google. It doesn't host any videos and comes with no warranty. Downloaded videos are for your own viewing: sharing or re-uploading them is your own responsibility. Use it in line with your local laws and the terms of the services it connects to.")) { app.platform.openExternal("https://github.com/biolend83/tubehaus#disclaimer") } }
+        r.row("about", "Hikari version") { Note("Hikari ${app.platform.appVersion}") }
         if (q.isNotEmpty() && r.count == 0) item { Empty(tr("No setting matches \"{q}\"").replace("{q}", q)) }
     }
     when (dialog) {
@@ -831,7 +848,7 @@ private fun ServerItems(app: AppState, open: () -> Unit) {
             else -> tr("Syncing…")
         }
         SItem(tr("Connected to {s}").replace("{s}", s.server.substringAfter("://")), status, open)
-        SItem(tr("Sync now"), tr("Changes on this device go to the server within seconds; changes elsewhere arrive when the app opens and every few minutes")) {
+        SItem(tr("Sync now"), tr("Changes sync within seconds while the app is open.")) {
             app.sync.refreshSoon()
         }
         SItem(tr("Disconnect"), tr("This device keeps its copy of the library")) { app.sync.disconnect() }
@@ -899,7 +916,7 @@ private fun ServerDialog(app: AppState, close: () -> Unit) {
                     TextButton(enabled = !busy && address.isNotBlank(), onClick = {
                         busy = true; error = null
                         job = app.scope.launch {
-                            val e = app.sync.connectInBrowser(address, "TubeHaus " + tr("app")) { url, code ->
+                            val e = app.sync.connectInBrowser(address, "Hikari " + tr("app")) { url, code ->
                                 browser = url to code
                                 app.platform.openExternal(url)
                             }

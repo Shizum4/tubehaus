@@ -278,7 +278,7 @@ fun Welcome(app: AppState) {
                 "NewPipe" to tr("Subscriptions → ⋮ → Export to → File"),
                 "FreeTube" to tr("Settings → Data settings → Export subscriptions"),
                 "Invidious" to tr("Settings → Import/Export → Export subscriptions"),
-                "TubeHaus · OPML" to tr("a TubeHaus backup, or any feed reader's OPML"),
+                "Hikari · OPML" to tr("a TubeHaus backup, or any feed reader's OPML"),
             )) {
                 Column(
                     Modifier.fillMaxWidth().padding(vertical = 4.dp)

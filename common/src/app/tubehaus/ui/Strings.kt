@@ -18,7 +18,7 @@ val LANGS = listOf(
 )
 
 fun tr(s: String): String {
-    textOverride(s, L.lang).let { if (it.isNotEmpty()) return it }
+    textOverride(s, L.lang).let { if (it.isNotEmpty()) return it.replace("TubeHaus", "Hikari", ignoreCase = true) }
     return when (L.lang) {
         "ko" -> KO[s] ?: s
         "es" -> ES[s] ?: s
@@ -33,7 +33,7 @@ fun tr(s: String): String {
         "tr" -> TR[s] ?: s
         "bn" -> BN[s] ?: s
         else -> s
-    }
+    }.replace("TubeHaus", "Hikari", ignoreCase = true)
 }
 
 /**

@@ -27,23 +27,22 @@ val Blue = Color(0xFFA1491F)
 /** the TubeHaus teal (the house in the logo); on a TV it marks what the remote has selected */
 val Teal = Color(0xFF2DD4BF)
 
-/** the teal of "you are here" and of switches that are on: deeper on a light page, as on the web (--acc) */
-val accent: Color
-    @Composable @ReadOnlyComposable get() = when {
-        LocalLook.current == 3 -> if (MaterialTheme.colorScheme.background.luminance() < 0.5f) Color(0xFFFFBB80) else Color(0xFFA1491F)
-        LocalLook.current != 0 -> if (MaterialTheme.colorScheme.background.luminance() < 0.5f) Color(0xFFB7A9FF) else Color(0xFF6750A4)
-        MaterialTheme.colorScheme.background.luminance() < 0.5f -> Teal
-        else -> Color(0xFF0D9488)
-    }
+data class AccentOption(val id: String, val label: String, val light: Color, val dark: Color)
 
-/** the soft teal behind the open tab and the chosen section (--acc-soft) */
+val AccentOptions = listOf(
+    AccentOption("ember", "Ember", Color(0xFFA1491F), Color(0xFFFFBB80)),
+    AccentOption("violet", "Violet", Color(0xFF6542A7), Color(0xFFC2A7FF)),
+    AccentOption("sakura", "Sakura", Color(0xFFA02E71), Color(0xFFFF9ED3)),
+    AccentOption("cyan", "Cyan", Color(0xFF006A80), Color(0xFF78DAF2)),
+    AccentOption("mint", "Mint", Color(0xFF006C55), Color(0xFF73E3B9)),
+    AccentOption("ice", "Ice", Color(0xFF465D9A), Color(0xFFB6C8FF)),
+)
+
+val accent: Color
+    @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.secondary
+
 val accentSoft: Color
-    @Composable @ReadOnlyComposable get() = when {
-        LocalLook.current == 3 -> if (MaterialTheme.colorScheme.background.luminance() < 0.5f) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.07f)
-        LocalLook.current != 0 -> if (MaterialTheme.colorScheme.background.luminance() < 0.5f) Color(0xFFB7A9FF).copy(alpha = 0.2f) else Color(0xFF6750A4).copy(alpha = 0.14f)
-        MaterialTheme.colorScheme.background.luminance() < 0.5f -> Teal.copy(alpha = 0.18f)
-        else -> Color(0xFF14B8A6).copy(alpha = 0.16f)
-    }
+    @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.secondary.copy(alpha = 0.18f)
 
 /** Settings → Design: 0 classic, 1 cards, 2 glass, 3 TubeHaus 1.5 */
 val LocalLook = androidx.compose.runtime.compositionLocalOf { 0 }
@@ -169,7 +168,7 @@ object Motion {
 }
 
 @Composable
-fun TubeTheme(mode: Int, wallpaper: ((Boolean) -> ColorScheme?)? = null, font: FontFamily? = null, look: Int = 0, night: Int = 2, content: @Composable () -> Unit) {
+fun TubeTheme(mode: Int, wallpaper: ((Boolean) -> ColorScheme?)? = null, font: FontFamily? = null, look: Int = 0, night: Int = 2, accentName: String = "ember", content: @Composable () -> Unit) {
     // 0 follow the system, 1 light, 2 dark, 3 black (pure black for AMOLED screens),
     // 4 the wallpaper's colours (Material You, Android 12+), light or dark with the system
     val darkOn = when (mode) { 1 -> false; 2, 3 -> true; else -> isSystemInDarkTheme() }
@@ -184,8 +183,16 @@ fun TubeTheme(mode: Int, wallpaper: ((Boolean) -> ColorScheme?)? = null, font: F
         darkOn -> dark
         else -> light
     }
+    val preset = AccentOptions.firstOrNull { it.id == accentName } ?: AccentOptions.first()
+    val color = if (darkOn) preset.dark else preset.light
+    val themed = if (mode == 4) scheme else scheme.copy(
+        secondary = color,
+        onSecondary = if (darkOn) Color(0xFF171413) else Color.White,
+        secondaryContainer = color.copy(alpha = 0.18f),
+        onSecondaryContainer = color,
+    )
     val typography = androidx.compose.runtime.remember(font) { type(font) }
     androidx.compose.runtime.CompositionLocalProvider(LocalLook provides look) {
-        MaterialTheme(colorScheme = scheme, typography = typography, shapes = shapes, content = content)
+        MaterialTheme(colorScheme = themed, typography = typography, shapes = shapes, content = content)
     }
 }

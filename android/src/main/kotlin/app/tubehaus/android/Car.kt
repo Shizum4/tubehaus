@@ -79,7 +79,7 @@ class CarLibrary(private val ctx: Context) : MediaLibrarySession.Callback {
         if (params?.isRecent == true) return Futures.immediateFuture(LibraryResult.ofError(LibraryResult.RESULT_ERROR_NOT_SUPPORTED))
         L.lang = app.store.settings.value.lang.ifEmpty { "en" }
         val extras = Bundle().apply { putBoolean("android.media.browse.SEARCH_SUPPORTED", true) }
-        return Futures.immediateFuture(LibraryResult.ofItem(folder(ROOT, "TubeHaus"), LibraryParams.Builder().setExtras(extras).build()))
+        return Futures.immediateFuture(LibraryResult.ofItem(folder(ROOT, "Hikari"), LibraryParams.Builder().setExtras(extras).build()))
     }
 
     override fun onGetItem(session: MediaLibrarySession, browser: MediaSession.ControllerInfo, mediaId: String): ListenableFuture<LibraryResult<MediaItem>> {
