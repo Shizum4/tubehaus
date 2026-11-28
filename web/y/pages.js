@@ -761,7 +761,7 @@ export function settingsPage(page) {
       ${row("Library sync", '<button class="pill hikari-sync">Sync now</button>', '<span class="hikari-sync-status" role="status">Checking the PC library…</span>')}
     `],
     ["updates", "download", "Updates", `
-      ${row("Android release on this PC", '<button class="pill hikari-update">Check release</button>', '<span class="hikari-update-status" role="status">Checking the signed release feed…</span>')}
+      ${row("Android releases", '<button class="pill hikari-update">Check release</button> <a class="pill" href="https://github.com/Shizum4/hikari-updates/releases" target="_blank" rel="noopener noreferrer">Release history</a>', '<span class="hikari-update-status" role="status">Checking the signed release feed…</span>')}
       ${row("Desktop website", "", "Served from your PC. Reload this page after a desktop update.")}
     `],
     ["look", "dark", $t("모양"), `
@@ -930,7 +930,7 @@ export function settingsPage(page) {
     output.textContent = "Checking the signed release feed…";
     try {
       const release = await api("/api/p/hikari/update", { quiet: true });
-      output.textContent = `Hikari ${release.version} is available on your PC feed.`;
+      output.textContent = `Hikari ${release.version} is the current Android release.`;
     } catch (error) { output.textContent = error.message; }
   }
   $(".hikari-update", page).onclick = checkRelease;

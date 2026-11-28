@@ -544,50 +544,79 @@ export function prefetch(id) {
   prefetched.add(id);
   videoInfo(id).catch(() => prefetched.delete(id));
 }
-function sbOf(info) {
-  const s = (info.storyboards || []).filter((x) => x.templateUrl).sort((a, b) => b.width - a.width)[0];
-  return s ? { ...s, tpl: s.templateUrl.replace(/^https?:\/\/i\.ytimg\.com\/sb\//, "/sb/i/") } : null;
+function stopHover(th) {
+  clearTimeout(th._previewTimer);
+  clearTimeout(th._previewLimit);
+  const video = th.querySelector(".hover-preview");
+  if (video) {
+    video.pause();
+    video.removeAttribute("src");
+    video.load();
+    video.remove();
+  }
 }
-let hovT = null;
+
 async function hoverPreview(th, id) {
+  const request = Symbol();
+  th._previewRequest = request;
   let info;
-  try { info = await videoInfo(id); } catch { return; }
-  if (!th.dataset.hov || info.liveNow) return;
-  const sb = sbOf(info);
-  if (!sb || !sb.count) return;
-  if (th._sbT) return;          // already showing (two hovers in quick succession both got here)
-  const box = el(`<div class="sbprev"></div>`);
-  th.append(box);
-  const per = sb.storyboardWidth * sb.storyboardHeight, W = th.clientWidth, H = (W * sb.height) / sb.width;
-  let k = 0;
-  const show = () => {
-    const i = Math.min(sb.count - 1, Math.floor(((k % 16) + 1) * sb.count / 17));
-    const sheet = Math.floor(i / per), p = i % per;
-    box.style.cssText = `background-image:url("${sb.tpl.replace("$M", sheet)}");background-size:${sb.storyboardWidth * W}px ${sb.storyboardHeight * H}px;` +
-      `background-position:-${(p % sb.storyboardWidth) * W}px -${Math.floor(p / sb.storyboardWidth) * H}px;height:${H}px;top:${(th.clientHeight - H) / 2}px`;
-    k++;
-  };
-  show();
-  th._sbT = setInterval(show, 700);
+  try {
+    info = await api(`/api/v1/videos/${id}?fast=1&local=true`, { ttl: 60000, quiet: true });
+  } catch { return; }
+  if (th._previewRequest !== request || !th.dataset.hov || !th.isConnected || info.liveNow || info.isUpcoming) return;
+  const video = document.createElement("video");
+  const formats = [...(info.formatStreams || []), ...(info.adaptiveFormats || [])]
+    .map((f) => ({ ...f, height: Number.parseInt(f.qualityLabel || f.resolution, 10) }))
+    .filter((f) => f.height >= 360 && f.height <= 720 && f.type?.startsWith("video/")
+      && video.canPlayType(f.type) && f.url?.startsWith("/companion/videoplayback?"))
+    .sort((a, b) => a.height - b.height);
+  const want = Math.min(720, Math.max(480, th.clientHeight * Math.min(window.devicePixelRatio, 2)));
+  const format = formats.find((f) => f.height >= want) || formats.at(-1);
+  if (!format) return;
+  video.className = "hover-preview";
+  video.setAttribute("aria-hidden", "true");
+  video.muted = true;
+  video.playsInline = true;
+  video.preload = "metadata";
+  video.addEventListener("playing", () => {
+    video.classList.add("ready");
+    clearTimeout(th._previewLimit);
+    th._previewLimit = setTimeout(() => stopHover(th), 6500);
+  }, { once: true });
+  video.addEventListener("error", () => stopHover(th), { once: true });
+  th.append(video);
+  th._previewLimit = setTimeout(() => stopHover(th), 5000);
+  video.src = format.url;
+  video.play().catch(() => { if (video.isConnected) stopHover(th); });
 }
 export function initCardHover() {
+  const active = new Set();
+  const stop = (th) => {
+    active.delete(th);
+    delete th.dataset.hov;
+    th._previewRequest = null;
+    stopHover(th);
+  };
+  const observer = new MutationObserver(() => {
+    for (const th of active) if (!th.isConnected) stop(th);
+  });
+  observer.observe(document.getElementById("page"), { childList: true, subtree: true });
   document.addEventListener("pointerover", (e) => {
     const th = e.target.closest(".card .th");
     if (!th || th.dataset.hov || e.pointerType !== "mouse") return;
     const id = th.closest("[data-vid]")?.dataset.vid;
     if (!id) return;
     th.dataset.hov = "1";
-    clearTimeout(hovT);
-    hovT = setTimeout(() => { prefetch(id); if (!th.closest(".short,.pl")) hoverPreview(th, id); }, 450);
+    active.add(th);
+    th._previewTimer = setTimeout(() => {
+      if (!th.closest(".short,.pl") && !matchMedia("(prefers-reduced-motion: reduce)").matches) hoverPreview(th, id);
+      else prefetch(id);
+    }, 450);
   });
   document.addEventListener("pointerout", (e) => {
     const th = e.target.closest(".card .th");
     if (!th || th.contains(e.relatedTarget)) return;
-    delete th.dataset.hov;
-    clearTimeout(hovT);
-    clearInterval(th._sbT);
-    th._sbT = 0;
-    th.querySelectorAll(".sbprev").forEach((b) => b.remove());
+    stop(th);
   });
   document.addEventListener("touchstart", (e) => {
     const c = e.target.closest("[data-vid]");
