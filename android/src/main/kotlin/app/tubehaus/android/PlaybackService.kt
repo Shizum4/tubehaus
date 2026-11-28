@@ -4,6 +4,9 @@ import android.app.PendingIntent
 import android.content.Intent
 import androidx.annotation.OptIn
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSourceBitmapLoader
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.session.CacheBitmapLoader
 import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
@@ -24,7 +27,19 @@ class PlaybackService : MediaLibraryService() {
         )
         setMediaNotificationProvider(DefaultMediaNotificationProvider.Builder(this).build().apply { setSmallIcon(R.drawable.ic_notification) })
         val car = CarLibrary(this)
-        session = MediaLibrarySession.Builder(this, CarPlayer(this, tube.platform.androidPlayer.exo, car), car).setSessionActivity(open).build()
+        // Keep full-size video thumbnails out of the platform media session's Binder metadata.
+        val artworkLoader = CacheBitmapLoader(
+            DataSourceBitmapLoader(
+                checkNotNull(DataSourceBitmapLoader.DEFAULT_EXECUTOR_SERVICE.get()),
+                DefaultDataSource.Factory(this),
+                null,
+                320,
+            ),
+        )
+        session = MediaLibrarySession.Builder(this, CarPlayer(this, tube.platform.androidPlayer.exo, car), car)
+            .setSessionActivity(open)
+            .setBitmapLoader(artworkLoader)
+            .build()
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? = session
