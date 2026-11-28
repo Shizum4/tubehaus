@@ -660,7 +660,7 @@ private fun TouchOverlay(
                     if (!v?.author.isNullOrEmpty()) Text(v!!.author, color = Color(0xCCFFFFFF), style = MaterialTheme.typography.bodySmall, maxLines = 1)
                 }
             }
-            if (!fullscreen && !portrait && app.platform.canPip && app.casting.link == null)
+            if (!fullscreen && app.platform.canPip && app.casting.link == null && !app.playback.music)
                 IconButton(onClick = { app.platform.startPip() }) { Icon(Sym.Pip.outline, tr("Picture in picture"), tint = Color.White) }
             if (!fullscreen && !portrait) CastButton(app) { poke() }
             CaptionsButton(app, st) { poke() }
