@@ -19,6 +19,7 @@ private val UC = Regex("UC[\\w-]{22}")
 /** "1.2M views", "조회수 79만회", "12K watching" */
 private val VIEWS = Regex("(?i)\\bviews?\\b|\\bwatching\\b|조회수|시청 ?중|vues?\\b|visualiza|просмотр|व्यू|ditonton|görüntüleme|ভিউ|观看|回視聴|Aufrufe")
 /** "3 days ago", "3일 전", "Streamed 2 weeks ago" */
+private val SCHEDULED = Regex("(?i)scheduled|premieres?|upcoming|waiting|예정|公開予定|programado|prévu|geplant")
 private val AGO = Regex("(?i)\\bago\\b|전\$|^streamed|스트리밍|^il y a|^há |назад|पहले|yang lalu|önce|আগে|前\$|^hace |^vor ")
 
 /** Every item below [root], in order, without duplicates. */
@@ -93,6 +94,8 @@ private fun videoRenderer(v: JsonElement): Video? {
         viewsText = views,
         views = countOf(views),
         publishedText = v.at("publishedTimeText").text ?: "",
+        // a stream or premiere that has not started: when it will (a time in the future)
+        publishedAt = v.at("upcomingEventData.startTime").str?.toLongOrNull() ?: 0,
         live = live,
         short = v.at("navigationEndpoint.reelWatchEndpoint") != null || "SHORTS" in overlays,
         members = badges.any { "MEMBERS" in it },
@@ -127,7 +130,8 @@ private fun lockup(v: JsonElement): Item? {
         // what they say first, by position second
         val parts = rows?.flatten().orEmpty()
         val viewsText = parts.firstOrNull { VIEWS.containsMatchIn(it) } ?: stats.getOrNull(0) ?: ""
-        val dateText = parts.firstOrNull { it != viewsText && AGO.containsMatchIn(it) } ?: stats.getOrNull(1)?.takeIf { it != viewsText } ?: ""
+        val dateText = parts.firstOrNull { it != viewsText && AGO.containsMatchIn(it) } ?: stats.getOrNull(1)?.takeIf { it != viewsText }
+            ?: parts.firstOrNull { it != viewsText && SCHEDULED.containsMatchIn(it) } ?: ""
         return Video(
             id = id, title = title, author = author, channelId = channelId,
             lengthSec = secondsOf(badgeText.takeIf { it.contains(':') }),

@@ -33,6 +33,18 @@ fun ago(epoch: Long): String {
     return tr("{n} ${unit}s ago").replace("{n}", n.toString()).let { if (n == 1L) tr("1 $unit ago") else it }
 }
 
+/** "in 3 hours" from epoch seconds in the future */
+fun until(epoch: Long): String {
+    val d = epoch - Sys.nowMs() / 1000
+    val (n, unit) = when {
+        d < 3600 -> maxOf(1, d / 60) to "minute"
+        d < 86400 -> d / 3600 to "hour"
+        d < 7 * 86400 -> d / 86400 to "day"
+        else -> d / (7 * 86400) to "week"
+    }
+    return tr("in {n} ${unit}s").replace("{n}", n.toString()).let { if (n == 1L) tr("in 1 $unit") else it }
+}
+
 @Patchable
 fun compact(n: Long): String = when (L.lang) {
     "ko" -> compactKo(n)
@@ -111,6 +123,8 @@ fun Video.subline(calm: Boolean, withAuthor: Boolean = true): String {
     when {
         live -> parts += tr("LIVE")
         publishedText.isNotEmpty() -> parts += publishedText
+        // a stream or premiere still to come
+        publishedAt > Sys.nowMs() / 1000 + 60 -> parts += tr("Scheduled") + " " + until(publishedAt)
         publishedAt > 0 -> parts += ago(publishedAt)
     }
     return parts.joinToString(" · ")

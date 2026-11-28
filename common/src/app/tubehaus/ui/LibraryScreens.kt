@@ -365,7 +365,6 @@ fun LibraryScreen(app: AppState) {
         item {
             Spacer(Modifier.height(20.dp))
             RowGroup {
-                GroupRow(Sym.QueueMusic.outline, "Queue", "${app.playback.queue.size}") { app.queueOpen = true }
                 GroupRow(Sym.Settings.outline, tr("Settings")) { app.go(Screen.Settings) }
             }
         }

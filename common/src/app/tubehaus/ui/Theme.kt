@@ -122,24 +122,26 @@ private val black by lazy {
     )
 }
 
-/** the web's type: bold titles drawn a touch tighter, quiet details */
+/** YouTube's type: Roboto at its sizes (titles 14 to 20sp in medium and bold, details 12sp), no tightening */
 private fun type(f: FontFamily?): Typography {
     val d = Typography()
     fun TextStyle.f() = if (f != null) copy(fontFamily = f) else this
+    val bold = FontWeight.Bold
+    val medium = FontWeight.Medium
     return Typography(
         displayLarge = d.displayLarge.f(), displayMedium = d.displayMedium.f(), displaySmall = d.displaySmall.f(),
-        headlineLarge = d.headlineLarge.copy(fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.6).sp).f(),
-        headlineMedium = d.headlineMedium.copy(fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.5).sp).f(),
-        headlineSmall = d.headlineSmall.copy(fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.4).sp).f(),
-        titleLarge = TextStyle(fontSize = 21.sp, fontWeight = FontWeight.ExtraBold, lineHeight = 28.sp, letterSpacing = (-0.4).sp).f(),
-        titleMedium = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.SemiBold, lineHeight = 22.sp, letterSpacing = (-0.1).sp).f(),
-        titleSmall = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold, lineHeight = 21.sp, letterSpacing = (-0.1).sp).f(),
-        bodyLarge = TextStyle(fontSize = 16.sp, lineHeight = 23.sp).f(),
-        bodyMedium = TextStyle(fontSize = 14.sp, lineHeight = 20.sp).f(),
-        bodySmall = TextStyle(fontSize = 13.sp, lineHeight = 18.sp).f(),
-        labelLarge = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold).f(),
-        labelMedium = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.SemiBold, lineHeight = 16.sp).f(),
-        labelSmall = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Medium, lineHeight = 14.sp).f(),
+        headlineLarge = d.headlineLarge.copy(fontWeight = bold, letterSpacing = 0.sp).f(),
+        headlineMedium = d.headlineMedium.copy(fontWeight = bold, letterSpacing = 0.sp).f(),
+        headlineSmall = d.headlineSmall.copy(fontWeight = bold, letterSpacing = 0.sp).f(),
+        titleLarge = TextStyle(fontSize = 20.sp, fontWeight = bold, lineHeight = 28.sp, letterSpacing = 0.sp).f(),
+        titleMedium = TextStyle(fontSize = 16.sp, fontWeight = medium, lineHeight = 22.sp, letterSpacing = 0.sp).f(),
+        titleSmall = TextStyle(fontSize = 14.sp, fontWeight = medium, lineHeight = 20.sp, letterSpacing = 0.sp).f(),
+        bodyLarge = TextStyle(fontSize = 16.sp, lineHeight = 24.sp, letterSpacing = 0.sp).f(),
+        bodyMedium = TextStyle(fontSize = 14.sp, lineHeight = 20.sp, letterSpacing = 0.sp).f(),
+        bodySmall = TextStyle(fontSize = 12.sp, lineHeight = 17.sp, letterSpacing = 0.sp).f(),
+        labelLarge = TextStyle(fontSize = 14.sp, fontWeight = medium, lineHeight = 20.sp, letterSpacing = 0.sp).f(),
+        labelMedium = TextStyle(fontSize = 12.sp, fontWeight = medium, lineHeight = 16.sp, letterSpacing = 0.sp).f(),
+        labelSmall = TextStyle(fontSize = 11.sp, fontWeight = medium, lineHeight = 14.sp, letterSpacing = 0.sp).f(),
     )
 }
 

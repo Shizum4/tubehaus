@@ -81,6 +81,15 @@ class Playback(private val app: AppState) {
         private set
     /** the playlist panel is open (over the page); folded, it is a bar at the bottom */
     var listPanel by mutableStateOf(true)
+    /** what the playlist panel is about: a named list, or the queue made by hand ("Queue"); empty: no panel */
+    val panelTitle: String get() = when {
+        video == null || music -> ""
+        listTitle.isNotEmpty() && round.size > 1 -> listTitle
+        ownQueue && queue.isNotEmpty() -> tr("Queue")
+        else -> ""
+    }
+    /** the videos of the panel: the whole named list, or the playing video and what is queued after it */
+    val panelItems: List<Video> get() = if (listTitle.isNotEmpty() && round.size > 1) round else listOfNotNull(video) + queue
     /** the rest of the playlist in another order */
     fun shuffleQueue() { queue = queue.shuffled() }
     /** the videos after [n]: the queue, or the whole list again when it starts over */
@@ -618,15 +627,19 @@ class Playback(private val app: AppState) {
         if (music) return
         // the rest of the list this video was opened from is not a queue you made: yours starts here (#66)
         val mine = if (ownQueue) queue else emptyList()
+        if (mine.isEmpty()) listPanel = false
         queue = listOf(v) + mine.filter { it.id != v.id }
         ownQueue = true
+        listTitle = ""
     }
 
     fun queueAdd(v: Video) {
         if (music) return
         val mine = if (ownQueue) queue else emptyList()
+        if (mine.isEmpty()) listPanel = false
         queue = if (mine.any { it.id == v.id }) mine else mine + v
         ownQueue = true
+        listTitle = ""
     }
 
     /** the queue reordered by hand (#85): dragged by its handle, or Move up / Move down */

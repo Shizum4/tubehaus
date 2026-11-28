@@ -103,6 +103,13 @@ interface Platform {
     fun pickFolder(start: String, done: (String?) -> Unit) { done(null) }
     /** desktop: shows a folder in the file manager */
     fun openFolder(path: String) {}
+    /** Android: the downloads can go to any folder of the phone, picked in the app's own folder browser */
+    val canChooseFolder: Boolean get() = false
+    /** Android: the phone wants "all files access" to be switched on first */
+    val needsAllFiles: Boolean get() = false
+    fun askAllFiles() {}
+    /** Android: the folder browser (a dialog); [done] gets the folder, or null when closed */
+    @Composable fun FolderBrowser(start: String, done: (String?) -> Unit) {}
 
     /** the device's own translation (iOS 18+, macOS 26+): a "Translate" link under each comment; false hides it */
     val canTranslate: Boolean get() = false

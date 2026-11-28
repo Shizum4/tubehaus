@@ -170,6 +170,19 @@ class AndroidPlatform(private val app: Application) : Platform {
         return try { app.startActivity(chooser); true } catch (e: ActivityNotFoundException) { false }
     }
 
+    override val canChooseFolder: Boolean get() = !tv && Build.VERSION.SDK_INT >= 30
+    override val needsAllFiles: Boolean get() = Build.VERSION.SDK_INT >= 30 && !android.os.Environment.isExternalStorageManager()
+    override fun askAllFiles() {
+        val here = Uri.parse("package:" + app.packageName)
+        try {
+            app.startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, here).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (_: Exception) {
+            runCatching { app.startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        }
+    }
+    @androidx.compose.runtime.Composable
+    override fun FolderBrowser(start: String, done: (String?) -> Unit) = FolderBrowserDialog(start, done)
+
     override fun openExternal(url: String) {
         try {
             app.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -286,14 +299,14 @@ class AndroidPlatform(private val app: Application) : Platform {
         return true
     }
 
-    /** Pretendard, one variable font file for every weight (assets: common/fonts) */
+    /** Roboto, YouTube's own type face: one variable font file for every weight (assets: common/fonts); Pretendard if it won't load */
     override val font: androidx.compose.ui.text.font.FontFamily? by lazy {
-        runCatching {
-            androidx.compose.ui.text.font.FontFamily(listOf(400, 500, 600, 700, 800).map { w ->
-                androidx.compose.ui.text.font.Font("PretendardVariable.ttf", app.assets, androidx.compose.ui.text.font.FontWeight(w),
-                    variationSettings = androidx.compose.ui.text.font.FontVariation.Settings(androidx.compose.ui.text.font.FontVariation.weight(w)))
-            })
-        }.getOrNull()
+        fun family(file: String, weights: List<Int>) = androidx.compose.ui.text.font.FontFamily(weights.map { w ->
+            androidx.compose.ui.text.font.Font(file, app.assets, androidx.compose.ui.text.font.FontWeight(w),
+                variationSettings = androidx.compose.ui.text.font.FontVariation.Settings(androidx.compose.ui.text.font.FontVariation.weight(w)))
+        })
+        runCatching { family("Roboto.ttf", listOf(400, 500, 700)) }.getOrNull()
+            ?: runCatching { family("PretendardVariable.ttf", listOf(400, 500, 600, 700, 800)) }.getOrNull()
     }
 
     override fun wallpaperColors(dark: Boolean): ColorScheme? =

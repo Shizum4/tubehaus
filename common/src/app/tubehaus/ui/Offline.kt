@@ -186,6 +186,8 @@ fun OfflineDialog(app: AppState, v: Video) {
                 }
                 if (!onServer && tracks.isNotEmpty()) Choice(tr("Audio track"), tracks.getOrNull(track)?.second ?: "", tracks.map { it.second }) { track = it }
                 if (!onServer && caps.isNotEmpty()) Choice(tr("Captions"), cap?.name ?: tr("Off"), listOf(tr("Off")) + caps.map { it.name }) { cap = caps.getOrNull(it - 1) }
+                Text(tr("Saved to") + " " + app.offline.folder, style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
                 Text(tr("If the video isn't that sharp, the best it has is saved."), style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
                 Text(tr("For your own viewing only. Sharing or re-uploading it is your own responsibility."), style = MaterialTheme.typography.bodySmall,
@@ -218,25 +220,36 @@ private fun DownloadFolder(app: AppState) {
     val scope = rememberCoroutineScope()
     var folder by remember { mutableStateOf(app.offline.folder) }
     var note by remember { mutableStateOf("") }
+    var browsing by remember { mutableStateOf(false) }
+    val move = { picked: String ->
+        scope.launch {
+            note = tr("Moving...")
+            val ok = app.offline.moveTo(picked)
+            folder = app.offline.folder
+            note = if (ok) "" else if (app.offline.progress.isNotEmpty()) tr("Wait until the downloads finish, then try again.")
+                else tr("TubeHaus can't write to that folder.")
+        }
+        Unit
+    }
     Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(tr("Download folder"), style = MaterialTheme.typography.titleSmall)
             Text(folder, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            // where the videos come from and where they go
+            Text(tr("Videos come from YouTube and are saved here, one folder for each. Playing them needs no internet."),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (note.isNotEmpty()) Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
         }
-        TextButton(onClick = { app.platform.openFolder(folder) }) { Text(tr("Open")) }
+        if (app.platform.canPickFolder) TextButton(onClick = { app.platform.openFolder(folder) }) { Text(tr("Open")) }
         TextButton(onClick = {
-            app.platform.pickFolder(folder) { picked ->
-                if (picked != null) scope.launch {
-                    note = tr("Moving...")
-                    val ok = app.offline.moveTo(picked)
-                    folder = app.offline.folder
-                    note = if (ok) "" else if (app.offline.progress.isNotEmpty()) tr("Wait until the downloads finish, then try again.")
-                        else tr("TubeHaus can't write to that folder.")
-                }
-            }
+            if (app.platform.canChooseFolder) { if (app.platform.needsAllFiles) app.platform.askAllFiles() else browsing = true }
+            else app.platform.pickFolder(folder) { picked -> if (picked != null) move(picked) }
         }) { Text(tr("Change")) }
     }
+    if (app.platform.needsAllFiles && app.platform.canChooseFolder) Text(
+        tr("To pick a folder, switch on \"Allow access to all files\" for Hikari in the page that opens, then come back and press Change again."),
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp))
+    if (browsing) app.platform.FolderBrowser(folder) { picked -> browsing = false; if (picked != null) move(picked) }
 }
 
 /** Library → Downloads: what is being saved, and what is saved (it plays without internet). */
@@ -262,7 +275,7 @@ fun DownloadsScreen(app: AppState, offlineHome: Boolean = false) {
                 modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp),
             )
             // desktop: where the files are, and a button to keep them somewhere else
-            if (app.platform.canPickFolder) DownloadFolder(app)
+            if (app.platform.canPickFolder || app.platform.canChooseFolder) DownloadFolder(app)
             if (note.isNotEmpty()) Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp))
         }

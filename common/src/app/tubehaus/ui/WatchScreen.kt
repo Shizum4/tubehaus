@@ -33,6 +33,10 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -171,7 +175,7 @@ fun WatchScreen(app: AppState) {
                     }
                 }
                 val tabs = buildList {
-                    if (hasRelated) add("next" to if (listed(app)) pb.listTitle else tr("Up next"))
+                    if (hasRelated) add("next" to if (listed(app)) pb.panelTitle else tr("Up next"))
                     if (token != null) add("comments" to tr("Comments"))
                     if (tablet && set.underVideo != 2) add("details" to tr("Details"))
                     // the transcript as a tab next to the others; alone (up next and comments hidden) only
@@ -1166,7 +1170,7 @@ private fun PullDown(onClose: () -> Unit, content: @Composable (grip: Modifier) 
 // ---------------------------------------------------------------- playlist panel
 
 /** a named list is playing (Watch later, a playlist): the page shows its panel, as YouTube's does */
-private fun listed(app: AppState) = app.playback.listTitle.isNotEmpty() && app.playback.round.size > 1 && app.playback.video != null
+private fun listed(app: AppState) = app.playback.panelTitle.isNotEmpty()
 
 /** the panel over the space under the video, or folded to a bar at the bottom */
 @Composable
@@ -1185,18 +1189,20 @@ private fun BoxScope.PlaylistLayer(app: AppState) {
     ) { PlaylistBar(app) { pb.listPanel = true } }
 }
 
-/** YouTube's playlist panel: the list's name and where you are in it, repeat and shuffle, then the videos with the playing one shaded */
+/** YouTube's playlist panel: the list's name and where you are in it, repeat, shuffle and more, then the videos with the playing one shaded */
 @Composable
 private fun PlaylistPanel(app: AppState, onFold: (() -> Unit)?) {
     val pb = app.playback
     val cur = pb.video ?: return
-    val all = pb.round
+    val all = pb.panelItems
     val at = all.indexOfFirst { it.id == cur.id }
     val c = MaterialTheme.colorScheme
     val state = androidx.compose.foundation.lazy.rememberLazyListState(initialFirstVisibleItemIndex = (at - 1).coerceAtLeast(0))
+    var menu by remember { mutableStateOf(false) }
+    var save by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().background(c.background).navigationBarsPadding()) {
-        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(pb.listTitle, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 0.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(pb.panelTitle, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f, fill = false))
             Text("  ${at + 1}/${all.size}", style = MaterialTheme.typography.titleMedium, color = c.onSurfaceVariant, maxLines = 1)
             Spacer(Modifier.weight(1f))
@@ -1207,6 +1213,16 @@ private fun PlaylistPanel(app: AppState, onFold: (() -> Unit)?) {
                 Icon(if (pb.loopList) Sym.Repeat.fill else Sym.Repeat.outline, tr("Repeat playlist"), tint = if (pb.loopList) c.primary else c.onSurface)
             }
             IconButton(onClick = { pb.shuffleQueue() }) { Icon(Sym.Shuffle.outline, tr("Shuffle")) }
+            Spacer(Modifier.weight(1f))
+            Box {
+                IconButton(onClick = { menu = true }) { Icon(Sym.MoreVert.fill, tr("More")) }
+                androidx.compose.material3.DropdownMenu(menu, { menu = false }) {
+                    androidx.compose.material3.DropdownMenuItem(text = { Text(tr("Save to playlist")) }, leadingIcon = { Icon(Sym.PlaylistPlay.outline, null) },
+                        onClick = { menu = false; save = true })
+                    if (app.platform.canDownload) androidx.compose.material3.DropdownMenuItem(text = { Text(tr("Download all")) }, leadingIcon = { Icon(Sym.Download.outline, null) },
+                        onClick = { menu = false; downloadAll(app, all) })
+                }
+            }
         }
         LazyColumn(Modifier.fillMaxSize(), state = state) {
             items(all, key = { "pl" + it.id }) { v ->
@@ -1219,6 +1235,36 @@ private fun PlaylistPanel(app: AppState, onFold: (() -> Unit)?) {
             }
         }
     }
+    if (save) SaveListDialog(app, pb.panelTitle, all) { save = false }
+}
+
+/** the whole list into the download queue, saved to the folder shown in Downloads */
+private fun downloadAll(app: AppState, videos: List<Video>) {
+    val n = app.offline.startAll(videos, app.store.settings.value.offlineHeight)
+    app.toast(if (n == 0) tr("Nothing new to download") else tr("{n} videos queued").replace("{n}", "$n") + " · " + app.offline.folder)
+}
+
+/** Save to playlist for a whole list: into one of your playlists, or a new one named like the list */
+@Composable
+private fun SaveListDialog(app: AppState, name: String, videos: List<Video>, dismiss: () -> Unit) {
+    val lib by app.store.lib.state.collectAsState()
+    var making by remember { mutableStateOf(false) }
+    fun into(id: String) { for (v in videos) app.store.setInList(id, v, true); app.toast(tr("{n} videos saved").replace("{n}", "${videos.size}")); dismiss() }
+    AlertDialog(
+        onDismissRequest = dismiss,
+        title = { Text(tr("Save to playlist")) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                TextButton(onClick = { making = true }) {
+                    Icon(Sym.Add.outline, null, Modifier.size(18.dp)); Text(tr("New playlist"), Modifier.padding(start = 6.dp))
+                }
+                TextButton(onClick = { into("wl") }) { Text(tr("Watch later")) }
+                for ((id, p) in lib.playlists.entries.sortedByDescending { it.value.updated }) TextButton(onClick = { into(id) }) { Text(p.title, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            }
+        },
+        confirmButton = { TextButton(onClick = dismiss) { Text(tr("Cancel")) } },
+    )
+    if (making) NameDialog(tr("New playlist"), name, { making = false }) { n -> into(app.store.newPlaylist(n, null)) }
 }
 
 /** the folded panel: what plays next and where in the list, a tap brings the panel back */
@@ -1226,7 +1272,8 @@ private fun PlaylistPanel(app: AppState, onFold: (() -> Unit)?) {
 private fun PlaylistBar(app: AppState, open: () -> Unit) {
     val pb = app.playback
     val c = MaterialTheme.colorScheme
-    val at = pb.round.indexOfFirst { it.id == pb.video?.id }
+    val items = pb.panelItems
+    val at = items.indexOfFirst { it.id == pb.video?.id }
     Row(
         Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 8.dp, vertical = 8.dp)
             .clip(RoundedCornerShape(14.dp)).background(c.surfaceContainerHigh).clickable(onClick = open).padding(horizontal = 16.dp, vertical = 12.dp),
@@ -1236,7 +1283,7 @@ private fun PlaylistBar(app: AppState, open: () -> Unit) {
         Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {
             val next = pb.next
             if (next != null) Text(tr("Next") + ": " + next.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(pb.listTitle + " \u2022 ${at + 1}/${pb.round.size}", style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(pb.panelTitle + " \u2022 ${at + 1}/${items.size}", style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Icon(Sym.KeyboardArrowUp.fill, tr("Open"))
     }

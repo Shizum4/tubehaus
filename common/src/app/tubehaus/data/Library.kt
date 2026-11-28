@@ -23,7 +23,10 @@ data class Meta(
     fun video() = Video(id, title, author, authorId, len, views = views, publishedAt = published, live = live)
 }
 
-fun Video.meta(at: Long = 0) = Meta(id, title, author, channelId, lengthSec, publishedAt, views, live, at)
+/** "11 days ago" is kept as a date, so a saved video still tells when it came out */
+fun Video.meta(at: Long = 0) = Meta(id, title, author, channelId, lengthSec,
+    publishedAt.takeIf { it > 0 } ?: app.tubehaus.engine.SearchRefine.ago(publishedText)?.let { app.tubehaus.engine.Sys.nowMs() / 1000 - it } ?: 0,
+    views, live, at)
 
 @Serializable
 data class Sub(val name: String = "", val thumb: String = "", val at: Long = 0)
