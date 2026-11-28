@@ -16,7 +16,8 @@ Configuration comes from environment variables - see .env.example.
 Python standard library only; ffmpeg, yt-dlp and whisper.cpp are optional.
 """
 import base64, json, os, re, subprocess, threading, time, urllib.request, urllib.parse, urllib.error
-import datetime, secrets
+import datetime, mimetypes, secrets
+from pathlib import Path
 import xml.etree.ElementTree as ET
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -47,6 +48,28 @@ def env_fixed(key):
 BIND = (env("HT_BIND", "127.0.0.1"), int(env("HT_PORT", "3010")))
 STATE = env("HT_STATE", "./state")                       # library, subtitle cache
 CONFIG = os.path.join(STATE, "config.json")
+WEB_ROOT = Path(__file__).resolve().parent.parent / "web"
+INVIDIOUS = env("HIKARI_INVIDIOUS_URL", "").rstrip("/")
+INVIDIOUS_MEDIA = "/hikari/invidious/videoplayback"
+if INVIDIOUS:
+    _iv = urllib.parse.urlsplit(INVIDIOUS)
+    if _iv.scheme != "https" or not _iv.hostname or _iv.username or _iv.password or _iv.path or _iv.query or _iv.fragment:
+        raise ValueError("HIKARI_INVIDIOUS_URL must be an HTTPS instance origin")
+WEB_PAGE = re.compile(r"/(?:watch|results|settings|playlist|(?:channel|c|user|feed|hashtag)/[^/]+(?:/[^/]+)?|@[^/]+(?:/[^/]+)?)?")
+DISABLED_SHORTS_PATH = re.compile(r"(?:^|/)(?:shorts)(?:/|$)")
+
+
+def is_short(item):
+    return isinstance(item, dict) and (item.get("short") is True or item.get("type") == "shortVideo")
+
+
+def long_form(value):
+    if isinstance(value, list):
+        return [long_form(item) for item in value if not is_short(item)]
+    if isinstance(value, dict):
+        return {key: long_form(item) for key, item in value.items()}
+    return value
+
 
 
 def _cfg_read():
@@ -3649,7 +3672,7 @@ def eng_video(vid, hl="", gl="", fast=False):
         "adaptiveFormats": adaptive, "formatStreams": muxed,
         "captions": [{"label": c["label"], "language_code": c["language_code"],
                       "url": "/api/v1/captions/%s?label=%s" % (vid, urllib.parse.quote_plus(c["label"]))} for c in caps],
-        "recommendedVideos": [v for v in eng_items(rel) if v.get("type") == "video"][:20],
+        "recommendedVideos": [v for v in eng_items(rel) if v.get("type") == "video" and not is_short(v)][:20],
         "client": client,
     }
     start = _dig(meta, "liveBroadcastDetails", "startTimestamp")
@@ -4264,9 +4287,51 @@ api_busy = {}             # the same key being fetched now -> threading.Event (o
 api_lk = threading.Lock()
 
 
+class InvidiousRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        target = urllib.parse.urlsplit(newurl)
+        if target.scheme != "https" or target.netloc != urllib.parse.urlsplit(INVIDIOUS).netloc:
+            raise urllib.error.HTTPError(req.full_url, 502, "Instance redirected off origin", headers, fp)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+INVIDIOUS_HTTP = urllib.request.build_opener(InvidiousRedirect())
+
+
+def invidious_api(path, qs):
+    query = {k: v for k, v in qs.items() if k not in ("fast", "fields")}
+    if path.startswith("/api/v1/videos/"):
+        query["local"] = "true"
+    target = INVIDIOUS + path + "?" + urllib.parse.urlencode(query)
+    try:
+        req = urllib.request.Request(target, headers={"Accept": "application/json"})
+        with INVIDIOUS_HTTP.open(req, timeout=20) as response:
+            data = response.read(8 * 1024 * 1024 + 1)
+        if len(data) > 8 * 1024 * 1024:
+            return 502, {"error": "Invidious response is too large"}
+        obj = json.loads(data)
+    except urllib.error.HTTPError as ex:
+        return ex.code if ex.code in (400, 404, 429) else 502, {"error": f"Invidious HTTP {ex.code}"}
+    except (OSError, ValueError):
+        return 502, {"error": "Invidious instance unavailable"}
+    if path.startswith("/api/v1/videos/") and isinstance(obj, dict):
+        for key in ("adaptiveFormats", "formatStreams"):
+            for item in obj.get(key) or []:
+                stream = urllib.parse.urlsplit(item.get("url") or "")
+                if stream.path != "/videoplayback" or not stream.query:
+                    item["url"] = ""
+                elif not stream.netloc or (stream.scheme == "https" and stream.netloc == urllib.parse.urlsplit(INVIDIOUS).netloc):
+                    item["url"] = INVIDIOUS_MEDIA + "?" + stream.query
+                elif not stream.hostname or stream.scheme != "https" or not stream.hostname.endswith(".googlevideo.com"):
+                    item["url"] = ""
+    return 200, long_form(obj)
+
+
 def eng_api(path, qs, hl="", gl=""):
     """eng_api_now, with answers kept for API_TTL (see above)"""
     p = path.split("?")[0].rstrip("/")
+    if INVIDIOUS and re.fullmatch(r"/api/v1/(?:search(?:/suggestions)?|videos/[\w-]{11}|channels/[\w@.-]+(?:/(?:videos|streams|playlists|latest|search))?|playlists/[\w-]+|comments/[\w-]{11}|trending|popular)", p):
+        return invidious_api(p, qs)
     ttl = next((t for pre, t in API_TTL if p == pre or p.startswith(pre) and pre.endswith("/")), 0)
     if not ttl:
         return eng_api_now(path, qs, hl, gl)
@@ -4305,7 +4370,7 @@ def _api_refresh(key, path, qs, hl, gl):
                         api_cache.pop(k, None)
             if key[0] == "/api/v1/search" and isinstance(obj, list):
                 # the first results are the likely clicks: their videos are fetched now, as related videos already are
-                ids = [x.get("videoId") for x in obj if isinstance(x, dict) and x.get("type") == "video"][:VID_PREFETCH]
+                ids = [x.get("videoId") for x in obj if isinstance(x, dict) and not is_short(x) and x.get("type") == "video"][:VID_PREFETCH]
                 if ids:
                     threading.Thread(target=vid_bg, args=(None, {"recommendedVideos": [{"videoId": v} for v in ids]}),
                                      name="vid-warm", daemon=True).start()
@@ -4391,6 +4456,11 @@ def gv_url(path):
 
 def gv_open(url, rng=None, timeout=60):
     """one stream (a googlevideo.com address or our /companion/ path for it) through YT_PROXY, the address it was given to"""
+    if INVIDIOUS and url.startswith(INVIDIOUS_MEDIA + "?"):
+        query = urllib.parse.urlsplit(url).query
+        headers = {"Range": rng} if rng else {}
+        req = urllib.request.Request(INVIDIOUS + "/videoplayback?" + query, headers=headers)
+        return INVIDIOUS_HTTP.open(req, timeout=timeout)
     if url.startswith("/companion/sabr?"):
         m = re.search(r"&range=(\d+-\d*)$", url)
         if m:
@@ -7030,7 +7100,7 @@ class H(BaseHTTPRequestHandler):
         self.wfile.write(b)
 
     def send(self, code, obj):
-        b = json.dumps(obj, ensure_ascii=False).encode()
+        b = json.dumps(long_form(obj), ensure_ascii=False).encode()
         self.send_response(code)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Cache-Control", "no-store")
@@ -7219,11 +7289,41 @@ class H(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(b)
 
+    def hikari_page(self, path):
+        if path.startswith("/y/"):
+            target = (WEB_ROOT / path.lstrip("/")).resolve()
+            if not target.is_relative_to(WEB_ROOT / "y") or target.suffix in ("", ".map"):
+                return False
+        elif path in ("/login", "/signup"):
+            target = WEB_ROOT / "y/auth.html"
+        elif WEB_PAGE.fullmatch(path):
+            target = WEB_ROOT / "index.html"
+        else:
+            return False
+        if not target.is_file():
+            return False
+        body = target.read_bytes()
+        self.send_response(200)
+        self.send_header("Content-Type", mimetypes.guess_type(target)[0] or "application/octet-stream")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-cache")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "SAMEORIGIN")
+        self.send_header("Referrer-Policy", "same-origin")
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
+        return True
+
     def do_GET(self):
         self.__dict__.pop("_basic", None)
         _req.user = self.cookie_user() if ACCOUNTS else None
         p = self.path.split("?")[0].rstrip("/")
         if self.basic_guard(p):
+            return
+        if DISABLED_SHORTS_PATH.search(p):
+            return self.send(404, {"error": "Page not found"})
+        if self.hikari_page(p or "/"):
             return
         if p.endswith("/api/p/auth/check"):         # asked by the reverse proxy for every request
             if not ACCOUNTS or GUESTS or self.cookie_user():
@@ -7454,6 +7554,8 @@ class H(BaseHTTPRequestHandler):
             return
         if re.fullmatch(r"(/companion)?/api/v1/captions/[\w-]{11}", p):
             return self.captions_clean()
+        if p == INVIDIOUS_MEDIA and INVIDIOUS:
+            return self.invidious_media()
         if p in ("/companion/videoplayback", "/videoplayback"):
             return self.stream()
         if p == "/companion/sabr":
@@ -7474,6 +7576,9 @@ class H(BaseHTTPRequestHandler):
         p = self.path.split("?")[0].rstrip("/")
         if self.basic_guard(p):
             return
+        if DISABLED_SHORTS_PATH.search(p):
+            self.close_connection = True
+            return self.send(404, {"error": "Page not found"})
         try:
             n = int(self.headers.get("Content-Length") or 0)
         except ValueError:
@@ -7643,6 +7748,29 @@ class H(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def invidious_media(self):
+        try:
+            response = gv_open(self.path, self.headers.get("Range"))
+        except urllib.error.HTTPError as ex:
+            return self.send(ex.code if ex.code in (400, 404, 416, 429) else 502, {"error": "Invidious stream unavailable"})
+        except OSError:
+            return self.send(502, {"error": "Invidious stream unavailable"})
+        with response:
+            mime = response.headers.get_content_type()
+            if not (mime.startswith(("video/", "audio/")) or mime == "application/octet-stream"):
+                return self.send(502, {"error": "Invidious returned an unexpected media type"})
+            self.send_response(response.status)
+            for key in ("Content-Type", "Content-Range", "Accept-Ranges", "Content-Length"):
+                if key in response.headers:
+                    self.send_header(key, response.headers[key])
+            if "Content-Length" not in response.headers:
+                self.close_connection = True
+                self.send_header("Connection", "close")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.end_headers()
+            while chunk := response.read(128 * 1024):
+                self.wfile.write(chunk)
+
     def stream(self):
         # /companion/videoplayback?<YouTube's query>&host=<its server>: a video or audio stream, through YT_PROXY
         # (a stream only plays from the address it was given to). Ranges pass through; a cut connection resumes.
@@ -7757,7 +7885,9 @@ class H(BaseHTTPRequestHandler):
         p = self.path.split("?")[0]
         if self.basic_guard(p.rstrip("/")):
             return
-        self.send_response(200)
+        if not DISABLED_SHORTS_PATH.search(p) and self.hikari_page(p):
+            return
+        self.send_response(404 if DISABLED_SHORTS_PATH.search(p) else 200)
         self.send_header("Connection", "close")   # nothing to frame a HEAD reply with
         if "/live/" in p:
             self.send_header("Content-Type", "video/mp2t" if "/live/s/" in p else "application/vnd.apple.mpegurl")
@@ -8023,6 +8153,11 @@ class Server(ThreadingHTTPServer):
     """At most MAX_CONN requests at once; beyond that answer 503 right away instead of piling up threads."""
     daemon_threads = True
     slots = threading.BoundedSemaphore(MAX_CONN) if MAX_CONN else None
+    allowed_peer = ""
+
+    def verify_request(self, request, client_address):
+        return not self.allowed_peer or client_address[0] == self.allowed_peer
+
     BUSY = b'{"error": "This server is busy right now. Try again soon"}'
 
     def process_request(self, request, client_address):
@@ -8055,4 +8190,15 @@ if __name__ == "__main__":
     threading.Thread(target=ytdl_gc_loop, daemon=True).start()
     threading.Thread(target=stats_loop, daemon=True).start()
     log("start", "TubeHaus server on %s:%d, built-in YouTube engine%s" % (BIND[0], BIND[1], ", through " + YT_PROXY if YT_PROXY else ""), every=0)
-    Server(BIND, H).serve_forever()
+    with Server(BIND, H) as local:
+        tail_bind = env("HIKARI_TAIL_BIND", "")
+        tail_peer = env("HIKARI_TAIL_PEER", "")
+        if tail_bind and tail_peer:
+            try:
+                phone = Server((tail_bind, BIND[1]), H)
+            except OSError as ex:
+                log("start", "Phone listener unavailable: %s" % ex, every=0)
+            else:
+                phone.allowed_peer = tail_peer
+                threading.Thread(target=phone.serve_forever, name="phone-sync", daemon=True).start()
+        local.serve_forever()

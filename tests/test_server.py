@@ -21,6 +21,35 @@ ts = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(ts)
 
 
+class HikariProvider(unittest.TestCase):
+    def test_labelled_shorts_are_removed_without_filtering_by_length(self):
+        payload = {"items": [
+            {"videoId": "aaaaaaaaaaa", "type": "shortVideo"},
+            {"videoId": "bbbbbbbbbbb", "short": True},
+            {"videoId": "ccccccccccc", "lengthSeconds": 30},
+        ]}
+        self.assertEqual(ts.long_form(payload), {"items": [{"videoId": "ccccccccccc", "lengthSeconds": 30}]})
+        self.assertTrue(ts.DISABLED_SHORTS_PATH.search("/api/v1/channels/UCexample/shorts"))
+        self.assertFalse(ts.DISABLED_SHORTS_PATH.search("/api/v1/search"))
+
+    def test_invidious_maps_local_media_to_hikari(self):
+        import io
+        from unittest.mock import patch
+
+        raw = {"videoId": "aaaaaaaaaaa", "adaptiveFormats": [
+            {"url": "https://instance.example/videoplayback?itag=18"},
+            {"url": "https://unrelated.example/videoplayback?itag=22"},
+        ]}
+        with patch.object(ts, "INVIDIOUS", "https://instance.example"), patch.object(
+            ts.INVIDIOUS_HTTP, "open", return_value=io.BytesIO(json.dumps(raw).encode())
+        ) as open_url:
+            code, data = ts.eng_api("/api/v1/videos/aaaaaaaaaaa", {"fast": "1"})
+        self.assertEqual(code, 200)
+        self.assertIn("local=true", open_url.call_args.args[0].full_url)
+        self.assertEqual([item["url"] for item in data["adaptiveFormats"]],
+                         ["/hikari/invidious/videoplayback?itag=18", ""])
+
+
 class BotDetection(unittest.TestCase):
     def test_bot_wall(self):
         d = {"playabilityStatus": {"status": "LOGIN_REQUIRED",

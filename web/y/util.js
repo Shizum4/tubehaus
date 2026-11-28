@@ -63,7 +63,7 @@ const DEFAULTS = {
   lang: "auto",           // interface language: auto = the browser's
   look: "2",              // design: 2 = TubeHaus 2.0 (as in the apps), 1 = the Flow look before it
   smart: true,            // "this video at a glance" under a video
-  theme: "light",         // light | dark | system | spatial | spatial-light (default: light, like classic YouTube)
+  theme: "system",        // light | dark | system | spatial | spatial-light
   themeLight: "light",    // following the system: the light theme it uses (light | spatial-light) (#78)
   themeDark: "dark",      // ... and the dark one (dark | spatial)
   autoplay: true,         // autoplay the next video
@@ -95,6 +95,8 @@ const DEFAULTS = {
   annotations: true,
   trTitles: false,        // video titles written in another script, shown in the interface language (asked through the server)
   hideMusic: false,       // no Music tab
+  hideSubscriptions: false,
+  hideNotifications: false,
   hideLogo: false,        // no logo in the top bar and the side menu
   soundNorm: true,        // loudness matching: loud videos and songs turned down to YouTube's level
   soundVideo: false,      // the equalizer and effects for videos too (not only music)
@@ -187,7 +189,7 @@ export let KEEP = false;
 export let SERVER_SETTINGS = false;
 // a name may come in several languages, {"ko": "홈튜브", "en": "HomeTube"}: the interface language, else English, else the first
 export const pickName = (v) => !v || typeof v === "string" ? v || "" : String(v[LANG] ?? v.en ?? Object.values(v)[0] ?? "");
-export const siteName = () => pickName(NAME) || $t("튜브하우스");
+export const siteName = () => pickName(NAME) || "Hikari";
 export const modeReady = fetch("/api/p/health", { credentials: "same-origin" })
   .then((r) => (r.ok ? r.json() : {})).then((h) => {
     PUBLIC = !!h.public;

@@ -1,0 +1,26 @@
+# Hikari
+
+Hikari is a personal video library with a Kotlin and Compose Android app and a desktop website. The Android app can browse and keep profiles on the phone. The desktop website runs on this PC at http://127.0.0.1:8796.
+
+## Library and recommendations
+
+- Start browsing without signing in. Android profiles keep separate libraries and settings on the phone.
+- Import Google Takeout subscriptions, watch history, and playlist files through **Settings → Import** on Android or **Settings → Import / Export** on the web. Extract the Takeout archive first and choose the relevant CSV, JSON, or HTML file.
+- Home uses recent subscriptions and viewing history to find related videos. A new library starts with public discovery results.
+- To share library data between the phone and the PC, open **Settings → Data → Hikari sync server** on Android and choose **Use my PC**. This merges the current phone profile’s library into the PC library. This PC accepts sync traffic only from the configured phone over Tailscale, as well as locally.
+- Use **Subscriptions** and the notifications bell for new uploads. Their visibility can be configured independently. Hikari filters entries that its source identifies as Shorts.
+- Android downloads default to the phone. The download dialog can also save a copy on the PC, where it can be played through the web app.
+
+## Running and updating
+
+`systemctl --user status hikari` shows the desktop service state. Data is under `~/.local/state/hikari`. The unit is in `deploy/hikari.service`.
+
+The default source is the fork’s signed-out YouTube provider. To use an Invidious instance for the desktop and for playback through the connected Hikari server, set `HIKARI_INVIDIOUS_URL=https://your-instance.example` in `~/.config/hikari/server.env` and run `systemctl --user restart hikari`. The provider needs to expose the Invidious search, video, and local media endpoints. Remove the setting to use the default provider. Android search in standalone mode uses its built-in source.
+
+Android checks the existing PC-hosted app-update service for signed Hikari releases. The installer verifies the APK SHA-256, and Android requires the installed signing identity. Use the PC signing key under `~/.config/hikari` to build a release and run `scripts/publish-hikari.sh` from the web checkout after increasing the version and version code.
+
+## Source
+
+TubeHaus supplies the original native client and web service. This checkout tracks the web branch. The nested `android/` checkout is a Git worktree of `hikari-android`. To reattach that worktree in a clone which contains both branches, run `git worktree add android hikari-android`.
+
+Run the web and server checks with `node --test tests/test_search_filters.mjs` and `python3 -m unittest discover -s tests`. Build Android from its worktree with `JAVA_HOME=/usr/lib/jvm/java-21-openjdk ./gradlew :android:assembleDebug`.

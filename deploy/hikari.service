@@ -1,0 +1,23 @@
+[Unit]
+Description=Hikari video library and desktop web app
+After=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/Documents/oCode/Hikari
+Environment=HT_BIND=127.0.0.1
+Environment=HT_PORT=8796
+Environment=HT_PUBLIC_URL=http://127.0.0.1:8796
+Environment=HT_NAME=Hikari
+Environment=HT_YT_PROXY=
+Environment=HT_WARP_ROTATE=0
+Environment=HT_STATE=%h/.local/state/hikari
+Environment=HT_DOWNLOAD_DIR=%h/.cache/hikari/downloads
+EnvironmentFile=-%h/.config/hikari/server.env
+ExecStart=/usr/bin/python3 server/tubehaus_server.py
+Restart=on-failure
+RestartSec=3
+UMask=0077
+
+[Install]
+WantedBy=default.target

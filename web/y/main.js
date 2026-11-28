@@ -4,26 +4,24 @@ import { dialog } from "./core.js";
 import { player, routes, state, loadLib, navigate, render, renderGuideSubs, popup, mi, keysDialog, initCardHover, markRestore, saveScroll, known, videoMenu, pageCleanup } from "./core.js";
 import * as P from "./pages.js";
 import * as MU from "./music.js";
-import { watch, shorts, initMini, dockMini, stopPlayer } from "./watch.js";
+import { watch, initMini, dockMini, stopPlayer } from "./watch.js";
 import { initTV } from "./tv.js";
 import { initDeArrow } from "./dearrow.js";
 import { initAvatars } from "./avatars.js";
 import { startReceiver, deviceName } from "./cast.js";
-import { $t, LANG, LANGS, LOCALE, REGION, FIRST_VISIT, translateDom, langLabel } from "./i18n.js";
+import { $t, LANG, LANGS, LOCALE, REGION, translateDom, langLabel } from "./i18n.js";
 
 // static text of index.html in the interface language
 translateDom(document.body);
-const regionBadge = document.getElementById("region");
-if (regionBadge) regionBadge.textContent = REGION;
-document.title = $t("튜브하우스");
+document.title = "Hikari";
 // the instance's own name and menu links (HT_NAME, HT_LINKS), once the server has said them
 modeReady.then(() => {
-  if (document.title === $t("튜브하우스")) document.title = siteName();
+  document.title = siteName();
   for (const a of document.querySelectorAll(".logo[aria-label]")) a.setAttribute("aria-label", siteName());
   if (SERVER_VERSION && !document.querySelector("#guide .g-ver")) {
     const v = document.createElement("div");
     v.className = "g-ver";
-    v.textContent = "TubeHaus v" + SERVER_VERSION;
+    v.textContent = "Hikari · TubeHaus base v" + SERVER_VERSION;
     v.style.cssText = "padding:12px 24px 20px;font-size:12px;color:var(--text2,#888)";
     document.getElementById("guide")?.append(v);
   }
@@ -39,32 +37,8 @@ modeReady.then(() => {
 routes.push(
   [/^\/$/, P.home, { name: "home" }],
   [/^\/watch$/, watch, { name: "watch" }],
-  [/^\/shorts\/([\w-]{11})$/, (page, m, alive) => (settings.calm ? navigate(`/watch?v=${m[1]}`, { replace: true }) : shorts(page, m, alive)), { name: "shorts" }],
-  [/^\/shorts\/?$/, async (page) => {
-    if (settings.calm) return navigate("/", { replace: true });
-    // Shorts tab: recommendations learned on this server -> Shorts from the subscription feed -> popular Shorts
-    let id = null;
-    try {
-      const r = await lib(`shorts/next?n=10&region=${REGION}`, { quiet: true });
-      const s = r.items.map((x) => x.id);
-      if (s.length) { sessionStorage.setItem("yt.shortsCtx", JSON.stringify(s)); id = s[0]; }
-    } catch { }
-    if (!id) try {
-      const f = await lib("feed", { ttl: 120000 });
-      const s = f.items.filter((x) => x.short).map((x) => x.id);
-      if (s.length) { sessionStorage.setItem("yt.shortsCtx", JSON.stringify(s)); id = s[0]; }
-    } catch { }
-    if (!id) {
-      const r = await api(`/api/v1/search?q=%23shorts&type=video&duration=short&region=${REGION}&sort=views&date=week`, { ttl: 600000 });
-      const s = r.filter((x) => x.videoId).map((x) => x.videoId);
-      sessionStorage.setItem("yt.shortsCtx", JSON.stringify(s));
-      id = s[0];
-    }
-    if (id) navigate(`/shorts/${id}`, { replace: true });
-    else page.innerHTML = `<div class="empty"><p>${$t("Shorts 를 찾지 못했어요")}</p></div>`;
-  }, { name: "shorts" }],
   [/^\/results$/, P.search, { name: "search" }],
-  [/^\/(channel\/UC[\w-]{22}|@[^/]+|c\/[^/]+|user\/[^/]+)(\/(videos|shorts|streams|playlists|community|search|featured))?\/?$/, P.channel, { name: "channel" }],
+  [/^\/(channel\/UC[\w-]{22}|@[^/]+|c\/[^/]+|user\/[^/]+)(\/(videos|streams|playlists|community|search|featured))?\/?$/, P.channel, { name: "channel" }],
   [/^\/playlist$/, P.playlist, { name: "playlist" }],
   [/^\/feed\/subscriptions$/, P.subscriptions, { name: "subs" }],
   [/^\/feed\/history$/, P.history, { name: "history" }],
@@ -230,9 +204,11 @@ $("#mback").onclick = () => { document.body.classList.remove("msearch"); q.blur(
 const applyHidden = () => {
   document.documentElement.classList.toggle("no-music", !!settings.hideMusic);
   document.documentElement.classList.toggle("no-logo", !!settings.hideLogo);
+  document.documentElement.classList.toggle("no-subs", !!settings.hideSubscriptions);
+  document.documentElement.classList.toggle("no-notifications", !!settings.hideNotifications);
 };
 applyHidden();
-addEventListener("settings", (e) => { if (e.detail === "hideMusic" || e.detail === "hideLogo") applyHidden(); });
+addEventListener("settings", (e) => { if (["hideMusic", "hideLogo", "hideSubscriptions", "hideNotifications"].includes(e.detail)) applyHidden(); });
 // its own file: it needs regular expressions older TV browsers don't have, and those just go without it
 modeReady.then((pub) => { if (!pub) import("./titletr.js").then((m) => m.startTitleTr()).catch(() => { }); });
 
@@ -253,6 +229,7 @@ addEventListener("click", (e) => { if (e.target.closest("#guide a[data-nav]")) d
 
 // ---------------------------------------------------------------- notifications (new videos from subscriptions)
 async function bell() {
+  if (settings.hideNotifications) return [];
   try {
     const f = await lib("feed", { ttl: 120000, quiet: true });
     const seen = local.get("bellSeen", 0);
@@ -314,7 +291,6 @@ function langPicker(first) {
   }));
   setTimeout(() => box.querySelector(".lang.on")?.focus(), 50);
 }
-if (FIRST_VISIT) setTimeout(() => langPicker(true), 300);
 
 // ---------------------------------------------------------------- global shortcuts
 addEventListener("keydown", (e) => {
@@ -351,8 +327,6 @@ step("cast", () => modeReady.then((pub) => { if (!pub) startReceiver(); }));   /
 addEventListener("settings", (e) => { if (e.detail === "castReceive") startReceiver(); });
 loadLib().then(() => bell());
 if (!history.state) history.replaceState({ k: "first" }, "");
-// a server's own add-on, if it has one (web/y/local.js is not part of TubeHaus and updates leave it alone)
-import("./local.js").catch(() => { });
 window.__step = "render";
 render().then(() => (window.__step = "rendered")).catch((e) => window.__beacon?.({ ev: "renderfail", msg: e && (e.stack || e.message) }));
 if ("serviceWorker" in navigator) navigator.serviceWorker.getRegistrations().then((rs) => rs.forEach((r) => { if (r.scope === location.origin + "/") r.unregister(); })).catch(() => { });

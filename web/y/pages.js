@@ -39,29 +39,11 @@ const CHIP_SEARCH = {
   fashion: { q: $t("패션·뷰티"), date: "week", sort: "views" },
 };
 
-// 1.5: a card at the top of Home saying what is new, until it is closed (own key, so it shows again
-// for people who closed the 1.0 one)
-function hello10(page) {
-  const it = (ic, t, s) => `<div class="hi10-it"><span class="hi10-ic">${icon(ic)}</span><div><b>${t}</b><small>${s}</small></div></div>`;
-  const card = el(`<section class="hi10" role="note">
-    <button class="hi10-x" aria-label="${$t("닫기")}">${icon("close")}</button>
-    <div class="hi10-top"><span class="hi10-v">1.5</span><div><h2>${esc(siteName())} 1.5</h2><p>${$t("가장 큰 업데이트예요")}</p></div></div>
-    <div class="hi10-its">${it("sparkle", $t("새 디자인"), $t("더 깔끔한 화면과 부드러운 움직임"))}${it("person", $t("같이 보기"), $t("모두 같은 장면을, 채팅과 함께"))}${it("cc", $t("이 영상 한눈에"), $t("보기 전에 핵심 단어와 장면"))}</div>
-  </section>`);
-  const bye = () => {
-    local.set("hi15", true);
-    card.classList.add("bye");
-    setTimeout(() => card.remove(), 320);
-  };
-  card.querySelector(".hi10-x").onclick = bye;
-  page.querySelector(".chips").after(card);
-}
 export async function home(page, m, alive) {
   // calm mode: the home screen is just your subscriptions, newest first
   const chip = settings.calm ? "recent" : new URLSearchParams(location.search).get("chip") || "all";
   page.innerHTML = `<div class="chips">${CHIPS.map(([k, l]) => `<a class="chip ${k === chip ? "on" : ""}" href="/?chip=${k}" data-nav>${l}</a>`).join("")}</div>
     <div class="shorts-shelf" hidden></div><div data-ctx="home">${grid("home")}</div>`;
-  if (chip === "all" && !settings.calm && !local.get("hi15", false)) hello10(page);
   const box = $(".vgrid", page);
   box.innerHTML = skel();
   await state.libReady;
@@ -106,7 +88,6 @@ export async function home(page, m, alive) {
   const step = () => { const part = pool.slice(i, i + 24); i += 24; append(box, part, "grid", ""); return i < pool.length; };
   step();
   infinite(box, async () => (i < pool.length ? step() : more ? more() : false));
-  if (chip === "all" && !settings.calm) shortsShelf($(".shorts-shelf", page));
 }
 
 export async function topicShelves(box, key, alive) {
@@ -179,25 +160,22 @@ async function homeMix() {
       }
     }
   }
-  return out;
-}
-
-async function shortsShelf(box) {
-  try {
-    const f = await lib("feed", { ttl: 120000 });
-    let list = [];
-    try { list = norm((await lib(`shorts/next?n=12&region=${REGION}`, { quiet: true })).items).map((v) => ({ ...v, short: true })); } catch { }
-    if (list.length < 6) list = [...new Map(list.concat(feedNorm(f.items.filter((x) => x.short))).map((v) => [v.id, v])).values()].slice(0, 12);
-    if (list.length < 6) {
-      const s = norm(await api(`/api/v1/search?q=%23shorts&type=video&duration=short&region=${REGION}&sort=views&date=week`, { ttl: 600000 }));
-      list = list.concat(s.map((v) => ({ ...v, short: true }))).slice(0, 12);
-      remember(list);
+  if (!out.length) {
+    const starters = ["science explained", "video game analysis", "live music performance"];
+    const results = await Promise.allSettled(starters.map((q) => api(
+      "/api/v1/search?" + new URLSearchParams({ q, type: "video", region: REGION }),
+      { ttl: 600000, quiet: true },
+    )));
+    for (const result of results) {
+      if (result.status !== "fulfilled") continue;
+      for (const video of norm(result.value).slice(0, 8)) {
+        if (watched.has(video.id) || seen.has(video.id)) continue;
+        seen.add(video.id);
+        out.push(video);
+      }
     }
-    if (!list.length) return;
-    box.hidden = false;
-    box.innerHTML = `<div class="shelf-h">${icon("shorts", "red")}<b>Shorts</b></div><div class="shorts-row">${list.map((v) => card(v, "short")).join("")}</div>`;
-    sessionStorage.setItem("yt.shortsCtx", JSON.stringify(list.map((v) => v.id)));
-  } catch { }
+  }
+  return out;
 }
 
 // ---------------------------------------------------------------- search
@@ -272,7 +250,7 @@ export async function search(page, m, alive) {
     const html = list.map((x) => {
       if (x.type === "channel") return channelCard(x);
       if (x.type === "playlist") return `<div class="row-pl">${playlistCard(x)}</div>`;
-      if (x.type === "hashtag") return "";
+      if (x.type === "hashtag" || x.type === "shortVideo" || x.short) return "";
       const v = remember([normVideo(x)])[0];
       return card(v, "row");
     }).join("");
@@ -331,7 +309,7 @@ async function resolveChannel(path) {
   ucidCache.set(key, r.ucid);
   return r.ucid;
 }
-const CTABS = [["", $t("홈")], ["videos", $t("동영상")], ["shorts", "Shorts"], ["streams", $t("라이브")], ["playlists", $t("재생목록")], ["community", $t("게시물")]];
+const CTABS = [["", $t("홈")], ["videos", $t("동영상")], ["streams", $t("라이브")], ["playlists", $t("재생목록")], ["community", $t("게시물")]];
 export async function channel(page, m, alive) {
   page.innerHTML = spinner;
   const path = location.pathname;
@@ -344,7 +322,7 @@ export async function channel(page, m, alive) {
   const av = pickThumb(c.authorThumbnails, 176);
   const banner = c.authorBanners?.length ? localUrl([...c.authorBanners].sort((a, b) => b.width - a.width)[0].url) : "";
   const base = `/channel/${ucid}`;
-  const tabsAvail = new Set((c.tabs || ["videos", "shorts", "streams", "playlists"]).map((t) => t.toLowerCase()).filter((t) => !(settings.calm && t === "shorts")));
+  const tabsAvail = new Set((c.tabs || ["videos", "shorts", "streams", "playlists"]).map((t) => t.toLowerCase()).filter((t) => t !== "shorts"));
   const sp = new URLSearchParams(location.search);
   page.innerHTML = `
     <div class="channel">
@@ -639,7 +617,7 @@ export async function history(page, m, alive) {
   page.innerHTML = `<div class="histpage"><div class="hist-main" data-ctx="hist"><h2>${$t("시청 기록")}</h2><div class="results"></div></div>
     <aside class="hist-side"><form class="hs">${icon("search")}<input placeholder="${$t("시청 기록 검색")}"></form>
       <button class="side-btn clear">${$t("{0} 모든 시청 기록 지우기", icon("trash"))}</button>
-      <button class="side-btn shreset">${$t("{0} Shorts 추천 초기화", icon("shorts"))}</button></aside></div>`;
+      </aside></div>`;
   const box = $(".results", page);
   let off = 0, q = "";
   const groupName = (at) => {
@@ -671,11 +649,7 @@ export async function history(page, m, alive) {
     toast($t("시청 기록을 지웠어요"));
     restart();
   };
-  $(".shreset", page).onclick = async () => {
-    if (!confirm($t("Shorts 추천을 처음부터 다시 배울까요?"))) return;
-    await lib("shorts/reset", { method: "POST", body: {} });
-    toast($t("Shorts 추천을 초기화했어요"));
-  };
+
 }
 
 // ---------------------------------------------------------------- you (library)
@@ -800,6 +774,8 @@ export function settingsPage(page) {
       ${PUBLIC ? "" : tog("trTitles", $t("제목 번역"), $t("다른 글자로 쓰인 영상 제목을 내 언어로 보여줘요. 제목이 이 서버를 거쳐 번역기(구글)로 가요"))}
       ${tog("hideMusic", $t("음악 탭 숨기기"))}
       ${tog("hideLogo", $t("로고 숨기기"))}
+      ${tog("hideSubscriptions", "Hide Subscriptions tab")}
+      ${tog("hideNotifications", "Hide notifications")}
       ${row($t("TV 모드"), seg("tv", [["auto", $t("자동")], ["on", $t("켜기")], ["off", $t("끄기")]]), $t("리모컨 방향키로 이동 · 큰 글씨 · 바꾸면 새로고침"), "wide")}`],
     ["play", "play", $t("재생"), `
       ${tog("calm", $t("차분 모드"), $t("홈은 구독 채널의 새 영상만, 쇼츠·인기·추천 영상은 숨기고, 자동재생은 끄고, 댓글은 눌러야 보여요"))}

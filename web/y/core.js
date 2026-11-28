@@ -169,7 +169,7 @@ export function remember(list) {
   for (const v of list) if (v && v.id) known.set(v.id, v);
   return list;
 }
-export const norm = (list) => remember((list || []).filter((x) => x && (x.type === undefined || x.type === "video" || x.type === "shortVideo" || x.videoId)).map(normVideo));
+export const norm = (list) => remember((list || []).filter((x) => x && !x.short && x.type !== "shortVideo" && (x.type === undefined || x.type === "video" || x.videoId)).map(normVideo));
 
 // ---------------------------------------------------------------- infinite scroll
 export function infinite(container, loadMore) {

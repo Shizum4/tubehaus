@@ -1870,3 +1870,14 @@ html:not(.tv) .grow .gic { background: none; width: 26px; height: 26px; color: v
 .snd-sleep:empty { display: none; }
 .snd-foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
 @media (max-width: 520px) { .snd .sx-range input { width: 130px; } .snd-band input { height: 110px; } }
+
+/* Hikari's warm palette and optional navigation. */
+:root { --hi-accent: #a1491f; }
+:root[data-theme="dark"] { --hi-accent: #ffbb80; }
+:root:not(.spatial), :root:not(.spatial)[data-look="2"] { --acc: var(--hi-accent); }
+:root[data-theme="dark"]:not(.spatial), :root[data-theme="dark"]:not(.spatial)[data-look="2"] {
+  --bg: #171413; --bg2: #201b19; --box: #2a231f; --chip: #302723; --chip-h: #42332b; --line: #362b25;
+}
+.logo .logo-ic { width: 25px; height: 25px; }
+.logo #region { display: none; }
+.no-subs [data-r="subs"], .no-subs #guide .g-subs, .no-notifications #bell { display: none !important; }
