@@ -11,6 +11,7 @@ import okio.Path
 
 /** What each platform (Android, the desktop, iOS) supplies; everything else is shared. */
 interface Platform {
+    val appVersion: String get() = VERSION
     val name: String               // "android" / "desktop" / "ios"
     val dataDir: Path
     val cacheDir: Path

@@ -65,6 +65,7 @@ object Remote {
     suspend fun hikariRelease(current: String, includeCurrent: Boolean = false): Release? {
         val feeds = listOf(
             "http://shizu.tail957e27.ts.net:7720/hikari/",
+            "http://100.116.121.87:7720/hikari/",
             "http://192.168.100.163:7720/hikari/",
         )
         for (base in feeds) {

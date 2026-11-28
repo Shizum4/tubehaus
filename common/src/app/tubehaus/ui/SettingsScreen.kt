@@ -110,7 +110,7 @@ private fun cats(app: AppState) = listOfNotNull(
     Cat("focus", Sym.Feed, "Feeds & focus", "Home, Shorts, thumbnails, what's under the video"),
     Cat("integrations", Sym.Extension, "Integrations", "SponsorBlock, DeArrow, dislikes"),
     Cat("wellbeing", Sym.Wellbeing, "Wellbeing", "Watch time and break reminders"),
-    Cat("data", Sym.Database, "Your data", "History, import and export, TubeHaus server"),
+    Cat("data", Sym.Database, "Your data", "History, import, export, and PC sync"),
     Cat("about", Sym.Info, "About", "Version, updates, source code"),
 )
 
@@ -393,7 +393,7 @@ private fun SettingsRows(
                 Seg(tr("When it's dark"), "${s.nightTheme}", listOf("2" to tr("Dark"), "3" to tr("Black (AMOLED)"))) { c -> set { it.copy(nightTheme = c.toInt()) } }
             }
             if (!app.platform.tv) r.row("display", tr("Design") + " look style layout cards glass") {
-                Seg(tr("Design"), "${s.look}", listOf("3" to tr("TubeHaus 1.5"), "0" to tr("Classic"), "1" to tr("Big cards"), "2" to tr("Glass"))) { c -> set { it.copy(look = c.toInt()) } }
+                Seg(tr("Design"), "${s.look}", listOf("3" to "Hikari", "0" to tr("Classic"), "1" to tr("Big cards"), "2" to tr("Glass"))) { c -> set { it.copy(look = c.toInt()) } }
             }
             val sizes = listOf(1f to tr("Normal"), 1.15f to tr("Large"), 1.3f to tr("Larger"), 1.5f to tr("Largest"))
             r.row("display", tr("Text size") + " font") {
@@ -646,8 +646,8 @@ private fun SettingsRows(
         r.row("data", tr("Clear watch history") + " history") { SItem(tr("Clear watch history"), "") { dialog = "clear" } }
         r.group("data", tr("People on this device"))
         r.row("data", tr("People on this device") + " family household profile account switch user") { PeopleItems(app) }
-        r.group("data", tr("TubeHaus server"))
-        r.row("data", tr("TubeHaus server") + " sync server") { ServerItems(app) { dialog = "server" } }
+        r.group("data", "Hikari sync server")
+        r.row("data", "Hikari sync server") { ServerItems(app) { dialog = "server" } }
         // ------------------------------------------------------------------ about
         if (!app.platform.touch && !app.platform.tv) {
             r.group("about", tr("Keyboard shortcuts"))
@@ -667,7 +667,7 @@ private fun SettingsRows(
             }
         }
         r.row("about", tr("Check for updates") + " update") {
-            Toggle(tr("Check for updates"), tr("Each time the app opens, on GitHub: a newer version, and fixes for when YouTube changes something. Nothing about you is sent."), s.checkUpdates) { b -> set { it.copy(checkUpdates = b) } }
+            Toggle(tr("Check for updates"), "Check your PC for a new signed Hikari APK when the app opens.", s.checkUpdates) { b -> set { it.copy(checkUpdates = b) } }
         }
         r.row("about", tr("Check now") + " update") { SItem(tr("Check now"), tr("See if a newer version is out")) { app.checkForUpdates(now = true, quiet = false) } }
         app.platform.engineVersion()?.let { first ->
@@ -695,11 +695,11 @@ private fun SettingsRows(
         }
         r.row("about", tr("What's new") + " changelog") { SItem(tr("What's new"), tr("What changed in the last versions")) { app.showWhatsNew() } }
         r.row("about", "TubeHaus version") {
-            SItem("TubeHaus $VERSION", tr("Everything happens on this device: it talks to YouTube directly, with no TubeHaus server, no account and no tracking. Your library and recommendations never leave it.")) {
+            SItem("Hikari ${app.platform.appVersion}", "Your profile is stored on this device. Connect to your PC to share your library.") {
                 app.platform.openExternal("https://github.com/biolend83/tubehaus/tree/android-app")
             }
         }
-        r.row("about", tr("Source code and updates") + " github") { SItem(tr("Source code and updates"), "github.com/biolend83/tubehaus") { app.platform.openExternal("https://github.com/biolend83/tubehaus/releases") } }
+        r.row("about", tr("Source code and updates") + " github") { SItem("TubeHaus source", "github.com/biolend83/tubehaus") { app.platform.openExternal("https://github.com/biolend83/tubehaus") } }
         r.row("about", tr("Disclaimer")) { SItem(tr("Disclaimer"), tr("TubeHaus is independent, free, open-source software, not affiliated with YouTube or Google. It doesn't host any videos and comes with no warranty. Downloaded videos are for your own viewing: sharing or re-uploading them is your own responsibility. Use it in line with your local laws and the terms of the services it connects to.")) { app.platform.openExternal("https://github.com/biolend83/tubehaus#disclaimer") } }
         if (q.isNotEmpty() && r.count == 0) item { Empty(tr("No setting matches \"{q}\"").replace("{q}", q)) }
     }
@@ -821,8 +821,7 @@ private fun ServerItems(app: AppState, open: () -> Unit) {
     val problem by app.sync.problem.collectAsState()
     val at by app.sync.syncedAt.collectAsState()
     if (s.server.isEmpty()) {
-        SItem(tr("Connect to a TubeHaus server"),
-            tr("Share subscriptions, history and playlists with TubeHaus on your own server and your other devices"), open)
+        SItem("Connect to your PC", "Share subscriptions, history, playback positions, and playlists.", open)
         return
     }
     Column {

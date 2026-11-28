@@ -624,7 +624,7 @@ private fun UpdateDialog(app: AppState, r: app.tubehaus.engine.Remote.Release) {
         title = { Text("Hikari {v} is out".replace("{v}", r.version)) },
         text = {
             Column {
-                Text(tr("You have {v}.").replace("{v}", VERSION) + " " + tr(r.download?.let { "Download it and install it over this one; your library stays." } ?: "Pick the file for your system on the release page."))
+                Text(tr("You have {v}.").replace("{v}", app.platform.appVersion) + " " + tr(r.download?.let { "Download it and install it over this one; your library stays." } ?: "Pick the file for your system on the release page."))
                 if (r.notes.isNotEmpty()) {
                     Text(tr("What's new"), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 14.dp, bottom = 6.dp))
                     // focusable: a TV remote can reach the notes and scroll them

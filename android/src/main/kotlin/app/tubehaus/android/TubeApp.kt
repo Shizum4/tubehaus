@@ -59,6 +59,9 @@ private const val RELEASE_KEY_SHA256 = "2d827d6ab148e56e3b45d6b84ec6e7cf8e36a4c6
 
 class AndroidPlatform(private val app: Application) : Platform {
     override val name = "android"
+    override val appVersion: String by lazy {
+        app.packageManager.getPackageInfo(app.packageName, 0).versionName.orEmpty()
+    }
 
     // the TV client's locked links (videos made for kids...): opened by yt-dlp's solver in a hidden WebView
     init {

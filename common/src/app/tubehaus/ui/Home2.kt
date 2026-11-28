@@ -87,8 +87,8 @@ fun HomeFeed(
     items: List<Item>, app: AppState, loading: Boolean, onEnd: suspend () -> Unit,
     hero: Boolean, header: @Composable () -> Unit, refresh: (suspend () -> Unit)? = null,
 ) {
-    if (LocalLook.current == 3 && !app.discover && !app.platform.tv) Home2(app, items, loading, onEnd, header, refresh)
-    else ItemGrid(items, app, loading = loading, onEnd = onEnd, hero = hero, header = header, refresh = refresh)
+    if (LocalLook.current == 3 && !LocalCompact.current && !app.discover && !app.platform.tv) Home2(app, items, loading, onEnd, header, refresh)
+    else ItemGrid(items, app, loading = loading, onEnd = onEnd, hero = hero && !LocalCompact.current, header = header, refresh = refresh)
 }
 
 /** the colours of a picture, blurred, behind the top of a page; it fades to the page's background below */

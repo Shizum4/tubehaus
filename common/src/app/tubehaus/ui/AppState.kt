@@ -120,7 +120,7 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
         if (!now && (!set.checkUpdates || Sys.nowMs() - set.checkedAt < 10 * 60_000L)) return
         scope.launch {
             store.settings.update { it.copy(checkedAt = Sys.nowMs()) }
-            val r = Remote.hikariRelease(VERSION)
+            val r = Remote.hikariRelease(platform.appVersion)
             if (r != null && (now || r.version != store.settings.value.skipVersion)) update = r
             else if (!quiet) toast("No Hikari update found on the PC")
         }
@@ -136,9 +136,9 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
     fun showWhatsNew() {
         whatsNew = emptyList()
         scope.launch {
-            val all = Remote.hikariRelease(VERSION, includeCurrent = true)?.let { listOf(Remote.Notes(it.version, it.notes)) }
+            val all = Remote.hikariRelease(platform.appVersion, includeCurrent = true)?.let { listOf(Remote.Notes(it.version, it.notes)) }
             if (all == null) { whatsNew = null; toast("Couldn’t reach the Hikari release feed"); return@launch }
-            whatsNew = all.filter { !Remote.newer(it.version, VERSION) }.take(6).ifEmpty { null }
+            whatsNew = all.filter { !Remote.newer(it.version, platform.appVersion) }.take(6).ifEmpty { null }
         }
     }
 
@@ -149,18 +149,18 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
      */
     fun whatsNewAfterUpdate() {
         val s = store.settings.value
-        if (s.seenVersion == VERSION) return
+        if (s.seenVersion == platform.appVersion) return
         val used = s.welcomed || store.lib.value.subs.isNotEmpty()
-        if (!used || !s.checkUpdates || (s.seenVersion.isNotEmpty() && !Remote.newer(VERSION, s.seenVersion))) {
-            store.settings.update { it.copy(seenVersion = VERSION) }
+        if (!used || !s.checkUpdates || (s.seenVersion.isNotEmpty() && !Remote.newer(platform.appVersion, s.seenVersion))) {
+            store.settings.update { it.copy(seenVersion = platform.appVersion) }
             return
         }
         scope.launch {
             // no answer from GitHub: try again next time the app opens
-            val all = Remote.hikariRelease(VERSION, includeCurrent = true)?.let { listOf(Remote.Notes(it.version, it.notes)) } ?: return@launch
-            store.settings.update { it.copy(seenVersion = VERSION) }
+            val all = Remote.hikariRelease(platform.appVersion, includeCurrent = true)?.let { listOf(Remote.Notes(it.version, it.notes)) } ?: return@launch
+            store.settings.update { it.copy(seenVersion = platform.appVersion) }
             val since = s.seenVersion
-            val list = all.filter { !Remote.newer(it.version, VERSION) && (if (since.isEmpty()) it.version == VERSION else Remote.newer(it.version, since)) }.take(5)
+            val list = all.filter { !Remote.newer(it.version, platform.appVersion) && (if (since.isEmpty()) it.version == platform.appVersion else Remote.newer(it.version, since)) }.take(5)
             if (list.isNotEmpty()) whatsNew = list
         }
     }
