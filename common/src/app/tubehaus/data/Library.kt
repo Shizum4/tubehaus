@@ -93,7 +93,7 @@ data class Settings(
     val doubleTapSeek: Boolean = true,
     val swipeGestures: Boolean = true,
     /** touch screens: a small vibration on gestures and toggles (jumps, likes, the player sheet landing) */
-    val haptics: Boolean = true,
+    val haptics: Boolean = false,
     /** phones: turning sideways while a video plays goes full screen, upright leaves it (#58) */
     val rotateFull: Boolean = true,
     /** hidden by choice (#57): the Music tab, the AirPlay/cast button on the player, the logo in the top bar */
@@ -190,12 +190,12 @@ data class Settings(
     /** Android: the TV layout and remote keys; 0 when the device is a TV, 1 always, 2 never */
     val tvMode: Int = 0,
     /** dark theme: the video's colours glow softly around it, as on YouTube */
-    val ambient: Boolean = true,
+    val enableABRepeat: Boolean = false,
     /** the "Most replayed" wave over the seek bar */
     val heatmap: Boolean = true,
     /** DeArrow: titles (and with [dearrowThumbs] thumbnails) people chose instead of clickbait */
     val dearrow: Boolean = true,
-    val dearrowThumbs: Boolean = true,
+    val dearrowThumbs: Boolean = false,
     /** the dislike count under a video (Return YouTube Dislike's estimate) */
     val showDislikes: Boolean = true,
     /** SponsorBlock: the parts people marked in videos; the kinds in [sponsorCats] are skipped by themselves */

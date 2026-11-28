@@ -1,5 +1,7 @@
 package app.tubehaus.ui
 
+import androidx.compose.foundation.layout.heightIn
+
 import androidx.compose.material3.IconButton
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -341,6 +343,7 @@ fun LibraryScreen(app: AppState) {
                 if (!app.store.settings.state.collectAsState().value.hideNotifications) {
                     GroupRow(Sym.Bell.outline, "Notifications") { app.go(Screen.Notifications) }
                 }
+                GroupRow(Sym.QueueMusic.outline, "Queue", "${app.playback.queue.size}") { app.queueOpen = true }
                 GroupRow(Sym.Settings.outline, tr("Settings")) { app.go(Screen.Settings) }
             }
         }
@@ -601,4 +604,28 @@ fun importFile(app: AppState, done: (Boolean) -> Unit = {}) {
         )
         done(true)
     }
+}
+
+@Composable
+fun QueueDialog(app: AppState) {
+    val playback = app.playback
+    val queue = playback.queue
+    AlertDialog(
+        onDismissRequest = { app.queueOpen = false },
+        title = { Text("Playback queue") },
+        text = {
+            if (queue.isEmpty()) Text("Add videos to the queue from their three-dot menu.")
+            else LazyColumn(Modifier.fillMaxWidth().heightIn(max = 360.dp)) {
+                items(queue, key = { it.id }) { video ->
+                    val index = queue.indexOf(video)
+                    VideoRow(video, app, extra = buildList {
+                        if (index > 0) add("Move up" to { playback.moveInQueue(video, index - 1) })
+                        if (index < queue.lastIndex) add("Move down" to { playback.moveInQueue(video, index + 1) })
+                        add("Remove from queue" to { playback.unqueue(video) })
+                    }, thumbWidth = 104.dp) { app.queueOpen = false; app.watch(video, queue.drop(index + 1)) }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { app.queueOpen = false }) { Text(tr("Close")) } },
+    )
 }

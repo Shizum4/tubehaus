@@ -23,6 +23,7 @@ interface Platform {
     val weak: Boolean get() = false
     /** videos can be saved to watch without internet (every app does; a platform without it can say so) */
     val canDownload: Boolean get() = true
+    fun keepDownloadsRunning() {}
     val player: VideoPlayer
     /** Google Cast: the TVs on this Wi-Fi to send videos to (Android, the desktop); null where there is none */
     val caster: Caster? get() = null

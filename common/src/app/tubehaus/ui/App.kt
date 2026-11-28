@@ -199,6 +199,7 @@ fun App(app: AppState) {
                         }
                     }
                     if (!app.extra) LaunchedEffect(Unit) {
+                        if (app.platform.canDownload) app.offline.restore()
                         app.fillSubInfo()
                         app.sync.refreshSoon()
                         app.whatsNewAfterUpdate()
@@ -212,7 +213,8 @@ fun App(app: AppState) {
                         app.player.setCaptionStyle(settings.captionSize, settings.captionBg, settings.captionPos)
                     }
                     LaunchedEffect(settings.audioDevice) { app.player.setAudioDevice(settings.audioDevice) }
-                    app.update?.let { UpdateDialog(app, it) }
+                    if (app.updateDialogOpen) app.update?.let { UpdateDialog(app, it) }
+                    if (app.queueOpen) QueueDialog(app)
                     if (app.chaptersOpen) ChaptersSheet(app) { app.chaptersOpen = false }
                     if (app.casting.picking) CastDialog(app)
                     app.whatsNew?.let { WhatsNewDialog(app, it) }
@@ -617,7 +619,7 @@ private fun UpdateDialog(app: AppState, r: app.tubehaus.engine.Remote.Release) {
     var got by remember { mutableStateOf<Float?>(null) }
     var failed by remember { mutableStateOf(false) }
     AlertDialog(
-        onDismissRequest = { if (got == null) app.update = null },
+        onDismissRequest = { if (got == null) app.updateDialogOpen = false },
         title = { Text("Hikari {v} is out".replace("{v}", r.version)) },
         text = {
             Column {
@@ -646,7 +648,7 @@ private fun UpdateDialog(app: AppState, r: app.tubehaus.engine.Remote.Release) {
         dismissButton = {
             Row {
                 TextButton(onClick = { app.store.settings.update { it.copy(skipVersion = r.version) }; app.update = null }) { Text(tr("Skip this version")) }
-                TextButton(onClick = { app.update = null }) { Text(tr("Later")) }
+                TextButton(onClick = { app.updateDialogOpen = false }) { Text(tr("Later")) }
             }
         },
     )

@@ -20,8 +20,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import okhttp3.Request
 import okio.Path.Companion.toOkioPath
@@ -52,6 +50,12 @@ class Offline(private val app: AppState) {
     private val dir: File get() = app.store.settings.value.offlineDir.ifEmpty { null }?.let(::File) ?: home
     private val io = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val index = JsonFile(File(home, "index.json").toOkioPath(), OfflineIndex.serializer(), OfflineIndex(), io)
+    private val journal = JsonFile(
+        File(home, "jobs.json").toOkioPath(),
+        kotlinx.serialization.builtins.ListSerializer(DownloadTask.serializer()),
+        emptyList(), io,
+    )
+    val tasks: StateFlow<List<DownloadTask>> get() = journal.state
     val folder: String get() = dir.absolutePath
 
     /**
@@ -59,7 +63,7 @@ class Offline(private val app: AppState) {
      * while one is under way, or when the folder can't be written; then nothing has moved.
      */
     suspend fun moveTo(path: String): Boolean = withContext(Dispatchers.IO) {
-        if (progress.isNotEmpty()) return@withContext false
+        if (journal.value.any { it.state in activeStates }) return@withContext false
         val from = dir
         val to = File(path)
         if (to.canonicalPath == from.canonicalPath) return@withContext true
@@ -84,20 +88,26 @@ class Offline(private val app: AppState) {
 
     /** downloads under way: video id → done 0..1 */
     val progress = mutableStateMapOf<String, Float>()
-    /** what the downloads under way are (for the Downloads page) */
-    val pending = mutableStateMapOf<String, Video>()
     /** the quality question is open for this video */
     var asking by mutableStateOf<Video?>(null)
     /** the download dialog can offer the audio tracks and captions */
     val pickTracks = true
 
     private val jobs = HashMap<String, Job>()
-    // four at a time, the rest wait their turn: more would only split the same connection, and many
-    // parallel streams from one address is what makes YouTube ask for a sign-in
-    private val slots = Semaphore(4)
-
     fun has(id: String) = id in index.value.items
-    fun downloading(id: String) = id in progress
+    fun downloading(id: String) = journal.value.any { it.video.id == id && it.state in activeStates }
+
+    private val activeStates = setOf(DownloadState.QUEUED, DownloadState.RUNNING)
+
+    fun restore() {
+        journal.update { list -> list.map {
+            if (has(it.video.id) && it.state in activeStates) it.copy(state = DownloadState.DONE)
+            else if (it.state == DownloadState.RUNNING && it.video.id !in jobs) it.copy(state = DownloadState.QUEUED)
+            else it
+        } }
+        if (journal.value.any { it.state in activeStates }) app.platform.keepDownloadsRunning()
+        pump()
+    }
 
     /** a saved video as a stream for the player; null when it isn't saved (or its files are gone) */
     fun stream(id: String): Stream? {
@@ -123,31 +133,77 @@ class Offline(private val app: AppState) {
         )
     }
 
-    /** [track] = an audio track other than the original; [caption] = captions to keep with it */
     fun start(v: Video, maxHeight: Int, track: String? = null, caption: Caption? = null) {
-        if (has(v.id) || downloading(v.id)) return
-        progress[v.id] = 0f
-        pending[v.id] = v
-        app.toast(tr("Downloading: {t}").replace("{t}", v.title))
-        jobs[v.id] = app.scope.launch {
-            try {
-                val got = slots.withPermit { withContext(Dispatchers.IO) { download(v, maxHeight, track, caption) } }
-                index.update { it.copy(items = it.items + (v.id to got)) }
-                app.toast(if (caption != null && got.caption == null) tr("The captions couldn't be added, the video was saved without them")
-                    else tr("Saved for offline: {t}").replace("{t}", got.title))
-            } catch (e: CancellationException) {
-                withContext(Dispatchers.IO + kotlinx.coroutines.NonCancellable) { File(dir, v.id).deleteRecursively() }
-                throw e
-            } catch (e: Exception) {
-                withContext(Dispatchers.IO) { File(dir, v.id).deleteRecursively() }
-                app.toast(tr("Couldn't download: {e}").replace("{e}", e.message ?: e.toString()))
-            } finally {
-                progress.remove(v.id); pending.remove(v.id); jobs.remove(v.id)
+        enqueue(listOf(DownloadTask(v, maxHeight, track, caption)))
+    }
+
+    fun startAll(videos: List<Video>, height: Int): Int = enqueue(videos.map { DownloadTask(it, height) })
+
+    private fun enqueue(requests: List<DownloadTask>): Int {
+        val running = journal.value.filter { it.state in activeStates }.mapTo(HashSet()) { it.video.id }
+        val added = requests.distinctBy { it.video.id }.filter { task ->
+            val v = task.video
+            !has(v.id) && v.id !in running && !v.live && !v.short && !v.members && Regex("[\\w-]{11}").matches(v.id)
+        }
+        if (added.isEmpty()) return 0
+        val ids = added.mapTo(HashSet()) { it.video.id }
+        journal.update { list -> list.filterNot { it.video.id in ids } + added }
+        journal.flushNow()
+        app.platform.keepDownloadsRunning()
+        pump()
+        return added.size
+    }
+
+    private fun change(id: String, state: DownloadState, error: String = "") {
+        journal.update { list -> list.map { if (it.video.id == id) it.copy(state = state, error = error) else it } }
+    }
+
+    private fun pump() {
+        while (jobs.size < 2) {
+            val task = journal.value.firstOrNull { it.state == DownloadState.QUEUED && it.video.id !in jobs } ?: return
+            val id = task.video.id
+            progress[id] = 0f
+            change(id, DownloadState.RUNNING)
+            jobs[id] = app.scope.launch {
+                try {
+                    val got = withContext(Dispatchers.IO) { download(task.video, task.height, task.track, task.caption) }
+                    index.update { it.copy(items = it.items + (id to got)) }
+                    index.flushNow()
+                    change(id, DownloadState.DONE)
+                } catch (e: CancellationException) {
+                    withContext(Dispatchers.IO + kotlinx.coroutines.NonCancellable) { File(dir, id).deleteRecursively() }
+                    change(id, DownloadState.CANCELLED)
+                    throw e
+                } catch (e: Exception) {
+                    withContext(Dispatchers.IO) { File(dir, id).deleteRecursively() }
+                    change(id, DownloadState.FAILED, (e.message ?: "Download failed").take(240))
+                } finally {
+                    progress.remove(id)
+                    jobs.remove(id)
+                    pump()
+                }
             }
         }
     }
 
-    fun cancel(id: String) { jobs[id]?.cancel() }
+    fun cancel(id: String) {
+        jobs[id]?.let { it.cancel(); return }
+        if (downloading(id)) change(id, DownloadState.CANCELLED)
+    }
+
+    fun retry(id: String) {
+        journal.value.firstOrNull { it.video.id == id && it.state !in activeStates }?.let {
+            enqueue(listOf(it.copy(state = DownloadState.QUEUED, error = "")))
+        }
+    }
+
+    fun retryFailed() {
+        enqueue(journal.value.filter { it.state == DownloadState.FAILED }.map { it.copy(state = DownloadState.QUEUED, error = "") })
+    }
+
+    fun clearFinished() {
+        journal.update { items -> items.filterNot { it.state == DownloadState.DONE || it.state == DownloadState.CANCELLED } }
+    }
 
     /** the picture and the sound put together into one file next to the downloads; [done] gets its path, or null */
     fun export(id: String, done: (String?) -> Unit) {
@@ -165,6 +221,7 @@ class Offline(private val app: AppState) {
 
     fun remove(id: String) {
         index.update { it.copy(items = it.items - id) }
+        journal.update { items -> items.filterNot { it.video.id == id } }
         io.launch { File(dir, id).deleteRecursively() }
     }
 

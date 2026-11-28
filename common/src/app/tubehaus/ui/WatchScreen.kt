@@ -116,7 +116,6 @@ fun WatchScreen(app: AppState) {
     // and Back comes back here (it used to fill the screen by itself, which got in the way)
     BoxWithConstraints(Modifier.fillMaxSize()) {
         // the 2.0 design: the video's colours, soft, behind the top of the page
-        if (LocalLook.current == 3 && !app.platform.tv) Backdrop(v.thumb, Modifier.fillMaxWidth().height(560.dp))
         val tablet = app.platform.touch
         // a tablet held upright stacks like a phone (the video across the top, everything under it);
         // side by side would leave the video small in the middle of a tall screen
@@ -124,6 +123,14 @@ fun WatchScreen(app: AppState) {
         val narrow = maxWidth < 600.dp
         // tablets and TVs: a narrower panel, so the video gets most of the width
         val sideWidth = if (tablet || app.platform.tv) minOf(380.dp, maxWidth * 0.32f) else minOf(420.dp, maxWidth * 0.4f)
+        LaunchedEffect(pb.commentsAsked, token) {
+            if (pb.commentsAsked && token != null) {
+                pb.commentsAsked = false
+                descOpen = false
+                transcriptOpen = false
+                if (wide) side = "comments" else commentsOpen = true
+            }
+        }
         LaunchedEffect(pb.transcriptAsked) {
             if (!pb.transcriptAsked) return@LaunchedEffect
             pb.transcriptAsked = false
@@ -265,25 +272,12 @@ private fun PlayerBox(
     val pb = app.playback
     val st by app.player.state.collectAsState()
     val touch = app.platform.touch
-    // Ambient mode: in the dark theme the video's colours glow around it, a fresh frame each second
-    val showing = pb.error == null && !pb.loading && st.videoId == pb.video?.id
-    val ambient = app.store.settings.state.collectAsState().value.ambient && MaterialTheme.colorScheme.background.luminance() < 0.3f
-    var glow by remember { mutableStateOf<ImageBitmap?>(null) }
-    LaunchedEffect(ambient && showing, st.videoId) {
-        glow = null
-        if (!ambient || !showing) return@LaunchedEffect
-        while (true) {
-            app.player.frame()?.let { glow = it }
-            // paused: the picture only changes when you seek
-            delay(if (app.player.state.value.playing) 1000 else 2500)
-        }
-    }
     Box(
-        (sheet ?: size ?: Modifier.fillMaxWidth().aspectRatio(16f / 9f)).ambientGlow(glow).background(Color.Black)
+        (sheet ?: size ?: Modifier.fillMaxWidth().aspectRatio(16f / 9f)).background(Color.Black)
             // touch screens: swipe the video down to keep it playing in the mini player and go back,
             // up to watch it full screen (#64)
-            .pointerInput(touch, sheet != null) {
-                if (!touch || sheet != null) return@pointerInput
+            .pointerInput(touch, sheet != null, app.playerLocked) {
+                if (!touch || sheet != null || app.playerLocked) return@pointerInput
                 var pulled = 0f
                 // how fast the finger was moving when it let go (pixels a second), for a flick
                 var speed = 0f
@@ -342,59 +336,6 @@ private fun PlayerNotes(app: AppState) {
     st.soundIssue?.let { Text(tr(it), color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) }
 }
 
-/**
- * Draws [frame] (a small blurred picture of the video) stretched past the edges of what follows,
- * fading out a little way above and to the sides and further below; each new frame fades in over
- * the last one.
- */
-@Composable
-private fun Modifier.ambientGlow(frame: ImageBitmap?): Modifier {
-    var last by remember { mutableStateOf<ImageBitmap?>(null) }
-    var now by remember { mutableStateOf<ImageBitmap?>(null) }
-    val fade = remember { Animatable(1f) }
-    LaunchedEffect(frame) {
-        if (frame === now) return@LaunchedEffect
-        last = now
-        now = frame
-        fade.snapTo(0f)
-        fade.animateTo(1f, tween(900))
-    }
-    if (last == null && now == null) return this
-    return drawBehind {
-        val w = size.width
-        val h = size.height
-        val area = Rect(-w * 0.12f, -h * 0.3f, w * 1.12f, h * 1.8f)
-        val p = fade.value
-        drawIntoCanvas { c ->
-            c.saveLayer(area, Paint())
-            fun img(b: ImageBitmap?, alpha: Float) {
-                if (b == null || alpha <= 0f) return
-                drawImage(b, IntOffset.Zero, IntSize(b.width, b.height), IntOffset(area.left.toInt(), area.top.toInt()),
-                    IntSize(area.width.toInt(), area.height.toInt()), alpha = alpha * 0.6f, filterQuality = FilterQuality.Low)
-            }
-            img(last, 1f - p)
-            img(now, p)
-            // fade toward the edges: down, then across
-            drawRect(
-                Brush.verticalGradient(
-                    0f to Color.Transparent, (-area.top / area.height) to Color.Black,
-                    ((h - area.top) / area.height) to Color.Black, 1f to Color.Transparent,
-                    startY = area.top, endY = area.bottom,
-                ),
-                area.topLeft, area.size, blendMode = BlendMode.DstIn,
-            )
-            drawRect(
-                Brush.horizontalGradient(
-                    0f to Color.Transparent, (-area.left / area.width) to Color.Black,
-                    ((w - area.left) / area.width) to Color.Black, 1f to Color.Transparent,
-                    startX = area.left, endX = area.right,
-                ),
-                area.topLeft, area.size, blendMode = BlendMode.DstIn,
-            )
-            c.restore()
-        }
-    }
-}
 
 @Composable
 private fun Info(app: AppState, v: Video, flush: Boolean = false, openDescription: (() -> Unit)? = null) {
@@ -1060,6 +1001,14 @@ private fun PhoneBody(app: AppState, v: Video, list: androidx.compose.foundation
     // the description too slides up over the space under the video, which stays in sight and playing
     var descOpen by remember(v.id) { mutableStateOf(false) }
     val hasCaptions = !pb.stream?.captions.isNullOrEmpty()
+    LaunchedEffect(pb.commentsAsked, token) {
+        if (pb.commentsAsked && token != null) {
+            pb.commentsAsked = false
+            descOpen = false
+            transcriptOpen = false
+            commentsOpen = true
+        }
+    }
     LaunchedEffect(pb.transcriptAsked) {
         if (!pb.transcriptAsked) return@LaunchedEffect
         pb.transcriptAsked = false

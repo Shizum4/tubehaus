@@ -59,6 +59,28 @@ object HomeCtl {
 
 @Composable
 fun HomeScreen(app: AppState) {
+    Column(Modifier.fillMaxSize()) {
+        app.update?.let { release ->
+            androidx.compose.material3.Card(
+                onClick = { app.updateDialogOpen = true },
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+            ) {
+                Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    androidx.compose.material3.Icon(Sym.Download.outline, null, Modifier.padding(end = 12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("Hikari ${release.version} is ready", style = MaterialTheme.typography.titleMedium)
+                        Text("Download and install the update", style = MaterialTheme.typography.bodySmall)
+                    }
+                    androidx.compose.material3.Icon(Sym.ChevronRight.outline, "Open update")
+                }
+            }
+        }
+        Box(Modifier.weight(1f)) { HomeContent(app) }
+    }
+}
+
+@Composable
+private fun HomeContent(app: AppState) {
     // kids mode: the new videos of the picked channels
     if (app.store.settings.value.kids) { SubsScreen(app); return }
     if (app.store.settings.value.homeOff) {

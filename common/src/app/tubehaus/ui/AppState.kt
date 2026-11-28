@@ -112,6 +112,9 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
 
     /** a newer version to offer, found by [checkForUpdates] */
     var update by mutableStateOf<Remote.Release?>(null)
+    var updateDialogOpen by mutableStateOf(false)
+    var queueOpen by mutableStateOf(false)
+    var playerLocked by mutableStateOf(false)
 
     /** each time the app opens (at most every 10 minutes) unless [now]; [quiet]: say nothing when there is nothing new */
     fun checkForUpdates(now: Boolean = false, quiet: Boolean = true) {
@@ -121,7 +124,10 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
         scope.launch {
             store.settings.update { it.copy(checkedAt = Sys.nowMs()) }
             val r = Remote.hikariRelease(platform.appVersion)
-            if (r != null && (now || r.version != store.settings.value.skipVersion)) update = r
+            if (r != null && (now || r.version != store.settings.value.skipVersion)) {
+                update = r
+                if (now) updateDialogOpen = true
+            }
             else if (!quiet) toast("No Hikari update found on the PC")
         }
     }
@@ -236,6 +242,7 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
             for (h in backHooks.toList().asReversed()) if (h()) return true
             tvBack?.let { if (it()) return true }
         }
+        if (playerLocked) { playerLocked = false; return true }
         if (fullscreen) { setFull(false); return true }
         if (stack.size > 1) { lastMove = -1; ahead.add(stack.removeAt(stack.size - 1)); return true }
         if (stack.last() != homeRoot) { lastMove = 0; stack[0] = homeRoot; return true }
@@ -243,6 +250,7 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
     }
 
     fun setFull(on: Boolean) {
+        if (!on) playerLocked = false
         fullscreen = on
         platform.setFullscreen(on)
     }

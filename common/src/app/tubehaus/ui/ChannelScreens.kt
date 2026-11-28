@@ -204,6 +204,7 @@ private fun ChannelHeader(app: AppState, id: String, name: String, h: ChannelPag
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             SubscribeButton(id, h?.name ?: name, h?.avatar ?: "", app)
             AutoSaveButton(app, id)
+            ChannelDownloadActions(app, id)
             OutlinedButton(onClick = { app.share(h?.name ?: name, channelLink(id, h?.handle ?: "")) },
                 contentPadding = PaddingValues(horizontal = 14.dp), modifier = Modifier.height(36.dp)) {
                 Icon(Sym.Share.outline, null, Modifier.size(18.dp))

@@ -97,6 +97,19 @@ data class SavedVideo(
 }
 
 @Serializable
+enum class DownloadState { QUEUED, RUNNING, DONE, FAILED, CANCELLED }
+
+@Serializable
+data class DownloadTask(
+    val video: Video,
+    val height: Int,
+    val track: String? = null,
+    val caption: Caption? = null,
+    val state: DownloadState = DownloadState.QUEUED,
+    val error: String = "",
+)
+
+@Serializable
 data class OfflineIndex(val items: Map<String, SavedVideo> = emptyMap())
 
 /** "123 MB", "1.4 GB" */
@@ -229,11 +242,18 @@ private fun DownloadFolder(app: AppState) {
 @Composable
 fun DownloadsScreen(app: AppState) {
     val saved by app.offline.saved.collectAsState()
+    val tasks by app.offline.tasks.collectAsState()
+    val active = tasks.filter { it.state == DownloadState.RUNNING || it.state == DownloadState.QUEUED }
+    val failed = tasks.filter { it.state == DownloadState.FAILED }
+    val completed = tasks.asReversed().filter { it.state == DownloadState.DONE || it.state == DownloadState.CANCELLED }.take(60)
     val items = saved.items.values.sortedByDescending { it.at }
     var note by remember { mutableStateOf("") }
     LazyColumn(Modifier.fillMaxSize()) {
         item {
-            SectionTitle(tr("Downloads"))
+            Row(Modifier.fillMaxWidth().padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                SectionTitle(tr("Downloads"), Modifier.weight(1f))
+                if (completed.isNotEmpty()) TextButton(onClick = { app.offline.clearFinished() }) { Text("Clear finished") }
+            }
             Text(
                 if (items.isEmpty()) tr("Videos you download play here without internet.")
                 else tr("{n} videos · {s} on this device").replace("{n}", "${items.size}").replace("{s}", sizeText(items.sumOf { it.size })),
@@ -245,17 +265,20 @@ fun DownloadsScreen(app: AppState) {
             if (note.isNotEmpty()) Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp))
         }
-        items(app.offline.pending.values.toList(), key = { "p" + it.id }) { v ->
-            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(v.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                    TextButton(onClick = { app.offline.cancel(v.id) }) { Text(tr("Cancel")) }
-                }
-                val p = app.offline.progress[v.id] ?: 0f
-                LinearProgressIndicator(progress = { p }, modifier = Modifier.fillMaxWidth())
-                Text("${(p * 100).toInt()}%", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (active.isNotEmpty()) item { SectionTitle("In progress · ${active.size}") }
+        items(active, key = { "a" + it.video.id }) { task ->
+            DownloadTaskRow(app, task)
+        }
+        if (failed.isNotEmpty()) item {
+            Row(Modifier.fillMaxWidth().padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                SectionTitle("Failed · ${failed.size}", Modifier.weight(1f))
+                TextButton(onClick = { app.offline.retryFailed() }) { Text("Retry all") }
             }
         }
+        items(failed, key = { "f" + it.video.id }) { task -> DownloadTaskRow(app, task) }
+        if (completed.isNotEmpty()) item { SectionTitle("Finished") }
+        items(completed, key = { "d" + it.video.id }) { task -> DownloadTaskRow(app, task) }
+        if (items.isNotEmpty()) item { SectionTitle("On this device") }
         items(items, key = { "s" + it.id }) { s ->
             VideoRow(s.asVideo(), app, extra = listOfNotNull(
                 tr("Remove download") to { app.offline.remove(s.id) },
@@ -269,6 +292,35 @@ fun DownloadsScreen(app: AppState) {
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(start = 16.dp, bottom = 6.dp),
             )
+        }
+    }
+}
+
+@Composable
+private fun DownloadTaskRow(app: AppState, task: DownloadTask) {
+    val video = task.video
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Thumb(video, app, Modifier.weight(0.3f), rounded = 8)
+        Column(Modifier.weight(0.7f).padding(start = 12.dp)) {
+            Text(video.title.ifBlank { video.id }, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            val progress = app.offline.progress[video.id] ?: 0f
+            if (task.state == DownloadState.RUNNING) {
+                LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth().padding(top = 5.dp))
+            }
+            val label = when (task.state) {
+                DownloadState.QUEUED -> "Waiting"
+                DownloadState.RUNNING -> if (progress == 0f) "Starting…" else "${(progress * 100).toInt()}%"
+                DownloadState.DONE -> "Saved to this device"
+                DownloadState.FAILED -> task.error
+                DownloadState.CANCELLED -> "Cancelled"
+            }
+            Text(label, style = MaterialTheme.typography.bodySmall,
+                color = if (task.state == DownloadState.FAILED) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        when (task.state) {
+            DownloadState.QUEUED, DownloadState.RUNNING -> TextButton(onClick = { app.offline.cancel(video.id) }) { Text("Cancel") }
+            DownloadState.FAILED, DownloadState.CANCELLED -> TextButton(onClick = { app.offline.retry(video.id) }) { Text("Retry") }
+            DownloadState.DONE -> TextButton(onClick = { app.watch(video) }) { Text("Play") }
         }
     }
 }

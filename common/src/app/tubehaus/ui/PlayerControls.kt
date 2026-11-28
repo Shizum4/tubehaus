@@ -213,6 +213,22 @@ private fun actual(p: Float) = p.coerceIn(0f, 1f).toDouble().pow(2.2).toFloat().
 
 @Composable
 private fun Controls(app: AppState, fullscreen: Boolean, sideGestures: Boolean) {
+    if (fullscreen && app.playerLocked) {
+        Box(Modifier.fillMaxSize().pointerInput(Unit) {
+            awaitPointerEventScope {
+                while (true) awaitPointerEvent().changes.forEach { it.consume() }
+            }
+        }) {
+            androidx.compose.material3.FilledTonalButton(
+                onClick = { app.playerLocked = false },
+                modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(18.dp),
+            ) {
+                Icon(Sym.Lock, null, Modifier.padding(end = 8.dp))
+                Text("Unlock controls")
+            }
+        }
+        return
+    }
     val touch = app.platform.touch
     val player = app.player
     val st by player.state.collectAsState()
@@ -636,9 +652,9 @@ private fun TouchOverlay(
                     if (!v?.author.isNullOrEmpty()) Text(v!!.author, color = Color(0xCCFFFFFF), style = MaterialTheme.typography.bodySmall, maxLines = 1)
                 }
             }
-            if (app.platform.canPip && app.casting.link == null)
+            if (!fullscreen && app.platform.canPip && app.casting.link == null)
                 IconButton(onClick = { app.platform.startPip() }) { Icon(Sym.Pip.outline, tr("Picture in picture"), tint = Color.White) }
-            CastButton(app) { poke() }
+            if (!fullscreen) CastButton(app) { poke() }
             CaptionsButton(app, st) { poke() }
             IconButton(onClick = openSettings) { Icon(Sym.Settings.outline, tr("Settings"), tint = Color.White) }
         }
@@ -671,14 +687,14 @@ private fun TouchOverlay(
             Box(Modifier.padding(horizontal = if (fullscreen) 0.dp else 12.dp)) {
                 SeekBar(app, st, dragging, onDrag) { f -> player.seekTo((f * st.durationMs).toLong()); onDragEnd() }
             }
-            if (fullscreen) FullscreenActions(app) { poke() }
+            if (fullscreen) FullscreenActions(app, openSettings) { poke() }
         }
     }
 }
 
 /** Full screen on a phone: like, dislike, watch later and share under the seek bar, without leaving the video */
 @Composable
-private fun FullscreenActions(app: AppState, poke: () -> Unit) {
+private fun FullscreenActions(app: AppState, openSettings: () -> Unit, poke: () -> Unit) {
     val v = app.playback.video ?: return
     val lib by app.store.lib.state.collectAsState()
     val liked = lib.likes.any { it.id == v.id }
@@ -695,8 +711,18 @@ private fun FullscreenActions(app: AppState, poke: () -> Unit) {
             if (!disliked) Learn.nudgeChannel(app.store, v.channelId, v.author, -1.5)
             poke()
         }
+        if (!app.store.settings.value.hideComments && app.playback.details?.commentsToken != null) {
+            Bar(Sym.Comment.outline, tr("Comments")) {
+                app.playback.commentsAsked = true
+                app.setFull(false)
+            }
+        }
         Bar(if (saved) Sym.WatchLater.fill else Sym.WatchLater.outline, tr("Watch later")) { app.store.setInList("wl", v, !saved); poke() }
         Bar(Sym.Share.outline, tr("Share")) { app.share(v.title, "https://youtu.be/${v.id}") }
+        Bar(Sym.MoreVert.outline, "More controls") { openSettings() }
+        Spacer(Modifier.weight(1f))
+        Bar(Sym.QueueMusic.outline, "Open playback queue") { app.queueOpen = true }
+
     }
 }
 
@@ -1186,58 +1212,52 @@ internal fun ColumnScope.SettingsPages(app: AppState, pageState: androidx.compos
     when (page) {
         "" -> {
             val pb = app.playback
-            val codec = app.store.settings.state.collectAsState().value.codec
-            val families = pb.stream?.video?.map { it.codecFamily }?.distinct().orEmpty()
-            SheetHeader(tr("Video"))
+            val pref = app.store.settings.state.collectAsState().value
+            val quality = if (st.height > 0) "${st.height}p" else ""
+            val qualityLabel = if (pref.maxHeight == 0) listOf(tr("Auto"), quality).filter { it.isNotEmpty() }.joinToString(" · ") else quality
             SheetGroup(app) {
-            SheetRow(Sym.HighQuality.outline, tr("Quality"), (if (st.height > 0) "${st.height}p" else tr("Auto")) + codecName(codec).let { if (it.isEmpty()) "" else " · $it" }) { page = "q" }
-            if (families.size > 1) SheetRow(Sym.Tune.outline, tr("Video codec"), codecName(codec).ifEmpty { tr("Auto") }) { page = "k" }
-            if (YouTube.methods.isNotEmpty()) {
-                SheetRow(Sym.Tune.outline, tr("Playback method"), methodName(app.store.settings.state.collectAsState().value.playMethod) +
-                    (pb.stream?.client?.let { c -> if (app.store.settings.value.playMethod.isEmpty() && c.isNotEmpty()) " · " + methodName(c) else "" } ?: "")) { page = "m" }
-            }
-            if (st.audioTracks.size > 1) {
-                SheetRow(Sym.VolumeUp.outline, tr("Audio track"), st.audioTracks.firstOrNull { it.first == st.audioTrack }?.second ?: "") { page = "a" }
-            }
-            if (app.platform.name == "android") {
-                val ambient = app.store.settings.state.collectAsState().value.ambient
-                SheetRow(Sym.BrightnessMedium.outline, tr("Ambient mode"), tr(if (ambient) "On" else "Off")) {
-                    app.store.settings.update { it.copy(ambient = !ambient) }
+                SheetRow(Sym.HighQuality.outline, tr("Quality"), qualityLabel) { page = "q" }
+                SheetRow(Sym.Speed.outline, "Playback speed", if (st.speed == 1f) "Normal" else "${st.speed}×") { page = "s" }
+                if (!pb.stream?.captions.isNullOrEmpty()) {
+                    SheetRow(Sym.ClosedCaption.fill, tr("Captions"), st.captions?.name ?: tr("Off")) { page = "c" }
                 }
+                if (st.audioTracks.size > 1) {
+                    SheetRow(Sym.VolumeUp.outline, tr("Audio track"), st.audioTracks.firstOrNull { it.first == st.audioTrack }?.second.orEmpty()) { page = "a" }
+                }
+                if (!pb.music) SheetRow(Sym.QueueMusic.outline, "Queue", "${pb.queue.size}") { app.queueOpen = true; dismiss() }
+                if (app.fullscreen && app.platform.touch) SheetRow(Sym.Lock, "Lock controls", "") {
+                    app.playerLocked = true
+                    dismiss()
+                }
+                SheetRow(Sym.Settings.outline, "More controls", "") { page = "more" }
             }
-            if (!app.playback.stream?.captions.isNullOrEmpty()) {
-                SheetRow(Sym.ClosedCaption.fill, tr("Captions"), st.captions?.let { c -> st.captionsTranslated?.let { l -> tr("Auto-translate") + " (" + langName(l) + ")" } ?: c.name } ?: tr("Off")) { page = "c" }
-                if (!pb.music && !app.platform.tv) SheetRow(Sym.Transcript.outline, tr("Transcript"), "") { pb.transcriptAsked = true; dismiss() }
-            }
-            }
-            SheetHeader(tr("Playback"))
+        }
+        "more" -> {
+            val pb = app.playback
+            val pref = app.store.settings.state.collectAsState().value
+            SheetRow(Sym.ArrowBack.outline, tr("Back"), "") { page = "" }
             SheetGroup(app) {
-            SheetRow(Sym.Speed.outline, tr("Speed"), if (st.speed == 1f) tr("Normal") else "${st.speed}x") { page = "s" }
-            SheetRow(Sym.Replay.outline, tr("Loop video"), tr(if (pb.loop) "On" else "Off")) { pb.loopVideo(!pb.loop); dismiss() }
-            SheetRow(Sym.SwapVert.outline, tr("A-B repeat"), when {
-                pb.abB > 0 -> durationMs(pb.abA) + "–" + durationMs(pb.abB)
-                pb.abA >= 0 -> "A " + durationMs(pb.abA)
-                else -> tr("Off")
-            }) { pb.abStep(); dismiss() }
-            SheetRow(Sym.WatchLater.outline, tr("Sleep timer"), when {
-                pb.sleepAt == Playback.END -> tr("End of video")
-                pb.sleepAt > 0 -> tr("{n} min left").replace("{n}", "${((pb.sleepAt - Sys.nowMs()) / 60_000 + 1)}")
-                else -> tr("Off")
-            }) { page = "t" }
-            if (player.canSound) {
-                val ss = app.store.settings.state.collectAsState().value
-                SheetRow(Sym.Tune.outline, tr("Sound & equalizer"), when {
-                    ss.eqOn && (pb.music || ss.soundVideo) -> tr(presetName(presetOf(eqGains(ss))))
-                    ss.soundNorm -> tr("Loudness matching")
+                SheetRow(Sym.Replay.outline, tr("Loop video"), tr(if (pb.loop) "On" else "Off")) { pb.loopVideo(!pb.loop) }
+                if (pref.enableABRepeat) SheetRow(Sym.SwapVert.outline, "A–B repeat", when {
+                    pb.abB > 0 -> durationMs(pb.abA) + "–" + durationMs(pb.abB)
+                    pb.abA >= 0 -> "A " + durationMs(pb.abA)
                     else -> tr("Off")
-                }) { pb.soundOpen = true; dismiss() }
+                }) { pb.abStep(); dismiss() }
+                SheetRow(Sym.WatchLater.outline, tr("Sleep timer"), if (pb.sleepAt == 0L) tr("Off") else tr("On")) { page = "t" }
+                if (player.canSound) {
+                    SheetRow(Sym.VolumeUp.outline, "Stable volume", tr(if (pref.soundNorm) "On" else "Off")) {
+                        app.store.settings.update { it.copy(soundNorm = !it.soundNorm) }
+                    }
+                    SheetRow(Sym.Tune.outline, tr("Sound & equalizer"), "") { pb.soundOpen = true; dismiss() }
+                }
+                if (!pb.music && !app.platform.tv && !pb.stream?.captions.isNullOrEmpty())
+                    SheetRow(Sym.Transcript.outline, tr("Transcript"), "") { pb.transcriptAsked = true; dismiss() }
+                if (pb.stream?.video?.map { it.codecFamily }?.distinct().orEmpty().size > 1)
+                    SheetRow(Sym.Tune.outline, tr("Video codec"), codecName(pref.codec).ifEmpty { tr("Auto") }) { page = "k" }
+                if (YouTube.methods.isNotEmpty())
+                    SheetRow(Sym.Tune.outline, tr("Playback method"), methodName(pref.playMethod)) { page = "m" }
+                SheetRow(Sym.Bolt.outline, tr("Stats for nerds"), "") { page = "n" }
             }
-            }
-            SheetHeader(tr("More"))
-            SheetGroup(app) {
-            SheetRow(Sym.Bolt.outline, tr("Stats for nerds"), "") { page = "n" }
-            }
-            Spacer(Modifier.height(8.dp))
         }
         "k" -> {
             val now = app.store.settings.value.codec

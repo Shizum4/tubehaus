@@ -282,7 +282,14 @@ fun Thumb(v: Video, app: AppState, modifier: Modifier = Modifier, rounded: Int =
             Img(art, Modifier.fillMaxSize().graphicsLayer { scaleX = 2.2f; scaleY = 2.2f }.blur(28.dp))
             Box(Modifier.fillMaxSize().background(Color(0x33000000)))
             Img(art, Modifier.fillMaxHeight().aspectRatio(1f).align(Alignment.Center))
-        } else Img(v.thumb, Modifier.fillMaxSize())
+        } else {
+            var failed by remember(v.id) { mutableStateOf(false) }
+            AsyncImage(
+                if (failed) v.thumb else "https://i.ytimg.com/vi/${v.id}/sddefault.jpg",
+                null, Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant),
+                contentScale = ContentScale.Crop, onError = { failed = true },
+            )
+        }
         // DeArrow's frame laid over YouTube's picture: it shows once it has loaded, and not at all if it can't
         val sec = branded(v, app)?.timeSec?.takeIf { app.store.settings.value.dearrowThumbs && !v.live }
         if (sec != null) AsyncImage(DeArrow.thumbUrl(v.id, sec), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
@@ -323,7 +330,7 @@ fun VideoMenu(v: Video, app: AppState, extra: List<Pair<String, () -> Unit>> = e
             DropdownMenuItem(text = { Text(tr("Save to playlist")) }, leadingIcon = { Icon(Sym.PlaylistPlay.outline, null) }, onClick = { open = false; pick = true })
             // while a video plays: line this one up after it (#59)
             val pb = app.playback
-            if (pb.video != null && !pb.music && pb.video?.id != v.id) {
+            if (!pb.music && pb.video?.id != v.id) {
                 DropdownMenuItem(text = { Text(tr("Play next")) }, leadingIcon = { Icon(Sym.PlayCircle.outline, null) }, onClick = { open = false; pb.queueNext(v); app.toast(tr("Plays next")) })
                 DropdownMenuItem(text = { Text(tr("Add to queue")) }, leadingIcon = { Icon(Sym.QueueMusic.outline, null) }, onClick = { open = false; pb.queueAdd(v); app.toast(tr("Added to the queue")) })
             }

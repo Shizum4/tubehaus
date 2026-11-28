@@ -3,6 +3,7 @@ package app.tubehaus.engine
 /** Something in a list: a video, a channel or a playlist. */
 sealed interface Item { val id: String }
 
+@kotlinx.serialization.Serializable
 data class Video(
     override val id: String,
     val title: String,
@@ -111,6 +112,7 @@ fun loudnessIn(d: kotlinx.serialization.json.JsonElement?): Float? {
 
 fun latencyClass(s: String?): String? = s?.substringAfter("LATENCY_", "")?.takeIf { it.isNotEmpty() }
 
+@kotlinx.serialization.Serializable
 data class Caption(val lang: String, val name: String, val url: String, val auto: Boolean)
 
 /** What the player needs. URLs expire after a few hours ([expiresAt], epoch seconds). */

@@ -58,6 +58,13 @@ val Context.tube: TubeApp get() = applicationContext as TubeApp
 private const val RELEASE_KEY_SHA256 = "2d827d6ab148e56e3b45d6b84ec6e7cf8e36a4c6bb90babbb994f2fb7dfea595"
 
 class AndroidPlatform(private val app: Application) : Platform {
+    override fun keepDownloadsRunning() {
+        if (activity == null || DownloadService.running) return
+        runCatching {
+            androidx.core.content.ContextCompat.startForegroundService(app, Intent(app, DownloadService::class.java))
+        }
+    }
+
     override val name = "android"
     override val appVersion: String by lazy {
         app.packageManager.getPackageInfo(app.packageName, 0).versionName.orEmpty()
