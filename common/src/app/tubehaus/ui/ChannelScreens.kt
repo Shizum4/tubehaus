@@ -36,7 +36,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.PrimaryScrollableTabRow
+import androidx.compose.material3.SecondaryScrollableTabRow
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -87,6 +87,7 @@ private val ROW_TABS = setOf("playlists", "courses", "releases", "podcasts", "se
 @Composable
 fun ChannelScreen(app: AppState, id: String, name: String) {
     if (!app.kidsAllow(id)) { KidsBlocked(app); return }
+    val phone = LocalCompact.current
     var head by remember { mutableStateOf<ChannelPage?>(null) }
     // the open tab's params; null is the channel's first tab (Home)
     var tab by remember { mutableStateOf<String?>(null) }
@@ -96,6 +97,8 @@ fun ChannelScreen(app: AppState, id: String, name: String) {
     var about by remember { mutableStateOf(false) }
     val ctl = remember(id) { SelectionController() }
     head?.let { h -> if (about) ChannelAboutSheet(app, h) { about = false } }
+    fun closeSearch() { searching = false; query = null; draft = "" }
+    if (phone) BackHook(app, searching, ::closeSearch)
     val tabs = head?.tabs.orEmpty().filter { it.kind != "store" && !(app.noShorts && it.kind == "shorts") }
     val kind = when {
         query != null -> "search"
@@ -113,9 +116,9 @@ fun ChannelScreen(app: AppState, id: String, name: String) {
         return c
     }
     val header: @Composable () -> Unit = {
-        ChannelHeader(app, id, name, head, onAbout = { about = true }, onSelect = {})
+        ChannelHeader(app, id, name, head, onAbout = { about = true })
         if (searching) Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { searching = false; query = null; draft = "" }) { Icon(Sym.ArrowBack.outline, tr("Back")) }
+            IconButton(onClick = ::closeSearch) { Icon(Sym.ArrowBack.outline, tr("Back")) }
             OutlinedTextField(
                 draft, { draft = it }, singleLine = true,
                 placeholder = { Text(tr("Search this channel")) },
@@ -124,14 +127,32 @@ fun ChannelScreen(app: AppState, id: String, name: String) {
                 trailingIcon = { IconButton(onClick = { if (draft.isNotBlank()) query = draft.trim() }) { Icon(Sym.Search.outline, tr("Search")) } },
                 modifier = Modifier.weight(1f).padding(end = 8.dp),
             )
-        } else if (tabs.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically) {
-            val open = if (tab == null) 0 else tabs.indexOfFirst { it.params == tab }.coerceAtLeast(0)
-            // pills, the open one filled (the web 1.0's channel tabs)
-            Row(
-                Modifier.weight(1f).horizontalScroll(androidx.compose.foundation.rememberScrollState()).padding(start = 12.dp, top = 4.dp, bottom = 4.dp, end = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                tabs.forEachIndexed { i, t -> Chip(i == open, onClick = { pick(t) }, label = t.title) }
+        } else if (tabs.isNotEmpty() || (phone && head?.searchable == true)) Row(verticalAlignment = Alignment.CenterVertically) {
+            val openParams = tab ?: head?.tabs?.firstOrNull()?.params
+            val open = tabs.indexOfFirst { it.params == openParams }
+            if (phone && tabs.isNotEmpty()) {
+                SecondaryScrollableTabRow(
+                    selectedTabIndex = open.coerceAtLeast(0),
+                    modifier = Modifier.weight(1f),
+                    containerColor = MaterialTheme.colorScheme.background,
+                    edgePadding = 8.dp,
+                    indicator = {
+                        if (open >= 0) androidx.compose.material3.TabRowDefaults.SecondaryIndicator(
+                            Modifier.tabIndicatorOffset(open),
+                        )
+                    },
+                ) {
+                    tabs.forEachIndexed { i, t ->
+                        Tab(selected = i == open, onClick = { pick(t) }, text = { Text(t.title, maxLines = 1) })
+                    }
+                }
+            } else {
+                Row(
+                    Modifier.weight(1f).horizontalScroll(rememberScrollState()).padding(start = 12.dp, top = 4.dp, bottom = 4.dp, end = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    tabs.forEachIndexed { i, t -> Chip(i == open, onClick = { pick(t) }, label = t.title) }
+                }
             }
             if (head?.searchable == true) IconButton(onClick = { searching = true }) { Icon(Sym.Search.outline, tr("Search this channel")) }
         }
@@ -151,7 +172,7 @@ fun ChannelScreen(app: AppState, id: String, name: String) {
                     if (pager.items.isEmpty() && pager.error != null && head == null) Problem(pager.error!!) { scope.launch { pager.load() } }
                     else ItemGrid(
                         pager.items, app, loading = pager.loading, onEnd = { pager.loadMore() },
-                        rows = kind in ROW_TABS,
+                        rows = kind in ROW_TABS || (phone && (kind == "videos" || kind == "streams")),
                         header = {
                             Column {
                                 header()
@@ -169,22 +190,27 @@ private fun channelLink(id: String, handle: String) = "https://www.youtube.com/"
 
 /** banner, avatar, name, numbers, "...more", the link line, Subscribe and Share */
 @Composable
-private fun ChannelHeader(app: AppState, id: String, name: String, h: ChannelPage?, onAbout: () -> Unit, onSelect: () -> Unit) {
+private fun ChannelHeader(app: AppState, id: String, name: String, h: ChannelPage?, onAbout: () -> Unit) {
     val calm = app.store.settings.value.calm
+    val phone = LocalCompact.current
+    val title = h?.name?.ifBlank { name } ?: name
+    val share = { app.share(title, channelLink(id, h?.handle ?: "")) }
     Column {
-        // the banner rounded inside the page's margin, as on the web 1.0
         if (h != null && h.banner.isNotEmpty()) {
-            val phone = LocalCompact.current
-            Img(h.banner, Modifier.padding(start = if (phone) 12.dp else 24.dp, end = if (phone) 12.dp else 24.dp, top = if (phone) 8.dp else 16.dp)
-                .fillMaxWidth().aspectRatio(6.2f).clip(RoundedCornerShape(if (phone) 18.dp else 24.dp)))
+            Img(h.banner, Modifier.padding(horizontal = if (phone) 16.dp else 24.dp).padding(top = if (phone) 4.dp else 16.dp)
+                .fillMaxWidth().aspectRatio(if (phone) 5.4f else 6.2f).clip(RoundedCornerShape(if (phone) 12.dp else 24.dp)))
         }
         Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             Avatar(h?.avatar ?: "", 72)
             Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
-                Text(h?.name ?: name, fontSize = if (LocalCompact.current) 24.sp else 30.sp, lineHeight = if (LocalCompact.current) 30.sp else 36.sp,
+                Text(title, fontSize = if (phone) 24.sp else 30.sp, lineHeight = if (phone) 28.sp else 36.sp,
                     fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.6).sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                val line = listOf(h?.handle ?: "", if (calm) "" else h?.subsText ?: "", h?.videoCountText ?: "").filter { it.isNotEmpty() }
-                Text(line.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                val handle = h?.handle.orEmpty()
+                if (phone && handle.isNotEmpty()) Text(handle, style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val line = listOf(if (phone) "" else handle, if (calm) "" else h?.subsText.orEmpty(), h?.videoCountText.orEmpty()).filter { it.isNotEmpty() }
+                if (line.isNotEmpty()) Text(line.joinToString(" · "), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         }
         // the first line of the description and "...more", which opens everything about the channel
@@ -207,11 +233,30 @@ private fun ChannelHeader(app: AppState, id: String, name: String, h: ChannelPag
                 overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 6.dp).weight(1f, fill = false))
             if (h.linkMore.isNotEmpty()) Text(" " + h.linkMore, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
         }
-        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            SubscribeButton(id, h?.name ?: name, h?.avatar ?: "", app)
+        if (phone) {
+            var actions by remember { mutableStateOf(false) }
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                SubscribeButton(id, title, h?.avatar.orEmpty(), app, Modifier.weight(1f))
+                IconButton(onClick = { actions = true }) { Icon(Sym.MoreVert.outline, tr("More")) }
+            }
+            if (actions) ModalBottomSheet(onDismissRequest = { actions = false }) {
+                Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AutoSaveButton(app, id, Modifier.fillMaxWidth())
+                    ChannelDownloadActions(app, id, Modifier.fillMaxWidth())
+                    FilledTonalButton(onClick = { actions = false; share() }, modifier = Modifier.fillMaxWidth()) {
+                        Icon(Sym.Share.outline, null, Modifier.size(18.dp))
+                        Text(tr("Share"), modifier = Modifier.padding(start = 6.dp))
+                    }
+                }
+            }
+        } else Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            SubscribeButton(id, title, h?.avatar.orEmpty(), app)
             AutoSaveButton(app, id)
-            ChannelDownloadActions(app, id, onSelect)
-            FilledTonalButton(onClick = { app.share(h?.name ?: name, channelLink(id, h?.handle ?: "")) },
+            ChannelDownloadActions(app, id)
+            FilledTonalButton(onClick = share,
                 contentPadding = PaddingValues(horizontal = 14.dp), modifier = Modifier.height(36.dp)) {
                 Icon(Sym.Share.outline, null, Modifier.size(18.dp))
                 Text(tr("Share"), fontSize = 14.sp, modifier = Modifier.padding(start = 6.dp))

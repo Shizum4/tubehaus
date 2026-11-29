@@ -74,6 +74,7 @@ import app.tubehaus.rec.Learn
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -82,6 +83,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -230,6 +232,7 @@ private fun Controls(app: AppState, fullscreen: Boolean, sideGestures: Boolean) 
         return
     }
     val touch = app.platform.touch
+    val statusBarInsets = WindowInsets.statusBarsIgnoringVisibility
     val player = app.player
     val st by player.state.collectAsState()
     var shown by remember { mutableStateOf(true) }
@@ -427,7 +430,7 @@ private fun Controls(app: AppState, fullscreen: Boolean, sideGestures: Boolean) 
                         if (abs(to - lastTick) >= 5_000L) { lastTick = to; haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentFrequentTick) }
                     }
                 }
-                .pointerInput(touch, st.durationMs, w, dtap) {
+                .pointerInput(touch, st.durationMs, w, dtap, fullscreen, statusBarInsets) {
                     if (!touch) {
                         detectTapGestures(onTap = { bezelPlay = !playingNow; toggle(); bezelTick++ }, onDoubleTap = { app.setFull(!fullscreen) })
                         return@pointerInput
@@ -459,6 +462,7 @@ private fun Controls(app: AppState, fullscreen: Boolean, sideGestures: Boolean) 
                     }
                     awaitEachGesture {
                         val down = awaitFirstDown()
+                        if (fullscreen && down.position.y < statusBarInsets.getTop(this@pointerInput)) return@awaitEachGesture
                         val side = sideOf(down.position.x)
                         // in a run of jumps: the tap counts at once
                         if (dtap && side != 0 && jump?.first == side && down.uptimeMillis < runUntil) {
@@ -499,6 +503,7 @@ private fun Controls(app: AppState, fullscreen: Boolean, sideGestures: Boolean) 
                         else single(up.position)
                         // Update the overlay on release while still listening for a second tap to seek.
                         val second = withTimeoutOrNull(viewConfiguration.doubleTapTimeoutMillis) { awaitFirstDown() }
+                            ?.takeUnless { fullscreen && it.position.y < statusBarInsets.getTop(this@pointerInput) }
                         if (second == null) {
                             if (pauseOnTap) toggle()
                             return@awaitEachGesture
@@ -511,21 +516,20 @@ private fun Controls(app: AppState, fullscreen: Boolean, sideGestures: Boolean) 
                 // full screen on a phone: swipe up or down on the left for brightness, on the right for volume;
                 // beside the comments on a tablet the same, on the outer thirds (the middle still
                 // swipes the video down into the mini player)
-                // full screen: swipe down in the middle to leave it (#64)
-                .pointerInput(touch, fullscreen, sideGestures, swipe) {
+                .pointerInput(touch, fullscreen, sideGestures, swipe, statusBarInsets) {
                     if (!touch || !(fullscreen || (swipe && sideGestures))) return@pointerInput
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
+                        // The top edge belongs to the system bars even while they're hidden.
+                        if (fullscreen && down.position.y < statusBarInsets.getTop(this)) return@awaitEachGesture
                         val x = down.position.x
                         val middle = x in size.width / 3f..size.width * 2f / 3f
                         if (fullscreen && (middle || !swipe)) {
-                            val start = awaitVerticalTouchSlopOrCancellation(down.id) { c, _ -> c.consume() } ?: return@awaitEachGesture
-                            var pulled = 0f
-                            verticalDrag(start.id) { c -> pulled += c.position.y - c.previousPosition.y; c.consume() }
-                            if (pulled > 60.dp.toPx()) app.setFull(false)
+                            // Keep vertical drags from counting as taps on the player.
+                            awaitVerticalTouchSlopOrCancellation(down.id) { change, _ -> change.consume() }
                             return@awaitEachGesture
                         }
-                        if (!swipe || (!fullscreen && middle)) return@awaitEachGesture
+                        if (middle) return@awaitEachGesture
                         val kind = if (x < size.width / 2) "brightness" else "volume"
                         var level = (if (kind == "brightness") app.platform.brightness()?.let { perceived(it) } else app.platform.mediaVolume()) ?: return@awaitEachGesture
                         val start = awaitVerticalTouchSlopOrCancellation(down.id) { c, _ -> c.consume() } ?: return@awaitEachGesture

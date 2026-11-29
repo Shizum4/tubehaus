@@ -584,7 +584,8 @@ private fun TopBar(app: AppState, onMenu: (() -> Unit)? = null, page: Screen = a
             if (depth > 1) {
                 IconButton(onClick = { app.back() }) { Icon(Sym.ArrowBack.fill, tr("Back")) }
             }
-            if (!app.store.settings.value.hideLogo) Logo(Modifier.clickable { app.go(Screen.Home) })
+            val phoneChannel = LocalCompact.current && page is Screen.Channel
+            if (!phoneChannel && !app.store.settings.value.hideLogo) Logo(Modifier.clickable { app.go(Screen.Home) })
             // a computer: a search box in the middle of the bar, as on YouTube's website (a click opens search)
             if (!LocalCompact.current && !app.platform.touch && !app.platform.tv) {
                 val c = MaterialTheme.colorScheme

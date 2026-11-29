@@ -614,7 +614,7 @@ fun PlaylistRow(p: Playlist, app: AppState) {
 }
 
 @Composable
-fun SubscribeButton(cid: String, name: String, thumb: String, app: AppState) {
+fun SubscribeButton(cid: String, name: String, thumb: String, app: AppState, modifier: Modifier = Modifier) {
     // collected, so the button turns over the moment you press it (it used to wait for the page to reload)
     val subbed = cid in app.store.lib.state.collectAsState().value.subs
     // from the bright pill to the grey one (and back) in a short fade, not a jump
@@ -632,7 +632,7 @@ fun SubscribeButton(cid: String, name: String, thumb: String, app: AppState) {
         },
         colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = bg, contentColor = fg),
         contentPadding = PaddingValues(horizontal = 18.dp),
-        modifier = Modifier.height(40.dp).graphicsLayer { scaleX = pop.value; scaleY = pop.value },
+        modifier = modifier.height(40.dp).graphicsLayer { scaleX = pop.value; scaleY = pop.value },
     ) { Text(tr(if (subbed) "Subscribed" else "Subscribe"), fontSize = 14.sp, fontWeight = FontWeight.Bold) }
 }
 

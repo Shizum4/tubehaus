@@ -50,6 +50,8 @@ class Playback(private val app: AppState) {
     /** videos to play after this one (a playlist you started) */
     var queue by mutableStateOf<List<Video>>(emptyList())
         private set
+    private data class PreviousVideo(val video: Video, val advancedManualQueue: Boolean)
+    private val previousVideos = ArrayDeque<PreviousVideo>()
     /** a video ended on its own: the one about to start, counted down on the player (5 s) */
     var upNext by mutableStateOf<Video?>(null)
     private var upNextJob: Job? = null
@@ -277,6 +279,14 @@ class Playback(private val app: AppState) {
     }
 
     fun open(v: Video, newQueue: List<Video> = emptyList(), startSec: Long? = null, title: String? = null, all: List<Video>? = null) {
+        val current = video
+        if (!music && current != null && current.id != v.id) {
+            previousVideos.addLast(PreviousVideo(current, ownQueue && queue.any { it.id == v.id }))
+        }
+        openInList(v, newQueue, startSec, title, all)
+    }
+
+    private fun openInList(v: Video, newQueue: List<Video>, startSec: Long?, title: String?, all: List<Video>?) {
         val before = round
         openVideo(v, newQueue, startSec, asSong = false)
         val replaced = round !== before
@@ -528,6 +538,7 @@ class Playback(private val app: AppState) {
         job?.cancel()
         player.stop()
         video = null; stream = null; details = null; error = null; errorAge = false; queue = emptyList(); ownQueue = false
+        previousVideos.clear()
         round = emptyList(); loopList = false
         segments = emptyList(); skippable = null; justSkipped = null
         music = false; songs = emptyList(); songAt = 0; radio = false; abA = -1L; abB = -1L
@@ -536,8 +547,7 @@ class Playback(private val app: AppState) {
     fun skipNext() {
         if (music) { if (songAt + 1 < songs.size) playSongAt(songAt + 1) else if (repeat == 1 && songs.isNotEmpty()) playSongAt(0); return }
         val n = next ?: return
-        open(n, rest(n))
-        if (app.current is Screen.Watch) app.stack[app.stack.size - 1] = Screen.Watch(n.id)
+        goNext(n)
     }
 
     // ------------------------------------------------------------------ speed per channel
@@ -577,6 +587,7 @@ class Playback(private val app: AppState) {
     /** plays [list] from [at] as music; [radio]: when it runs low, songs like the last one are added */
     fun playSongs(list: List<Song>, at: Int = 0, radio: Boolean = false, shuffled: Boolean = false) {
         if (list.isEmpty()) return
+        previousVideos.clear()
         var l = list
         var i = at.coerceIn(0, list.size - 1)
         if (shuffled) { val first = l[i]; l = listOf(first) + (l - first).shuffled(); i = 0 }
@@ -599,9 +610,30 @@ class Playback(private val app: AppState) {
     }
 
     fun previous() {
-        if (!music) { player.seekTo(0); return }
-        // as music players do: a song more than a few seconds in starts over, else the one before
-        if (player.state.value.positionMs > 4000 || songAt == 0) player.seekTo(0) else playSongAt(songAt - 1)
+        if (music) {
+            // A song more than a few seconds in starts over, otherwise play the one before it.
+            if (player.state.value.positionMs > 4000 || songAt == 0) player.seekTo(0) else playSongAt(songAt - 1)
+            return
+        }
+        val current = video ?: return
+        val entry = previousVideos.removeLastOrNull()
+        if (entry == null) {
+            cancelUpNext()
+            player.seekTo(0)
+            return
+        }
+        cancelUpNext()
+        val previous = entry.video
+        val keepOwnQueue = ownQueue || entry.advancedManualQueue
+        val sameList = round.any { it.id == previous.id } && round.any { it.id == current.id }
+        val remaining = when {
+            sameList || entry.advancedManualQueue -> listOf(current) + queue.filterNot { it.id == current.id }
+            keepOwnQueue -> queue
+            else -> emptyList()
+        }
+        openInList(previous, remaining, startSec = null, title = null, all = null)
+        if (keepOwnQueue) ownQueue = queue.isNotEmpty()
+        if (app.current is Screen.Watch) app.stack[app.stack.lastIndex] = Screen.Watch(previous.id)
     }
 
     fun toggleShuffle() {

@@ -74,7 +74,7 @@ private suspend fun autoSaveOnce(app: AppState) {
 
 /** on a channel's page, beside Subscribe */
 @Composable
-fun AutoSaveButton(app: AppState, cid: String) {
+fun AutoSaveButton(app: AppState, cid: String, modifier: Modifier = Modifier) {
     if (!app.platform.canDownload || cid.isEmpty()) return
     val on = cid in app.store.settings.state.collectAsState().value.autoSave
     val content: @Composable () -> Unit = {
@@ -83,16 +83,16 @@ fun AutoSaveButton(app: AppState, cid: String) {
         Text(if (on) tr("Saving new videos") else tr("Save new videos"))
     }
     if (on) FilledTonalButton(onClick = { app.setAutoSave(cid, false); app.toast(tr("New videos won't be saved anymore")) },
-        contentPadding = PaddingValues(horizontal = 14.dp), modifier = Modifier.height(36.dp)) { content() }
+        contentPadding = PaddingValues(horizontal = 14.dp), modifier = modifier.height(36.dp)) { content() }
     else FilledTonalButton(onClick = { app.setAutoSave(cid, true); app.toast(tr("New videos from this channel will be saved to watch offline")) },
-        contentPadding = PaddingValues(horizontal = 14.dp), modifier = Modifier.height(36.dp)) { content() }
+        contentPadding = PaddingValues(horizontal = 14.dp), modifier = modifier.height(36.dp)) { content() }
 }
 
 @Composable
-fun ChannelDownloadActions(app: AppState, channelId: String, onSelect: () -> Unit) {
+fun ChannelDownloadActions(app: AppState, channelId: String, modifier: Modifier = Modifier) {
     if (!app.platform.canDownload || channelId.isEmpty()) return
     var confirmAll by androidx.compose.runtime.remember(channelId) { androidx.compose.runtime.mutableStateOf(false) }
-    FilledTonalButton(onClick = { confirmAll = true }) { Text("Save all videos") }
+    FilledTonalButton(onClick = { confirmAll = true }, modifier = modifier) { Text("Save all videos") }
     if (confirmAll) AlertDialog(
         onDismissRequest = { confirmAll = false },
         title = { Text("Save all videos?") },
