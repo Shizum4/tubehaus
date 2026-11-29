@@ -22,6 +22,7 @@ object ServerVideo {
     @Volatile private var auth: String? = null
 
     val on get() = base.isNotEmpty()
+    val address get() = base
 
     /** from Settings: the server's address and its login (empty when it has none) */
     @OptIn(ExperimentalEncodingApi::class)

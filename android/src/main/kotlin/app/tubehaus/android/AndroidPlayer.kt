@@ -232,15 +232,17 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
                 // once per video and few minutes: links refused again right away (a TV answer whose start ad
                 // still holds them, a blocked address) would otherwise load, fail and load again for ever (#101)
                 val now = android.os.SystemClock.elapsedRealtime()
-                if (error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS && (refreshedId != s.id || now - refreshedAt > 180_000L)) {
+                // links from the PC server stop answering once off Tailscale (another VPN): fetch them again, from here
+                val serverGone = s.client.startsWith("server") && error.errorCode in listOf(
+                    PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED, PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT)
+                if ((error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS || serverGone) && (refreshedId != s.id || now - refreshedAt > 180_000L)) {
+                    app.tubehaus.ui.Streams.forget(s.id)
                     refreshedId = s.id; refreshedAt = now
                     val pos = lastSeekMs?.takeIf { now - lastSeekAt < 15_000L } ?: exo.currentPosition
                     val play = exo.playWhenReady
                     scope.launch {
-                        runCatching {
-                            if (app.tubehaus.engine.ServerVideo.on) app.tubehaus.engine.ServerVideo.stream(s.id)
-                            else YouTube.stream(s.id)
-                        }.onSuccess { fresh ->
+                        // server first when it answers, else this device (YouTube.stream does both)
+                        runCatching { YouTube.stream(s.id) }.onSuccess { fresh ->
                             if (stream === s) load(fresh, opts.copy(startMs = pos, autoplay = play))
                         }
                     }

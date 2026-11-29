@@ -76,7 +76,7 @@ object YouTube {
         }
         // a test build that plays everything the SABR way (TUBEHAUS_SABR_ONLY / -PsabrOnly): no other client, no server
         if (Sabr.only && Sabr.available) return sabr(id)
-        if (!ServerVideo.on) return liveOr(id, device(id))
+        if (!ServerVideo.on || !serverReachable()) return liveOr(id, device(id))
         return try {
             liveOr(id, ServerVideo.stream(id))
         } catch (e: YtError) {
@@ -84,6 +84,30 @@ object YouTube {
             // and when it can't either, the server's reason is the one worth showing
             try { liveOr(id, device(id)) } catch (x: Exception) { if (x is kotlinx.coroutines.CancellationException) throw x; throw e }
         }
+    }
+
+    @Volatile private var serverAt = ""
+    @Volatile private var serverOkAt = 0L
+    @Volatile private var serverDownAt = 0L
+    private val probe by lazy {
+        Net.client.newBuilder().connectTimeout(2, java.util.concurrent.TimeUnit.SECONDS)
+            .callTimeout(4, java.util.concurrent.TimeUnit.SECONDS).retryOnConnectionFailure(false).build()
+    }
+
+    /**
+     * The PC server answers from here. Off Tailscale and the home Wi-Fi (another VPN, mobile data) it can't, and
+     * waiting on it (three tries, 15 s each) held every video back by most of a minute before this device asked
+     * YouTube itself. Any HTTP answer counts. Looked at again after 30 s either way.
+     */
+    private suspend fun serverReachable(): Boolean = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        val b = ServerVideo.address
+        val now = System.currentTimeMillis()
+        if (b != serverAt) { serverAt = b; serverOkAt = 0; serverDownAt = 0 }
+        if (now - serverOkAt < 30_000) return@withContext true
+        if (now - serverDownAt < 30_000) return@withContext false
+        val ok = runCatching { probe.newCall(okhttp3.Request.Builder().url("$b/api/p/health").build()).execute().use { true } }.getOrDefault(false)
+        if (ok) serverOkAt = now else serverDownAt = now
+        ok
     }
 
     @Volatile private var warming = false
