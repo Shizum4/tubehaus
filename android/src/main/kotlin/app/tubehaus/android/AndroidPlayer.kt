@@ -40,6 +40,7 @@ import androidx.media3.common.text.CueGroup
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.util.Util
 import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.source.LoadEventInfo
@@ -97,7 +98,18 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
             ctx.packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
     }
 
-    private val dataSource = DefaultDataSource.Factory(ctx, OkHttpDataSource.Factory(Net.client))
+    /**
+     * The DASH manifests [item] builds, by the short `hikari-dash:` uri the media item carries instead of the manifest.
+     * The media session copies that uri into the system's media metadata, and System UI reads it on every state change:
+     * a whole manifest there overflowed its Binder buffer, crash-looped it and sent the phone to safe mode.
+     */
+    private val manifests: MutableMap<String, String> = java.util.Collections.synchronizedMap(object : LinkedHashMap<String, String>() {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>) = size > 4
+    })
+
+    private val dataSource = ResolvingDataSource.Factory(DefaultDataSource.Factory(ctx, OkHttpDataSource.Factory(Net.client))) { spec ->
+        manifests[spec.uri.toString()]?.let { spec.withUri(Uri.parse(it)) } ?: spec
+    }
 
     /**
      * The memory this app may use. The read-ahead lives there: ExoPlayer's usual ~130 MB of video is more than a
@@ -348,8 +360,9 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
                 val best = if (opts.codec.isNotEmpty()) order else codecs.sortedByDescending { c -> s.video.filter { it.codecFamily == c && it.indexRange != null && decodes(it) }.maxOfOrNull { it.height } ?: 0 }
                 Dash.manifest(s, best, plays = ::decodes)
             }
-            b.setUri("data:application/dash+xml;base64," + Base64.encodeToString(mpd.toByteArray(), Base64.NO_WRAP))
-                .setMimeType(MimeTypes.APPLICATION_MPD)
+            val key = "hikari-dash:${s.id}"
+            manifests[key] = "data:application/dash+xml;base64," + Base64.encodeToString(mpd.toByteArray(), Base64.NO_WRAP)
+            b.setUri(key).setMimeType(MimeTypes.APPLICATION_MPD)
         }
         loadedCaption?.let { c ->
             b.setSubtitleConfigurations(
