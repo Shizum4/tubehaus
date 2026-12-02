@@ -8938,6 +8938,8 @@ class Server(ThreadingHTTPServer):
     allowed_peer = ""
 
     def verify_request(self, request, client_address):
+        if self.allowed_peer == "private":   # any home-network or Tailscale device (no accounts: keep it off public IPs)
+            return _private_peer(client_address[0])
         return not self.allowed_peer or client_address[0] == self.allowed_peer
 
     BUSY = b'{"error": "This server is busy right now. Try again soon"}'
@@ -8977,12 +8979,14 @@ if __name__ == "__main__":
     with Server(BIND, H) as local:
         tail_bind = env("HIKARI_TAIL_BIND", "")
         tail_peer = env("HIKARI_TAIL_PEER", "")
-        if tail_bind and tail_peer:
+        for addr in (a.strip() for a in tail_bind.split(",") if tail_peer):   # e.g. the Tailscale IP,the LAN IP
+            if not addr:
+                continue
             try:
-                phone = Server((tail_bind, BIND[1]), H)
+                phone = Server((addr, BIND[1]), H)
             except OSError as ex:
-                log("start", "Phone listener unavailable: %s" % ex, every=0)
+                log("start", "Phone listener on %s unavailable: %s" % (addr, ex), every=0)
             else:
                 phone.allowed_peer = tail_peer
-                threading.Thread(target=phone.serve_forever, name="phone-sync", daemon=True).start()
+                threading.Thread(target=phone.serve_forever, name="phone-sync " + addr, daemon=True).start()
         local.serve_forever()
