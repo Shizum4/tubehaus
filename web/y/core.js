@@ -270,7 +270,7 @@ export function videoMenu(anchor, v, ctx = {}, point) {
     if (a === "save") saveDialog(v);
     if (a === "dl") downloadDialog(v);
     if (a === "share") shareDialog(v);
-    if (a === "cast") import("./cast.js").then((m) => m.castTo(v, anchor));
+    if (a === "cast") import("./cast.js").then((m) => m.castTo(v));
     if (a === "chan") navigate(`/channel/${v.authorId}`);
     if (a === "hide") {
       state.hidden.add(v.id);

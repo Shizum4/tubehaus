@@ -1958,5 +1958,8 @@ html:not(.tv) .grow .gic { background: none; width: 26px; height: 26px; color: v
 .sx-list button span:not(.sx-chevron) { flex: 1; }
 .sx-chevron { font-size: 22px; color: var(--fg2); }
 .hikari-music-sync-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.connect-devices { padding: 8px 16px 16px; display: grid; gap: 12px; }
+.connect-devices section { display: grid; gap: 8px; }
+.connect-devices section > div { display: flex; flex-wrap: wrap; gap: 8px; }
 .sx-list button:hover, .sx-list button:focus-visible { background: var(--hover); }
 .sx-index [hidden] { display: none !important; }

@@ -1557,8 +1557,9 @@ class HouseholdAccounts(unittest.TestCase):
 
     def test_casting_stays_within_an_account(self):
         self.as_user("hh_tvowner")
-        ts.cast_wait({"id": "tv-living-room", "name": "TV", "tv": "1"})
-        self.assertIn("tv-living-room", [x["id"] for x in ts.cast_devices()["devices"]])
+        ts.cast_wait({"id": "tv-living-room", "name": "TV", "tv": "1", "video": "aaaaaaaaaaa", "position": "17"})
+        device = next(x for x in ts.cast_devices()["devices"] if x["id"] == "tv-living-room")
+        self.assertEqual(device["now"], {"id": "aaaaaaaaaaa", "position": 17})
         self.as_user("hh_other")
         self.assertNotIn("tv-living-room", [x["id"] for x in ts.cast_devices()["devices"]])
         code, _ = ts.cast_send({"to": "tv-living-room", "cmd": {"type": "toggle"}})

@@ -917,9 +917,11 @@ export function settingsPage(page) {
       ${row("Android releases", '<button class="pill hikari-update">Check release</button> <a class="pill" href="https://github.com/Shizum4/hikari-updates/releases" target="_blank" rel="noopener noreferrer">Release history</a>', '<span class="hikari-update-status" role="status">Checking the signed release feed…</span>')}
       ${row("Desktop website", "", "Served from your PC. Reload this page after a desktop update.")}
     `],
+    ["language", "globe", langLabel(), `
+      ${row(langLabel(), sel("lang", [["auto", $t("자동 (브라우저 언어)")], ...LANGS]))}
+    `],
     ["look", "dark", $t("모양"), `
       ${row("Animation speed", sel("motion", [["system", "Follow device"], ["reduced", "Reduce motion"], ["normal", "Normal"], ["fast", "Fast"]]))}
-      ${row(langLabel(), sel("lang", [["auto", $t("자동 (브라우저 언어)")], ...LANGS]))}
       ${row($t("테마"), sel("theme", [["system", "System"], ["light", "Light"], ["dark", "Dark"], ["amoled", "AMOLED"]]), "Follow your device or pick a fixed appearance")}
       ${row("Accent color", `<div class="hikari-swatches" role="radiogroup" aria-label="Accent color">${ACCENTS.map(([id, label, light, dark]) =>
         `<label><input type="radio" data-k="accentName" name="hikari-accent" value="${id}" ${S.accentName === id ? "checked" : ""}><i style="--sample:${dark}"></i><span>${label}</span></label>`).join("")}</div>`, "", "wide")}

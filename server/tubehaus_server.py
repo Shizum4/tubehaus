@@ -6456,7 +6456,7 @@ def _cast_id(v):
 def cast_devices():
     now = time.time()
     with cast_cond:
-        return {"devices": [{"id": k, "name": d["name"], "tv": d["tv"]}
+        return {"devices": [{"id": k, "name": d["name"], "tv": d["tv"], "now": d.get("now")}
                             for k, d in cast_devs.items() if now - d["seen"] < 75 and d.get("u") == _uid()]}   # only your own screens
 
 
@@ -6505,6 +6505,12 @@ def cast_wait(qs):
         return {"error": "bad id"}
     name = str(qs.get("name") or "Device")[:40]
     tv = qs.get("tv") == "1"
+    current = str(qs.get("video") or "")
+    try:
+        position = max(0, min(7 * 86400, int(qs.get("position", 0))))
+    except (ValueError, TypeError):
+        position = 0
+    playing = {"id": current, "position": position} if re.fullmatch(r"[A-Za-z0-9_-]{11}", current) else None
     try:
         since = int(qs.get("since", "-1"))
     except ValueError:
@@ -6513,7 +6519,7 @@ def cast_wait(qs):
     with cast_cond:
         if did in cast_devs and cast_devs[did].get("u") != _uid() and time.time() - cast_devs[did]["seen"] < 75:   # someone else's screen, still on
             return {"error": "bad id"}
-        cast_devs[did] = {"name": name, "tv": tv, "seen": time.time(), "u": _uid()}
+        cast_devs[did] = {"name": name, "tv": tv, "seen": time.time(), "u": _uid(), "now": playing}
         if since < 0 or since > cast_state["seq"]:   # first connection or server restart
             return {"seq": cast_state["seq"], "cmds": []}
         while True:

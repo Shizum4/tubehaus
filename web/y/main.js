@@ -300,7 +300,7 @@ $("#acct").onclick = () => {
     <div class="acct-h">${icon("account")}<div><b>${esc(profile?.name || "You")}</b><span>${$t("내 라이브러리")}</span></div></div>
     <div class="profile-actions">${sign}${edit}
       ${row("you", "libr", $t("내 페이지"))}${row("history", "history", $t("시청 기록"))}${row("subs", "subs", $t("구독 관리"))}
-      ${row("lang", "globe", langLabel())}${row("settings", "gear", $t("설정"))}${row("keys", "keyboard", $t("단축키"))}
+      ${row("lang", "globe", langLabel())}${row("keys", "keyboard", $t("단축키"))}${row("settings", "gear", $t("설정"))}
     </div>`, { cls: "profile-dialog" });
   const actions = {
     login: toGate, you: () => navigate("/feed/you"), profile: editProfile, history: () => navigate("/feed/history"),

@@ -2,7 +2,7 @@
 // No Chromecast needed - only our own server.
 import { $t } from "./i18n.js";
 import { lib, settings, local, toast, esc } from "./util.js";
-import { player, navigate, popup, mi, known, queue } from "./core.js";
+import { player, navigate, dialog, known, queue } from "./core.js";
 
 const UA = navigator.userAgent;
 export const deviceId = local.get("devId", null) || (() => {
@@ -30,6 +30,10 @@ export function startReceiver() {
     if (!receiving()) { running = false; return; }
     try {
       const q = new URLSearchParams({ id: deviceId, since, name: deviceName(), tv: isTVPage() ? "1" : "0" });
+      if (player.info?.videoId) {
+        q.set("video", player.info.videoId);
+        q.set("position", Math.floor(player.video.currentTime || 0));
+      }
       const r = await fetch(`/api/p/yt/cast/wait?${q}`, { credentials: "same-origin", cache: "no-store" });
       if (r.status === 401) { running = false; return; }     // session expired: start again after the next login
       const d = await r.json();
@@ -59,15 +63,11 @@ function run(cmd, from) {
 }
 
 // ---------------------------------------------------------------- sending side
-export async function castTo(v, anchor, upcoming) {
+export async function castTo(v, upcoming) {
   let list = [];
   try { list = (await lib("cast/devices", { quiet: true })).devices.filter((d) => d.id !== deviceId); } catch { }
-  if (!list.length) {
-    toast($t("받을 수 있는 TV가 없어요 · TV에서 튜브하우스를 켜 두세요"), null, null, 6000);
-    return;
-  }
   list.sort((a, b) => b.tv - a.tv);
-  const go = async (dev) => {
+  const move = async (dev, separate) => {
     const here = player.info?.videoId === v.id;
     const t = here ? Math.floor(player.video.currentTime) : 0;
     const items = queue.get();
@@ -77,12 +77,30 @@ export async function castTo(v, anchor, upcoming) {
     try {
       await lib("cast/send", { method: "POST", body: { to: dev.id, from: deviceName(), cmd } });
     } catch (e) { toast(e.message); return; }
-    if (here && player.info?.videoId === v.id) player.video.pause();
+    if (!separate && here && player.info?.videoId === v.id) player.video.pause();
     remote(dev);
   };
-  if (list.length === 1 || !anchor) return go(list[0]);
-  popup(anchor, `<div class="mi" style="pointer-events:none;color:var(--fg2)">${$t("어디로 보낼까요?")}</div>` +
-    list.map((d, i) => mi("d" + i, "tv", esc(d.name) + (d.tv ? "" : $t(" (화면)")))).join(""), (a) => go(list[+a.slice(1)]));
+  const { box, close } = dialog(`<div class="dh"><b>Hikari Connect</b><button aria-label="Close" data-close>×</button></div>
+    <div class="connect-devices">${receiving() ? "" : '<button class="pill" data-receive>Receive on this device</button>'}
+    ${list.length ? list.map((dev, i) => `<section><b>${esc(dev.name)}</b><div>
+      <button class="pill" data-connect="${i}" data-mode="move">Move to device</button>
+      <button class="pill" data-connect="${i}" data-mode="separate">Watch separately</button>
+      ${dev.now?.id ? `<button class="pill" data-connect="${i}" data-mode="here">Move here</button>` : ""}
+    </div></section>`).join("") : "<p>Open Hikari and enable reception on another device connected to this server.</p>"}</div>`, { cls: "narrow" });
+  box.querySelector("[data-receive]")?.addEventListener("click", (event) => {
+    settings.castReceive = true;
+    startReceiver();
+    event.currentTarget.remove();
+  });
+  box.querySelectorAll("[data-connect]").forEach((button) => button.onclick = async () => {
+    const dev = list[Number(button.dataset.connect)];
+    close();
+    if (button.dataset.mode !== "here") return move(dev, button.dataset.mode === "separate");
+    try {
+      await lib("cast/send", { method: "POST", body: { to: dev.id, from: deviceName(), cmd: { type: "stop" } } });
+      run({ type: "play", id: dev.now.id, t: dev.now.position }, dev.name);
+    } catch (e) { toast(e.message); }
+  });
 }
 // after sending: a toast that can pause / resume the TV
 function remote(dev) {
