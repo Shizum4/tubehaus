@@ -326,6 +326,24 @@ class YouTubeAccount(unittest.TestCase):
         ts._yt_account_action(owner, {"action": "unlink"})
 
 
+class LocalMusicSync(unittest.TestCase):
+    def test_mixed_playlist_keeps_nonmusic_tracks_on_their_original_side(self):
+        remote_id = "music_playlist"
+        local_id = ts._music_bridge_playlist_id(remote_id)
+        local_music = ts._yt_meta({"id": "musicvideo1", "title": "Local song"})
+        regular_video = ts._yt_meta({"id": "normalvideo", "title": "Regular video"})
+        remote_music = {"source": "yt", "id": "musicvideo2", "title": "Remote song", "artist": "", "duration": 45}
+        other_provider = {"source": "sc", "id": "123", "title": "From SoundCloud"}
+        local = {local_id: {"title": "Mix", "items": [regular_video, local_music]}}
+        remote = {remote_id: {"name": "Mix", "items": [remote_music, other_provider], "keepInSync": False, "at": 1}}
+        known = {"musicvideo1": True, "musicvideo2": True, "normalvideo": False}
+        changes, incoming = ts._music_bridge_playlist_changes(local, remote, {}, known, 2)
+
+        self.assertEqual(set(changes), {remote_id})
+        self.assertEqual([track["id"] for track in changes[remote_id]["items"]], ["musicvideo2", "123", "musicvideo1"])
+        self.assertEqual(incoming[remote_id][3], [remote_music])
+
+
 class ShortsRecommender(unittest.TestCase):
     CAT, DOG = "UC" + "c" * 22, "UC" + "d" * 22
 

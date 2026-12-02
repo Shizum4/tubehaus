@@ -291,25 +291,26 @@ $("#bell").onclick = async (e) => {
 setInterval(bell, 10 * 60000);
 
 // ---------------------------------------------------------------- account menu
-$("#acct").onclick = (e) => {
-  // watching without an account (HT_GUESTS): the menu starts with Sign in
-  const sign = GUEST ? mi("login", "account", $t("로그인")) + "<hr>" : "";
-  const edit = PUBLIC || GUEST ? "" : mi("profile", "account", "Edit profile");
-  popup(e.currentTarget, `<div class="acct-h">${icon("account")}<div><b>${esc(state.lib.profile?.name || "You")}</b><span>${$t(GUEST ? "이 브라우저의 라이브러리" : "내 라이브러리")}</span></div></div><hr>` + sign +
-    mi("you", "libr", $t("내 페이지")) + edit + mi("history", "history", $t("시청 기록")) + mi("subs", "subs", $t("구독 관리")) + "<hr>" +
-    mi("theme", "dark", $t("테마")) + mi("lang", "globe", langLabel() + ": " + LANGS.find(([c]) => c === LANG)[1]) +
-    mi("settings", "gear", $t("설정")) + mi("keys", "keyboard", $t("단축키")),
-    (a) => {
-      if (a === "login") toGate();
-      if (a === "you") navigate("/feed/you");
-      if (a === "profile") editProfile();
-      if (a === "history") navigate("/feed/history");
-      if (a === "subs") navigate("/feed/channels");
-      if (a === "settings") navigate("/settings");
-      if (a === "keys") keysDialog();
-      if (a === "lang") langPicker(false);
-      if (a === "theme") navigate("/settings");
-    });
+$("#acct").onclick = () => {
+  const row = (id, glyph, label) => `<button class="mi" data-a="${id}">${icon(glyph)}<span>${label}</span></button>`;
+  const profile = state.lib.profile;
+  const sign = GUEST ? row("login", "account", $t("로그인")) : "";
+  const edit = PUBLIC || GUEST ? "" : row("profile", "account", "Edit profile");
+  const { box, close } = dialog(`<div class="dh"><b>Profile</b><button aria-label="Close" data-close>${icon("close")}</button></div>
+    <div class="acct-h">${icon("account")}<div><b>${esc(profile?.name || "You")}</b><span>${$t("내 라이브러리")}</span></div></div>
+    <div class="profile-actions">${sign}${edit}
+      ${row("you", "libr", $t("내 페이지"))}${row("history", "history", $t("시청 기록"))}${row("subs", "subs", $t("구독 관리"))}
+      ${row("lang", "globe", langLabel())}${row("settings", "gear", $t("설정"))}${row("keys", "keyboard", $t("단축키"))}
+    </div>`, { cls: "profile-dialog" });
+  const actions = {
+    login: toGate, you: () => navigate("/feed/you"), profile: editProfile, history: () => navigate("/feed/history"),
+    subs: () => navigate("/feed/channels"), settings: () => navigate("/settings"), keys: keysDialog, lang: () => langPicker(false),
+  };
+  box.querySelector("button")?.focus();
+  box.querySelector(".profile-actions").onclick = (event) => {
+    const action = actions[event.target.closest("[data-a]")?.dataset.a];
+    if (action) { close(); action(); }
+  };
 };
 
 function editProfile() {

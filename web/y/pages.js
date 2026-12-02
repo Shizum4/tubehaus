@@ -907,6 +907,7 @@ export function settingsPage(page) {
   const sections = [
     ["sync", "account", "Sync", `
       ${row("Library sync", '<button class="pill hikari-sync">Sync now</button>', '<span class="hikari-sync-status" role="status">Checking the PC library…</span>')}
+      ${PUBLIC ? "" : '<div class="sx-row wide"><span class="sx-tx"><b>Hikari Music sync</b><small class="hikari-music-sync-status" role="status">Link local profiles through the Music sync hub on this PC.</small></span><div class="hikari-music-sync-actions"></div></div>'}
     `],
     ...(PUBLIC ? [] : [["youtube", "account", "YouTube account", `
       <div class="sx-row"><span class="sx-tx"><b>YouTube Music library</b><small class="youtube-account-status" role="status"></small></span>
@@ -969,43 +970,37 @@ export function settingsPage(page) {
         <a class="sx-tile sx-server" href="/y/server.html" hidden><span class="sx-ic">${icon("gear")}</span><b>${$t("서버 설정")}</b></a>
       </div><input type="file" class="simpfile" hidden multiple accept=".json,.csv,.opml,.xml,.db,.txt,.html">`],
   ];
-  page.innerHTML = `<div class="settings sx">
-    <aside class="sx-nav"><h2>${$t("설정")}</h2><nav>${sections.map(([id, ic, t]) => `<button data-go="${id}">${icon(ic)}<span>${t}</span></button>`).join("")}</nav></aside>
+  page.innerHTML = `<div class="settings sx sx-index">
+    <div class="sx-title"><button class="sx-back" aria-label="Back" hidden>${icon("back")}</button><h2>${$t("설정")}</h2></div>
+    <input class="sx-search" type="search" placeholder="Search settings" aria-label="Search settings">
+    <nav class="sx-list" aria-label="Settings categories">${sections.map(([id, ic, t]) => `<button data-go="${id}">${icon(ic)}<span>${t}</span><span class="sx-chevron" aria-hidden="true">›</span></button>`).join("")}</nav>
     <div class="sx-main">${sections.map(([id, ic, t, body]) => card(id, ic, t, body)).join("")}</div>
   </div>`;
-  // the server's settings page, for its owner (known once the server has answered)
   modeReady.then(() => { const t = $(".sx-server", page); if (t) t.hidden = !SERVER_SETTINGS; });
-  let cur = "", raf = 0, held = 0;
-  const nav = $(".sx-nav nav", page);
-  const mark = (id) => {
-    for (const b of nav.children) b.classList.toggle("on", b.dataset.go === id);
-    const on = nav.querySelector(".on");
-    if (on && nav.scrollWidth > nav.clientWidth) nav.scrollTo({ left: on.offsetLeft - 16, behavior: "smooth" });
-  };
-  nav.onclick = (e) => {
-    const b = e.target.closest("[data-go]");
-    if (!b) return;
-    const c = $(`#sx-${b.dataset.go}`, page);
-    c.scrollIntoView({ behavior: S.motion === "reduced" || matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
-    mark(b.dataset.go);
-    cur = b.dataset.go;
-    held = Date.now();
-    c.classList.remove("flash"); void c.offsetWidth; c.classList.add("flash");
-  };
-  // the section being read lights up in the list: the last one whose top has passed a third of the screen
+  const nav = $(".sx-list", page), search = $(".sx-search", page), back = $(".sx-back", page);
   const cards = [...page.querySelectorAll(".sx-card")];
-  const spy = () => {
-    raf = 0;
-    if (Date.now() - held < 900) return;
-    if (!cards[0].isConnected) return removeEventListener("scroll", onScroll);
-    let id = cards[0].dataset.sx;
-    for (const c of cards) if (c.getBoundingClientRect().top < innerHeight * 0.34) id = c.dataset.sx;
-    if (innerHeight + scrollY >= document.documentElement.scrollHeight - 4) id = cards[cards.length - 1].dataset.sx;
-    if (id !== cur) { cur = id; mark(id); }
+  function open(id) {
+    for (const card of cards) card.hidden = card.dataset.sx !== id;
+    nav.hidden = search.hidden = !!id;
+    back.hidden = !id;
+    if (id) {
+      window.scrollTo(0, 0);
+      $(".sx-card:not([hidden]) h3", page)?.scrollIntoView({ block: "nearest" });
+    }
+  }
+  open("");
+  nav.onclick = (event) => {
+    const row = event.target.closest("[data-go]");
+    if (row) open(row.dataset.go);
   };
-  const onScroll = () => { raf ||= requestAnimationFrame(spy); };
-  addEventListener("scroll", onScroll, { passive: true });
-  spy();
+  back.onclick = () => { open(""); search.focus(); };
+  search.oninput = () => {
+    const query = search.value.trim().toLowerCase();
+    for (const item of nav.children) {
+      const section = cards.find((card) => card.dataset.sx === item.dataset.go);
+      item.hidden = !!query && !(section?.textContent || "").toLowerCase().includes(query);
+    }
+  };
   page.addEventListener("input", (e) => {
     if (e.target.dataset.buf != null) e.target.nextElementSibling.textContent = bufLabel(BUF_STOPS[+e.target.value] || 0);
   });
@@ -1038,6 +1033,35 @@ export function settingsPage(page) {
     toast($t("되돌렸어요"));
   };
   youtubeAccountSettings(page);
+  const musicActions = $(".hikari-music-sync-actions", page);
+  if (musicActions) {
+    const status = $(".hikari-music-sync-status", page);
+    async function refreshBridge() {
+      try {
+        const link = await lib("hikari-music-sync?profiles=1", { quiet: true });
+        status.textContent = link.profile
+          ? `Linked to ${link.name}${link.syncAt ? " · Library synced" : " · Waiting for sync"}`
+          : "Sync music likes and playlists with a local Hikari Music profile without YouTube sign-in.";
+        const select = el('<select class="sx-sel" aria-label="Hikari Music profile"><option value="">Choose a profile</option></select>');
+        for (const profile of link.profiles) select.add(new Option(profile.name || "Hikari Music", profile.id));
+        select.value = link.profile;
+        const button = el(`<button class="pill">${link.profile ? "Disconnect" : "Link profile"}</button>`);
+        musicActions.replaceChildren(select, button);
+        button.onclick = async () => {
+          if (!link.profile && !select.value) { status.textContent = "Choose a Hikari Music profile first."; return; }
+          button.disabled = true;
+          try {
+            await lib("hikari-music-sync", { method: "POST", body: { action: link.profile ? "unlink" : "link", profile: select.value } });
+            await refreshBridge();
+          } catch (error) { status.textContent = error.message; }
+          finally { button.disabled = false; }
+        };
+      } catch {
+        status.textContent = "Open this setting on the Hikari PC with the Hikari Music sync hub running.";
+      }
+    }
+    void refreshBridge();
+  }
   // signed-in account on an instance that requires one
   api("/api/p/auth/me", { quiet: true }).then((d) => {
     if (!d?.accounts || !d.user) return;

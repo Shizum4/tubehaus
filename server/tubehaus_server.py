@@ -3382,6 +3382,226 @@ def _yt_account_action(owner, body):
     return 400, {"error": "Unknown YouTube account action"}
 
 
+# The two libraries can share Music's existing local sync hub without a Google session.
+_music_bridge_lock = threading.Lock()
+_music_bridge_id = re.compile(r"[a-z0-9-]{36}")
+_music_bridge_video = re.compile(r"[A-Za-z0-9_-]{11}")
+
+
+def _music_bridge_file(owner):
+    return os.path.join(_udir(owner) or STATE, "hikari-music-sync.json")
+
+
+def _music_bridge_hub(path, body=None):
+    conn = http.client.HTTPConnection("127.0.0.1", 8797, timeout=10)
+    try:
+        conn.request("POST" if body is not None else "GET", "/api/profiles" + path,
+                     json.dumps(body).encode() if body is not None else None,
+                     {"Content-Type": "application/json"})
+        response = conn.getresponse()
+        if response.status != 200:
+            raise EngError("The Hikari Music sync hub could not read that profile", 502)
+        payload = response.read(16 * 1024 * 1024 + 1)
+        if len(payload) > 16 * 1024 * 1024:
+            raise EngError("This Hikari Music profile is too large to sync", 502)
+        return json.loads(payload)
+    finally:
+        conn.close()
+
+
+def _music_bridge_track(item):
+    return {"source": "yt", "id": item["id"], "title": item["title"], "artist": item["author"],
+            "duration": max(0, item["len"])}
+
+
+def _music_bridge_status(owner, list_profiles=False):
+    cfg = jload(_music_bridge_file(owner), {})
+    profiles = []
+    if list_profiles:
+        profiles = [{"id": p["id"], "name": str(p.get("name", ""))[:100]}
+                    for p in _music_bridge_hub("").get("profiles", [])
+                    if isinstance(p, dict) and _music_bridge_id.fullmatch(str(p.get("id", "")))]
+    return {"profile": cfg.get("profile", ""), "name": cfg.get("name", ""), "syncAt": cfg.get("syncAt", 0),
+            "profiles": profiles}
+
+
+def _music_bridge_action(owner, body):
+    action = body.get("action")
+    if action == "link":
+        profile = str(body.get("profile", ""))
+        if not _music_bridge_id.fullmatch(profile):
+            return 400, {"error": "Choose a Hikari Music profile"}
+        info = _music_bridge_hub("/" + profile)["doc"]["profile"]
+        with _music_bridge_lock:
+            jsave(_music_bridge_file(owner), {"profile": profile, "name": str(info.get("name", ""))[:100]})
+    elif action == "unlink":
+        with _music_bridge_lock:
+            try:
+                os.unlink(_music_bridge_file(owner))
+            except FileNotFoundError:
+                pass
+    else:
+        return 400, {"error": "Unknown sync action"}
+    return 200, _music_bridge_status(owner)
+
+
+def _music_bridge_playlist_id(remote_id):
+    if re.fullmatch(r"HP[0-9a-f]{16}", remote_id):
+        return remote_id
+    return "HP" + hashlib.sha256(("hikari-music:" + remote_id).encode()).hexdigest()[:16]
+
+
+def _music_bridge_playlist_changes(local, remote, baselines, known, now):
+    updates, incoming = {}, {}
+    mapped = {_music_bridge_playlist_id(remote_id) for remote_id in remote}
+    for remote_id in remote.keys() | (local.keys() - mapped):
+        local_id = _music_bridge_playlist_id(remote_id)
+        if remote_id not in remote and remote_id != local_id:
+            continue
+        here = local.get(local_id)
+        there = remote.get(remote_id)
+        if there and there.get("deleted"):
+            continue
+        remote_items = (there or {}).get("items", [])
+        remote_music = {item["id"]: item for item in remote_items if item.get("source") == "yt" and known.get(item["id"])}
+        local_music = {item["id"]: item for item in (here or {}).get("items", []) if known.get(item["id"])}
+        before = set(baselines.get(remote_id, []))
+        if here is None and not remote_music:
+            continue
+        if there is None and not local_music:
+            continue
+        removed_here = (before - local_music.keys()) & remote_music.keys() if here else set()
+        removed_there = (before - remote_music.keys()) & local_music.keys() if there else set()
+        add_there = [vid for vid in local_music if vid not in remote_music and vid not in removed_there]
+        add_here = [vid for vid in remote_music if vid not in local_music and vid not in removed_here]
+        if add_there or removed_here:
+            items = [item for item in remote_items if item.get("source") != "yt" or item["id"] not in removed_here]
+            if len(items) + len(add_there) > 5000:
+                continue
+            updates[remote_id] = dict(there or {"name": here["title"], "keepInSync": False},
+                                      items=items + [_music_bridge_track(local_music[vid]) for vid in add_there],
+                                      at=max(now, (there or {}).get("at", 0) + 1))
+        incoming[remote_id] = (local_id, here, (there or {}).get("name") or (here or {}).get("title"),
+                               [remote_music[vid] for vid in add_here], removed_there,
+                               ((local_music.keys() | remote_music.keys()) - removed_here - removed_there))
+    return updates, incoming
+
+
+def _music_bridge_sync(owner, cfg):
+    profile = cfg["profile"]
+    path = "/" + profile
+    doc = _music_bridge_hub(path)["doc"]
+    remote = {key[3:]: entry for key, entry in doc["likes"]["songs"].items()
+              if key.startswith("yt:") and _music_bridge_video.fullmatch(key[3:])}
+    with yt_lock:
+        snapshot = _yt_load(owner)
+        local = {item["id"]: item for item in snapshot["likes"] if _music_bridge_video.fullmatch(item["id"])}
+    remote_playlists = doc["playlists"]
+    local_playlists = snapshot["playlists"]
+    known = cfg.get("music", {})
+    managed = set(cfg.get("managed", []))
+    playlist_videos = {item["id"] for playlist in local_playlists.values() for item in playlist["items"]}
+    playlist_videos.update(item["id"] for playlist in remote_playlists.values()
+                           for item in playlist.get("items", []) if item.get("source") == "yt")
+    unknown = [vid for vid in sorted((local.keys() | remote.keys() | playlist_videos) - known.keys())
+               if _music_bridge_video.fullmatch(vid)]
+    start = int(cfg.get("cursor", 0)) % max(1, len(unknown))
+    cfg["cursor"] = start + 32
+    unknown = (unknown[start:] + unknown[:start])[:32]
+
+    def classify(vid):
+        try:
+            result = eng_video(vid, hl="en", fast=True)
+            if not result.get("genre"):
+                return vid, None
+            return vid, result["genre"] == "Music" and not result.get("liveNow") and not result.get("isUpcoming")
+        except (EngError, OSError):
+            return vid, None
+
+    with ThreadPoolExecutor(max_workers=4) as workers:
+        for vid, music in workers.map(classify, unknown):
+            if music is not None:
+                known[vid] = music
+    now = int(time.time() * 1000)
+    previous = cfg.get("remote", {})
+    updates = {}
+    for vid in local.keys() | remote.keys():
+        if not known.get(vid):
+            continue
+        entry = remote.get(vid)
+        before = previous.get(vid)
+        if vid in managed and vid not in local and entry and not entry.get("deleted") and before == entry:
+            updates["yt:" + vid] = {"at": max(now, entry["at"] + 1), "deleted": True}
+        elif vid in local and entry is None:
+            updates["yt:" + vid] = {"at": now, "item": _music_bridge_track(local[vid])}
+        elif vid in local and entry and entry.get("deleted") and before == entry:
+            updates["yt:" + vid] = {"at": max(now, entry["at"] + 1), "item": _music_bridge_track(local[vid])}
+
+    memberships = cfg.get("memberships", {})
+    playlist_updates, incoming = _music_bridge_playlist_changes(local_playlists, remote_playlists, memberships, known, now)
+    with _music_bridge_lock:
+        if jload(_music_bridge_file(owner), {}).get("profile") != profile:
+            return
+        if updates or playlist_updates:
+            partial = {"v": doc["v"], "profile": doc["profile"], "playlists": playlist_updates, "history": [], "downloads": {},
+                       "settings": {}, "likes": {"songs": updates, "albums": {}, "playlists": {}, "artists": {}}}
+            merged = _music_bridge_hub(path + "/merge", partial)["doc"]
+            remote = {key[3:]: value for key, value in merged["likes"]["songs"].items() if key.startswith("yt:")}
+            for playlist_id, change in playlist_updates.items():
+                if merged["playlists"].get(playlist_id) != change:
+                    incoming.pop(playlist_id, None)
+        with yt_lock:
+            library = _yt_load(owner)
+            current = {item["id"]: item for item in library["likes"]}
+            for vid, entry in remote.items():
+                if not known.get(vid) or (vid in local) != (vid in current):
+                    continue
+                if entry.get("deleted"):
+                    if vid in managed:
+                        current.pop(vid, None)
+                    managed.discard(vid)
+                elif vid not in current:
+                    item = entry.get("item", {})
+                    data = _yt_meta({"id": vid, "title": item.get("title"), "author": item.get("artist"),
+                                     "len": item.get("duration", 0)})
+                    if data and len(current) < 5000:
+                        current[vid] = data
+                        managed.add(vid)
+                else:
+                    managed.add(vid)
+            changed = False
+            for key, (local_id, old, title, add, remove, synced) in incoming.items():
+                if library["playlists"].get(local_id) != old:
+                    continue
+                items = [item for item in (old or {}).get("items", []) if item["id"] not in remove]
+                items.extend(item for track in add if (item := _yt_meta({"id": track["id"],
+                    "title": track.get("title"), "author": track.get("artist"), "len": track.get("duration", 0)})))
+                if add or remove:
+                    library["playlists"][local_id] = {"title": ((old or {}).get("title") or title or "Music")[:150],
+                                                      "items": items, "updated": now // 1000}
+                    changed = True
+                memberships[key] = sorted(synced)
+            if changed or list(current.values()) != library["likes"]:
+                library["likes"] = list(current.values())
+                jsave(_ytlib_file(owner), library)
+        cfg.update(music=known, managed=sorted(managed), memberships=memberships, remote={vid: item for vid, item in remote.items() if known.get(vid)},
+                   syncAt=now)
+        jsave(_music_bridge_file(owner), cfg)
+
+
+def _music_bridge_loop():
+    while True:
+        if not PUBLIC_MODE:
+            for owner in _lib_owners():
+                cfg = jload(_music_bridge_file(owner), {})
+                if _music_bridge_id.fullmatch(str(cfg.get("profile", ""))):
+                    try:
+                        _music_bridge_sync(owner, cfg)
+                    except (EngError, OSError, ValueError, KeyError, TypeError):
+                        log("music-sync", "Local Hikari Music sync will retry", every=120)
+        time.sleep(30)
+
+
 # ---- numbers and times in YouTube's texts, in the languages it writes them in ----
 _MULT = {"k": 1e3, "m": 1e6, "b": 1e9, "천": 1e3, "만": 1e4, "억": 1e8, "千": 1e3, "万": 1e4, "萬": 1e4, "亿": 1e8, "億": 1e8,
          "mil": 1e3, "mio": 1e6, "mln": 1e6, "mrd": 1e9, "tys": 1e3, "тыс": 1e3, "млн": 1e6, "млрд": 1e9, "lakh": 1e5, "crore": 1e7,
@@ -7904,6 +8124,14 @@ class H(BaseHTTPRequestHandler):
             return self.send(403, {"error": "Not available on public instances"})
         if (PUBLIC_MODE or guest()) and p.endswith("/yt/feed"):
             return self.send(200, feed_for(self.qs().get("ch", "").split(",")))
+        if p.endswith("/yt/hikari-music-sync"):
+            local = self.client_address[0] in ("127.0.0.1", "::1")
+            if not local and _uid() is None:
+                return self.send(403, {"error": "Open this setting on the Hikari PC"})
+            try:
+                return self.send(200, _music_bridge_status(_uid(), list_profiles=local and self.qs().get("profiles") == "1"))
+            except (EngError, OSError, ValueError, KeyError):
+                return self.send(502, {"error": "Start the Hikari Music sync hub on this PC"})
         if p.endswith("/yt/youtube-account"):
             if _uid() is None and self.client_address[0] not in ("127.0.0.1", "::1"):
                 return self.send(403, {"error": "Sign in to the Hikari server first"})
@@ -8157,6 +8385,17 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, {"ok": True})
         if public_blocked("POST", p):
             return self.send(403, {"error": "Not available on public instances"})
+        if p.endswith("/yt/hikari-music-sync"):
+            host = (self.headers.get("Host") or "").strip().lower()
+            local = (self.client_address[0] in ("127.0.0.1", "::1")
+                     and re.fullmatch(r"(?:127\.0\.0\.1|localhost|\[::1\])(?::[0-9]{1,5})?", host)
+                     and not any(self.headers.get(key) for key in ("Forwarded", "X-Forwarded-For", "X-Forwarded-Host")))
+            if not local:
+                return self.send(403, {"error": "Link profiles directly on the Hikari PC"})
+            try:
+                return self.send(*_music_bridge_action(_uid(), body))
+            except (EngError, OSError, ValueError, KeyError):
+                return self.send(502, {"error": "Could not reach the Hikari Music profile"})
         if p.endswith("/yt/youtube-account"):
             # Only the PC's loopback listener accepts new session credentials. Hikari accounts
             # can refresh their own library over their existing signed-in connection.
@@ -8723,6 +8962,7 @@ if __name__ == "__main__":
     threading.Thread(target=sabr_loop, name="sabr", daemon=True).start()
     threading.Thread(target=ytdl_gc_loop, daemon=True).start()
     threading.Thread(target=_yt_account_loop, name="youtube-account", daemon=True).start()
+    threading.Thread(target=_music_bridge_loop, name="hikari-music-sync", daemon=True).start()
     threading.Thread(target=stats_loop, daemon=True).start()
     log("start", "TubeHaus server on %s:%d, built-in YouTube engine%s" % (BIND[0], BIND[1], ", through " + YT_PROXY if YT_PROXY else ""), every=0)
     with Server(BIND, H) as local:
