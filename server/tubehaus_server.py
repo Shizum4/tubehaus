@@ -3023,6 +3023,7 @@ def _yt_music_playlist(account, playlist_id, entries=None):
     payload, seen, tracks, title = {"browseId": "VL" + playlist_id}, set(), {}, ""
     visible_ids = set()
     confirmed = False
+    editable = False
     deadline = time.monotonic() + 90
     for _ in range(100):
         if time.monotonic() >= deadline:
@@ -3036,6 +3037,7 @@ def _yt_music_playlist(account, playlist_id, entries=None):
                           if (text := _txt(header.get("title")))), "")
         if not seen:
             confirmed = any(_yt_find_renderer(answer, "musicPlaylistShelfRenderer"))
+            editable = any(_yt_find_renderer(answer, "musicEditablePlaylistDetailHeaderRenderer"))
         tracks.update((row["id"], row) for row in _yt_linked_music_rows(answer))
         for row in _yt_find_renderer(answer, "musicResponsiveListItemRenderer"):
             vid = (row.get("playlistItemData") or {}).get("videoId")
@@ -3048,7 +3050,7 @@ def _yt_music_playlist(account, playlist_id, entries=None):
         tokens.extend(row.get("token") for row in _yt_find_renderer(answer, "continuationCommand"))
         token = next((t for t in tokens if isinstance(t, str) and t), None)
         if not token:
-            return title, tracks, visible_ids if confirmed else None
+            return title, tracks, visible_ids if confirmed else None, editable
         if token in seen:
             raise EngError("The YouTube Music library repeated a page", 502)
         seen.add(token)
@@ -3057,7 +3059,7 @@ def _yt_music_playlist(account, playlist_id, entries=None):
 
 
 def _yt_account_pull(owner, account):
-    _, likes, visible_ids = _yt_music_playlist(account, "LM")
+    _, likes, visible_ids, _ = _yt_music_playlist(account, "LM")
     with yt_account_lock:
         current = jload(_yt_account_file(owner), {})
         if current.get("link") != account.get("link"):
@@ -3098,7 +3100,7 @@ def _yt_account_import_playlist(owner, account, value):
         remote_id = value
     if not re.fullmatch(r"PL[A-Za-z0-9_-]{10,78}", remote_id):
         raise ValueError("Enter a YouTube playlist link")
-    title, tracks, _ = _yt_music_playlist(account, remote_id)
+    title, tracks, visible, editable = _yt_music_playlist(account, remote_id)
     if not tracks:
         raise EngError("No verified music tracks were found in that playlist", 422)
     local_id = "HP" + hashlib.sha256(("music-playlist:" + remote_id).encode()).hexdigest()[:16]
@@ -3106,8 +3108,13 @@ def _yt_account_import_playlist(owner, account, value):
         current = jload(_yt_account_file(owner), {})
         if current.get("link") != account["link"]:
             raise EngError("The YouTube account changed", 409)
+        links = current.get("playlists", {})
+        existing = next((key for key, value in links.items() if value == remote_id), None)
         with yt_lock:
             data = _yt_load(owner)
+            if existing and existing in data["playlists"]:
+                return {"id": existing, "linked": True}
+            local_id = existing or local_id
             old = data["playlists"].get(local_id)
             items = list(old["items"]) if old else []
             present = {item["id"] for item in items}
@@ -3115,7 +3122,12 @@ def _yt_account_import_playlist(owner, account, value):
             data["playlists"][local_id] = {"title": (old["title"] if old else title or "YouTube Music playlist")[:150],
                                            "items": items, "updated": int(time.time())}
             jsave(_ytlib_file(owner), data)
-    return {"id": local_id, "items": len(tracks)}
+        linked = editable and visible is not None and current.get("sync") is True
+        if linked:
+            current.setdefault("playlists", {})[local_id] = remote_id
+            current.setdefault("playlistMembership", {})[local_id] = sorted(tracks)
+            _yt_account_save(owner, current)
+    return {"id": local_id, "linked": linked}
 
 
 def _yt_verify_music_ids(ids):
@@ -3185,13 +3197,13 @@ def _yt_account_sync_playlist(owner, account, local_id, remote_id):
         return 0
     baseline = set(account.get("playlistMembership", {}).get(local_id, []))
     entries = {}
-    _, remote, visible = _yt_music_playlist(account, remote_id, entries)
+    _, remote, visible, editable = _yt_music_playlist(account, remote_id, entries)
     if visible is None:
         raise EngError("YouTube Music did not return a complete playlist", 502)
     local = {track["id"] for track in playlist["items"]}
     removed_remote = (baseline & local) - visible
     incoming = {vid: track for vid, track in remote.items() if vid not in local and vid not in baseline}
-    outgoing = _yt_verify_music_ids(sorted(local - visible - baseline)[:100])
+    outgoing = _yt_verify_music_ids(sorted(local - visible - baseline)[:100]) if editable else []
     remove = [{"action": "ACTION_REMOVE_VIDEO", "removedVideoId": vid, "setVideoId": entry}
               for vid in sorted((baseline & remote.keys()) - local)
               for entry in sorted(entries.get(vid, []))]
@@ -3199,7 +3211,8 @@ def _yt_account_sync_playlist(owner, account, local_id, remote_id):
         current = jload(_yt_account_file(owner), {})
         if current.get("link") != account["link"] or not current.get("sync"):
             return 0
-    _yt_edit_music_playlist(account, remote_id, remove + _yt_playlist_add_actions(outgoing))
+    if editable:
+        _yt_edit_music_playlist(account, remote_id, remove + _yt_playlist_add_actions(outgoing))
     with yt_account_lock:
         current = jload(_yt_account_file(owner), {})
         if current.get("link") != account["link"] or not current.get("sync"):
@@ -3218,7 +3231,7 @@ def _yt_account_sync_playlist(owner, account, local_id, remote_id):
             membership = sorted((baseline & visible) | (remote.keys() & local) | incoming.keys())
             current.setdefault("playlistMembership", {})[local_id] = membership
             _yt_account_save(owner, current)
-    return len(outgoing) + len(incoming) + len(remove) + len(removed_remote)
+    return len(incoming) + len(removed_remote) + (len(outgoing) + len(remove) if editable else 0)
 
 
 def _yt_account_queue_like(owner, body):

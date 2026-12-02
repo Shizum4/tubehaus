@@ -793,7 +793,7 @@ function youtubeAccountSettings(page) {
     status.textContent = message || (account?.linked ? account.name + (account.sync ? " · Music sync on" : "") :
       localServer ? "Link your YouTube Music session" : "Manage this connection in Hikari on your PC");
     actions.innerHTML = account?.linked ? `<button class="pill youtube-pull">Import music likes</button>
-      ${localServer ? '<button class="pill ghost youtube-playlist">Import a playlist</button>' : ""}
+      ${localServer ? `<button class="pill ghost youtube-playlist">${account.sync ? "Import or link a playlist" : "Import a playlist"}</button>` : ""}
       ${localServer ? `<button class="pill ghost youtube-sync">${account.sync ? "Turn off music sync" : "Sync music likes and linked playlists"}</button>
         <button class="pill ghost youtube-unlink">Sign out</button>` : ""}` :
       localServer ? '<button class="pill youtube-link">Sign in</button>' : "";
@@ -817,6 +817,7 @@ function youtubeAccountSettings(page) {
     if (playlist) playlist.onclick = () => {
       const { box, close } = dialog(`<div class="dh"><b>Import from YouTube Music</b><button aria-label="Close" data-close>${icon("close")}</button></div>
         <form class="edit-profile"><label>Playlist link or ID<input name="playlist" required maxlength="300"></label>
+          ${account.sync ? '<p class="sub">Playlists you can edit stay in sync with YouTube Music.</p>' : ""}
           <p class="sub" role="status"></p><button class="pill blue">Import music tracks</button></form>`, { cls: "narrow" });
       const form = $("form", box);
       form.elements.playlist.focus();

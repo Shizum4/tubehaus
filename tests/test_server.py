@@ -264,10 +264,10 @@ class YouTubeAccount(unittest.TestCase):
                    "sync": True, "managedLikes": ["musicvideo1"]}
         ts._yt_account_save(owner, session)
         ts.jsave(ts._ytlib_file(owner), {"likes": [{"id": "localvideo1"}, {"id": "musicvideo1"}]})
-        with patch.object(ts, "_yt_music_playlist", return_value=("", {}, None)):
+        with patch.object(ts, "_yt_music_playlist", return_value=("", {}, None, False)):
             ts._yt_account_pull(owner, session)
         self.assertEqual(len(ts._yt_load(owner)["likes"]), 2)
-        with patch.object(ts, "_yt_music_playlist", return_value=("", {}, set())):
+        with patch.object(ts, "_yt_music_playlist", return_value=("", {}, set(), False)):
             ts._yt_account_pull(owner, session)
         self.assertEqual(ts._yt_load(owner)["likes"], [{"id": "localvideo1"}])
         ts._yt_account_action(owner, {"action": "unlink"})
@@ -292,7 +292,7 @@ class YouTubeAccount(unittest.TestCase):
         def read(_account, _id, entries):
             entries.update(removedhere={"owned-entry"}, normalvideo={"other-entry"})
             remote = {vid: {"id": vid} for vid in ("removedhere", "newremote12")}
-            return "Songs", remote, remote.keys() | {"normalvideo"}
+            return "Songs", remote, remote.keys() | {"normalvideo"}, True
 
         with patch.object(ts, "_yt_music_playlist", side_effect=read), \
              patch.object(ts, "eng_video", return_value={"genre": "Music"}), \
@@ -304,6 +304,23 @@ class YouTubeAccount(unittest.TestCase):
         ]})
         self.assertEqual([item["id"] for item in ts._yt_load(owner)["playlists"][local_id]["items"]],
                          ["newlocal123", "normalvideo", "newremote12"])
+        ts._yt_account_action(owner, {"action": "unlink"})
+
+    def test_import_links_only_an_editable_playlist_when_sync_is_enabled(self):
+        owner = "yt_test_playlist_import"
+        session = {"cookie": "SAPISID=fixture", "link": "fixture", "sync": True}
+        ts._yt_account_save(owner, session)
+        tracks = {"musicvideo1": {"id": "musicvideo1"}}
+        playlist = "PL1234567890abcdef"
+        with patch.object(ts, "_yt_music_playlist", side_effect=[
+            ("Songs", tracks, set(tracks), False), ("Songs", tracks, set(tracks), True),
+        ]):
+            copied = ts._yt_account_import_playlist(owner, session, playlist)
+            linked = ts._yt_account_import_playlist(owner, session, playlist)
+        self.assertFalse(copied["linked"])
+        self.assertTrue(linked["linked"])
+        self.assertEqual(linked["id"], copied["id"])
+        self.assertEqual(ts.jload(ts._yt_account_file(owner), {})["playlists"], {linked["id"]: playlist})
         ts._yt_account_action(owner, {"action": "unlink"})
 
 
