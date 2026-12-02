@@ -65,6 +65,8 @@ class AndroidPlatform(private val app: Application) : Platform {
         { state, id -> PhoneYouTubePlaylist(state, id, musicAccount) }
     override fun youtubeVote(app: app.tubehaus.ui.AppState, video: app.tubehaus.engine.Video, on: Boolean) =
         musicAccount.vote(app, video, on)
+    override suspend fun accountDownloadStream(app: app.tubehaus.ui.AppState, id: String) =
+        musicAccount.downloadStream(app, id)
     fun refreshYouTubeAccount(app: app.tubehaus.ui.AppState) = musicAccount.refresh(app)
 
     override fun keepDownloadsRunning() {

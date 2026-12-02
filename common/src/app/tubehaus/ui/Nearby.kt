@@ -265,7 +265,7 @@ fun SendToDialog(app: AppState, v: Video, close: () -> Unit) {
     AlertDialog(
         onDismissRequest = close,
         icon = { Icon(Sym.Cast.outline, null) },
-        title = { Text(tr("Play on another device")) },
+        title = { Text("Hikari Connect") },
         text = {
             Column {
                 if (list.isEmpty()) Text(tr("No other TubeHaus found on this Wi-Fi. Open TubeHaus there and turn on Nearby devices in its settings."))

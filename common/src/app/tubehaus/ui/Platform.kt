@@ -83,6 +83,7 @@ interface Platform {
     val youtubeAccountSettings: (@Composable (AppState) -> Unit)? get() = null
     val youtubePlaylistSettings: (@Composable (AppState, String) -> Unit)? get() = null
     fun youtubeVote(app: AppState, video: app.tubehaus.engine.Video, on: Boolean): Boolean = false
+    suspend fun accountDownloadStream(app: AppState, id: String): Stream? = null
     /** the device language, e.g. "ko" */
     fun deviceLanguage(): String = Sys.deviceLanguage()
     fun deviceRegion(): String = Sys.deviceRegion().ifEmpty { "US" }

@@ -109,6 +109,8 @@ class ServerSync(
         store.settings.value,
     )
 
+    internal suspend fun hubMusicLink() = libraryRequest("hikari-music-sync", null, store.settings.value)
+
     private suspend fun libraryRequest(path: String, body: JsonObject?, settings: Settings) =
         storeJson.parseToJsonElement(
             if (body == null) Net.get("${settings.server}/api/p/yt/$path", headers(settings))

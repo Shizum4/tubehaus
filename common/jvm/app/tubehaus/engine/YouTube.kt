@@ -217,6 +217,8 @@ object YouTube {
     /** one client's answer for a video, as it is: for the engine check and repair tools (the app goes through [stream]) */
     suspend fun playerWith(id: String, c: Client): Stream = player(id, c)
 
+    internal fun musicAccountStream(id: String, answer: JsonElement): Stream = parse(id, answer, Clients.MUSIC) { null }
+
     private suspend fun player(id: String, c: Client): Stream {
         val d = InnerTube.call("player", mapOf("videoId" to id, "contentCheckOk" to true, "racyCheckOk" to true), c)
         return parse(id, d, c) { null }

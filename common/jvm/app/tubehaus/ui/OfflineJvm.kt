@@ -334,7 +334,11 @@ class Offline(private val app: AppState) {
     // ------------------------------------------------------------------ downloading
 
     private suspend fun download(v: Video, maxHeight: Int, track: String?, caption: Caption?): SavedVideo {
-        val s = YouTube.stream(v.id)
+        val owner = app.store.people.value.current
+        suspend fun source() = app.platform.accountDownloadStream(app, v.id)
+            ?.takeIf { app.store.people.value.current == owner && it.video.isNotEmpty() && it.audio.isNotEmpty() }
+            ?: YouTube.stream(v.id)
+        val s = source()
         if (s.live) error(tr("Live streams can't be downloaded"))
         val video = pickVideo(s.video, maxHeight) ?: error(tr("This video can't be downloaded"))
         val audio = pickAudio(s.audio, video, track) ?: error(tr("This video can't be downloaded"))
@@ -356,9 +360,9 @@ class Offline(private val app: AppState) {
         val aName = "$tmp/audio.${ext(audio)}"
         val total = (video.contentLength + audio.contentLength).coerceAtLeast(1)
         var before = 0L
-        val vSize = fetch(v.id, video, File(dir, vName)) { got -> report(v.id, (before + got).toFloat() / total) }
+        val vSize = fetch(video, File(dir, vName), ::source) { got -> report(v.id, (before + got).toFloat() / total) }
         before = vSize
-        val aSize = fetch(v.id, audio, File(dir, aName)) { got -> report(v.id, (before + got).toFloat() / total) }
+        val aSize = fetch(audio, File(dir, aName), ::source) { got -> report(v.id, (before + got).toFloat() / total) }
         if (!folder.isDirectory) error("folder gone")
         // always one file: the picture and the sound put together, the two parts removed
         val oneName = "$base.${ext(video)}"
@@ -387,7 +391,7 @@ class Offline(private val app: AppState) {
      * When the link expires or is refused part way, a fresh one is asked for and it carries on
      * where it stopped. Returns the size.
      */
-    private suspend fun fetch(id: String, f: Format, out: File, progress: (Long) -> Unit): Long {
+    private suspend fun fetch(f: Format, out: File, source: suspend () -> Stream, progress: (Long) -> Unit): Long {
         val part = File(out.path + ".part")
         part.delete()
         var url = f.url
@@ -403,7 +407,7 @@ class Offline(private val app: AppState) {
                 if (code == 403 || code == 410) {
                     r.close()
                     if (renewed++ >= 3) error("HTTP $code")
-                    url = YouTube.stream(id).let { s -> (s.video + s.audio).firstOrNull { it.itag == f.itag }?.url } ?: error("HTTP $code")
+                    url = source().let { s -> (s.video + s.audio).firstOrNull { it.itag == f.itag }?.url } ?: error("HTTP $code")
                     continue
                 }
                 var got = 0L

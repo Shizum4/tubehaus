@@ -120,6 +120,8 @@ private fun cats(app: AppState) = listOfNotNull(
     Cat("integrations", Sym.Extension, "Integrations", "SponsorBlock, DeArrow, dislikes"),
     Cat("wellbeing", Sym.Wellbeing, "Wellbeing", "Watch time and break reminders"),
     Cat("data", Sym.Database, "Your data", "History, import, export, and PC sync"),
+    Cat("connect", Sym.Cast, "Hikari Connect", "Play on another device and control playback"),
+    Cat("account", Sym.Person, "YouTube account", "Sign-in and account mode"),
     Cat("about", Sym.Info, "About", "Version, updates, source code"),
 )
 
@@ -128,13 +130,13 @@ fun catTitleOf(key: String) = catTitle(key)
 private fun catIcon(key: String): Symbol = when (key) {
     "display" -> Sym.Palette; "language" -> Sym.Language; "player" -> Sym.PlayCircle; "quality" -> Sym.HighQuality
     "music" -> Sym.Music; "downloads" -> Sym.Download; "focus" -> Sym.Feed; "integrations" -> Sym.Extension; "wellbeing" -> Sym.Wellbeing
-    "data" -> Sym.Database; else -> Sym.Info
+    "data" -> Sym.Database; "connect" -> Sym.Cast; "account" -> Sym.Person; else -> Sym.Info
 }
 
 private fun catTitle(key: String): String = when (key) {
     "display" -> tr("Display & theme"); "language" -> tr("Language & region"); "player" -> tr("Player & playback")
     "quality" -> tr("Quality"); "music" -> tr("Music"); "downloads" -> tr("Downloads"); "focus" -> tr("Feeds & focus"); "integrations" -> tr("Integrations")
-    "wellbeing" -> tr("Wellbeing"); "data" -> tr("Your data"); "about" -> tr("About"); else -> tr("Settings")
+    "wellbeing" -> tr("Wellbeing"); "data" -> tr("Your data"); "connect" -> "Hikari Connect"; "account" -> "YouTube account"; "about" -> tr("About"); else -> tr("Settings")
 }
 
 /**
@@ -257,7 +259,7 @@ private fun SettingsMenu(app: AppState) {
     val sections = listOf(
         tr("General") to listOf("display", "language", "focus", "wellbeing"),
         tr("Video and audio preferences") to listOf("player", "quality", "music", "downloads", "integrations"),
-        tr("Your data and about") to listOf("data", "about"),
+        tr("Your data and about") to listOf("connect", "data", "account", "about"),
     )
     val c = MaterialTheme.colorScheme
     Narrow {
@@ -551,16 +553,16 @@ private fun SettingsRows(
         }
         if (!s.kids) {
             val nativeAccount = app.platform.youtubeAccountSettings
-            if (nativeAccount != null) r.row("data", "YouTube account music sign in") { nativeAccount(app) }
-            else if (s.server.isNotEmpty()) r.row("data", "YouTube account music") { YouTubeAccountItems(app, s) }
+            if (nativeAccount != null) r.row("account", "YouTube account music sign in") { nativeAccount(app) }
+            else if (s.server.isNotEmpty()) r.row("account", "YouTube account music") { YouTubeAccountItems(app, s) }
         }
-        if (s.server.isNotEmpty() && !s.kids) r.row("player", "Hikari Connect") {
+        if (s.server.isNotEmpty() && !s.kids) r.row("connect", "Hikari Connect") {
             Toggle("Receive Hikari Connect playback", "Let devices on your Hikari server move video playback to this screen", s.connectReceive) { enabled ->
                 set { it.copy(connectReceive = enabled) }
             }
         }
-        if (app.near.available) r.row("player", tr("Nearby devices") + " remote tv handoff wifi cast") {
-            Toggle(tr("Nearby devices"), tr("Find TubeHaus on your other devices on this Wi-Fi: carry on watching, send videos, use this as a remote"), s.nearby) { b -> set { it.copy(nearby = b) } }
+        if (app.near.available) r.row("connect", tr("Nearby devices") + " remote tv handoff wifi cast") {
+            Toggle(tr("Nearby devices"), "Find Hikari on this Wi-Fi and move playback between devices", s.nearby) { b -> set { it.copy(nearby = b) } }
         }
         if (app.near.available && s.nearAllowed.isNotEmpty()) r.row("player", tr("Forget allowed devices") + " nearby") {
             SItem(tr("Forget allowed devices"), tr("Devices allowed to control this one: {n}").replace("{n}", "${s.nearAllowed.size}")) { set { it.copy(nearAllowed = emptyList()) } }
@@ -734,6 +736,20 @@ private fun SettingsRows(
         r.row("data", tr("People on this device") + " family household profile account switch user") { PeopleItems(app) }
         r.group("data", "Hikari sync server")
         r.row("data", "Hikari sync server") { ServerItems(app) { dialog = "server" } }
+        r.row("data", "Hikari Music local sync likes playlists") {
+            var musicLink by remember(s.server) { mutableStateOf("") }
+            LaunchedEffect(s.server) {
+                if (s.server.isNotEmpty()) {
+                    try { musicLink = app.sync.hubMusicLink().at("name").str.orEmpty() }
+                    catch (cancelled: CancellationException) { throw cancelled }
+                    catch (_: Exception) { /* The PC may still be running an older Hikari server. */ }
+                }
+            }
+            SItem("Hikari Music sync", if (musicLink.isNotBlank()) "Linked to $musicLink" else
+                "Link local profiles in Hikari PC → Settings → Sync. YouTube sign-in is optional.") {
+                if (s.server.isEmpty()) dialog = "server" else app.sync.refreshSoon()
+            }
+        }
         // ------------------------------------------------------------------ about
         if (!app.platform.touch && !app.platform.tv) {
             r.group("about", tr("Keyboard shortcuts"))

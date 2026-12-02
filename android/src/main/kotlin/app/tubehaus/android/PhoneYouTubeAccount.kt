@@ -16,7 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Surface
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -37,6 +37,7 @@ import app.tubehaus.engine.Clients
 import app.tubehaus.engine.InnerTube
 import app.tubehaus.engine.Music
 import app.tubehaus.engine.Video
+import app.tubehaus.engine.YouTube
 import app.tubehaus.engine.at
 import app.tubehaus.engine.bool
 import app.tubehaus.engine.findAll
@@ -80,6 +81,11 @@ private const val ACCOUNT_KEY = "hikari.youtube.session"
 private val videoId = Regex("[A-Za-z0-9_-]{11}")
 private val playlistId = Regex("PL[A-Za-z0-9_-]{10,78}")
 private val musicTypes = setOf("MUSIC_VIDEO_TYPE_ATV", "MUSIC_VIDEO_TYPE_OMV")
+internal enum class PhoneAccountMode(val label: String, val description: String) {
+    IMPORT("Importer", "Import likes and playlists when you choose"),
+    DOWNLOADS("Downloader", "Use this account for supported downloads"),
+    FULL("Full account", "Use account downloads and sync music likes and linked playlists"),
+}
 
 internal class PhoneYouTubeAccount(private val context: Context) {
     private data class Session(val cookie: String, val index: String, val name: String)
@@ -129,9 +135,32 @@ internal class PhoneYouTubeAccount(private val context: Context) {
     }
 
     suspend fun name(owner: String) = withContext(Dispatchers.IO) { mutex.withLock { session(owner)?.name } }
-    fun enabled(owner: String) = preferences.getBoolean("sync:$owner", false)
+    fun mode(owner: String): PhoneAccountMode {
+        val saved = preferences.getString("mode:$owner", null)
+        return PhoneAccountMode.entries.firstOrNull { it.name == saved }
+            ?: if (preferences.getBoolean("sync:$owner", false)) PhoneAccountMode.FULL else PhoneAccountMode.IMPORT
+    }
+    fun enabled(owner: String) = mode(owner) == PhoneAccountMode.FULL
     fun linked(owner: String) = preferences.contains("session:$owner")
-    fun enable(owner: String, on: Boolean) { preferences.edit().putBoolean("sync:$owner", on).apply() }
+    fun setMode(owner: String, mode: PhoneAccountMode) {
+        preferences.edit().putString("mode:$owner", mode.name).remove("sync:$owner").apply()
+    }
+
+    suspend fun downloadStream(app: AppState, id: String): app.tubehaus.engine.Stream? {
+        val owner = app.store.people.value.current
+        if (app.store.settings.value.kids || mode(owner) == PhoneAccountMode.IMPORT || !videoId.matches(id)) return null
+        return withContext(Dispatchers.IO) {
+            try {
+                val account = mutex.withLock { session(owner) } ?: return@withContext null
+                val response = call(account, "player", buildJsonObject { put("videoId", id) })
+                YouTube.musicAccountStream(id, response)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                null
+            }
+        }
+    }
 
     suspend fun link(owner: String, cookie: String, index: String): String = withContext(Dispatchers.IO) {
         mutex.withLock {
@@ -149,7 +178,7 @@ internal class PhoneYouTubeAccount(private val context: Context) {
     suspend fun unlink(owner: String) = withContext(Dispatchers.IO) {
         mutex.withLock {
             clearSyncState(owner)
-            preferences.edit().remove("session:$owner").remove("sync:$owner").commit()
+            preferences.edit().remove("session:$owner").remove("sync:$owner").remove("mode:$owner").commit()
         }
     }
 
@@ -428,7 +457,8 @@ internal fun PhoneYouTubeSettings(app: AppState, account: PhoneYouTubeAccount) {
     val people by app.store.people.state.collectAsState()
     val owner = people.current
     var name by remember(owner) { mutableStateOf<String?>(null) }
-    var sync by remember(owner) { mutableStateOf(account.enabled(owner)) }
+    var mode by remember(owner) { mutableStateOf(account.mode(owner)) }
+    val sync = mode == PhoneAccountMode.FULL
     var login by remember(owner) { mutableStateOf(false) }
     var status by remember(owner) { mutableStateOf("") }
     var busy by remember(owner) { mutableStateOf(false) }
@@ -441,9 +471,11 @@ internal fun PhoneYouTubeSettings(app: AppState, account: PhoneYouTubeAccount) {
         if (name == null) {
             TextButton(onClick = { login = true }) { Text("Sign in") }
         } else {
-            Row {
-                Text("Sync music likes and linked playlists", Modifier.weight(1f).padding(top = 12.dp))
-                Switch(sync, onCheckedChange = { sync = it; account.enable(owner, it) })
+            for (option in PhoneAccountMode.entries) {
+                Row {
+                    RadioButton(mode == option, onClick = { mode = option; account.setMode(owner, option) })
+                    Column(Modifier.padding(top = 5.dp)) { Text(option.label); Text(option.description) }
+                }
             }
             LaunchedEffect(owner, name, sync) {
                 if (!sync) return@LaunchedEffect
@@ -467,7 +499,7 @@ internal fun PhoneYouTubeSettings(app: AppState, account: PhoneYouTubeAccount) {
                         if (account.unlink(owner)) {
                             CookieManager.getInstance().removeAllCookies(null)
                             name = null
-                            sync = false
+                            mode = PhoneAccountMode.IMPORT
                             status = ""
                         } else status = "Could not sign out"
                     }
