@@ -69,12 +69,14 @@ if [[ "${HIKARI_PC_ONLY:-0}" != 1 ]]; then
     else
         archive_dir="$(mktemp -d)"
         source_archive="$archive_dir/hikari-$release_version-source.tar.gz"
+        desktop_archive="$archive_dir/hikari-$release_version-desktop.tar.gz"
         notes_file="$archive_dir/release-notes.md"
-        trap 'rm -f -- "$source_archive" "$notes_file"; rmdir "$archive_dir"' EXIT
+        trap 'rm -f -- "$source_archive" "$desktop_archive" "$notes_file"; rmdir "$archive_dir"' EXIT
         git -C "$root/android" archive --format=tar.gz --prefix="hikari-$release_version/" HEAD > "$source_archive"
+        git -C "$root" archive --format=tar.gz --prefix="hikari-$release_version-desktop/" HEAD > "$desktop_archive"
         printf '%s\n' "${2:-Hikari release}" > "$notes_file"
         gh release create "$release_tag" --repo "$release_repo" --latest \
             --title "Hikari $release_version" --notes-file "$notes_file" \
-            "$release_apk" "$feed/latest.json" "$source_archive"
+            "$release_apk" "$feed/latest.json" "$source_archive" "$desktop_archive"
     fi
 fi

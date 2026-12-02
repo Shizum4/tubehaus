@@ -21,6 +21,14 @@ The default source is the fork’s signed-out YouTube provider. To use an Invidi
 
 Android checks the PC-hosted app-update service for signed Hikari releases and shows available updates at the top of Home. Desktop Settings shows sync status and the Android release available on the PC. The installer verifies the APK SHA-256, and Android requires the installed signing identity. Use the PC signing key under `~/.config/hikari` to build a release and run `scripts/publish-hikari.sh` from the web checkout after increasing the version and version code.
 
+The release includes the signed Android APK and a desktop archive. The desktop archive contains the website and server for self-hosting. Unpack it, follow the configuration in this guide, and run `python3 server/tubehaus_server.py` or point your existing service at the unpacked directory.
+
+## YouTube account and Hikari Connect
+
+Open Hikari Settings on the PC at `http://127.0.0.1:8796` and choose **YouTube account** to link a signed-in YouTube Music session. Linking starts in import mode. **Sync music likes** enables background exchange on the linked account. Hikari only forwards likes for videos whose source identifies them as Music. To move a playlist between the apps, use **Import a playlist** or **Send music tracks to YouTube Music**. Enable full account mode in Hikari Music with the same YouTube account for account changes there.
+
+Enable **Hikari Connect** reception on the destination device. On Android, connect the app to the same Hikari server, then select **Hikari Connect** on the video page. Transfer carries the current video, its position and the first 100 queued videos. The sender pauses after the server accepts the transfer.
+
 ## Source
 
 This checkout tracks the web branch. Upstream notices and compatibility formats are retained with the source. The nested `android/` checkout is a Git worktree of `hikari-android`. To reattach that worktree in a clone which contains both branches, run `git worktree add android hikari-android`.
