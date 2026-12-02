@@ -562,14 +562,9 @@ private fun Actions(app: AppState, v: Video, has: (String) -> Boolean, phone: Bo
     val saved = lib.wl.any { it.id == v.id }
     var pick by remember(v.id) { mutableStateOf(false) }
     var more by remember(v.id) { mutableStateOf(false) }
-    var send by remember(v.id) { mutableStateOf(false) }
     var connect by remember(v.id) { mutableStateOf(false) }
     val canConnect = !app.store.settings.value.kids
-    fun openConnect() {
-        if (app.sync.connected || !app.near.available) connect = true
-        else if (app.store.settings.value.nearby) send = true
-        else app.go(Screen.SettingsPage("connect"))
-    }
+    if (canConnect) Chip(Sym.Cast.outline, "Hikari Connect") { connect = true }
     val canDownload = has("download") && !v.live && app.platform.canDownload
     val hasTranscript = !pb.stream?.captions.isNullOrEmpty() && !app.platform.tv
     val calm = app.store.settings.value.calm
@@ -637,10 +632,6 @@ private fun Actions(app: AppState, v: Video, has: (String) -> Boolean, phone: Bo
                             text = { Text(tr("Next")) }, leadingIcon = { Icon(Sym.SkipNext.outline, null) },
                             onClick = { more = false; pb.skipNext() },
                         )
-                        if (canConnect) DropdownMenuItem(
-                            text = { Text("Hikari Connect") }, leadingIcon = { Icon(Sym.Cast.outline, null) },
-                            onClick = { more = false; openConnect() },
-                        )
                         DropdownMenuItem(
                             text = { Text(tr("Queue")) }, leadingIcon = { Icon(Sym.QueueMusic.outline, null) },
                             onClick = { more = false; app.queueOpen = true },
@@ -653,14 +644,12 @@ private fun Actions(app: AppState, v: Video, has: (String) -> Boolean, phone: Bo
             if (has("later")) item { Chip(if (saved) Sym.WatchLater.fill else Sym.WatchLater.outline, tr("Watch later")) { app.store.setInList("wl", v, !saved) } }
             if (has("save")) item { Chip(Sym.LibraryAdd.outline, tr("Save")) { pick = true } }
             if (has("share")) item { Chip(Sym.Share.outline, tr("Share")) { app.share(v.title, "https://youtu.be/${v.id}") } }
-            if (canConnect) item { Chip(Sym.Cast.outline, "Hikari Connect") { openConnect() } }
             if (canDownload) item { DownloadChip(app, v) }
             if (hasTranscript) item { Chip(Sym.Transcript.outline, tr("Transcript")) { pb.transcriptAsked = true } }
             if (pb.next != null && has("next")) item { Chip(Sym.SkipNext.outline, tr("Next")) { pb.skipNext() } }
         }
     }
     if (pick) PlaylistPicker(v, app) { pick = false }
-    if (send) SendToDialog(app, v) { send = false }
     if (connect) HikariConnectDialog(app, v) { connect = false }
 }
 

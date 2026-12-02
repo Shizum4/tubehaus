@@ -199,8 +199,8 @@ fun ViewerProfileButton(app: AppState) {
                     }
                     ProfileAction(Sym.Person, "Edit profile") { menu = false; editing = true }
                     ProfileAction(Sym.History, tr("History")) { menu = false; app.go(Screen.History) }
-                    ProfileAction(Sym.Settings, tr("Settings")) { menu = false; app.go(Screen.Settings) }
                     ProfileAction(Sym.Language, tr("Language & region")) { menu = false; app.go(Screen.SettingsPage("language")) }
+                    ProfileAction(Sym.Settings, tr("Settings")) { menu = false; app.go(Screen.Settings) }
                 }
             }
         }

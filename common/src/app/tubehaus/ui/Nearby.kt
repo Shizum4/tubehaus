@@ -153,9 +153,9 @@ class NearbyHub(private val app: AppState) {
     }
 
     /** plays [v] there from [posMs], and pauses it here */
-    fun sendVideo(to: NearDevice, v: Video, posMs: Long) {
+    fun sendVideo(to: NearDevice, v: Video, posMs: Long, move: Boolean = true) {
         send(to, "open", mapOf("v" to v.id, "vt" to v.title, "va" to v.author, "ch" to v.channelId, "vp" to "$posMs"))
-        app.player.pause()
+        if (move) app.player.pause()
         app.toast(tr("Sent to {d}").replace("{d}", to.name))
     }
 

@@ -9,6 +9,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -35,7 +36,7 @@ import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.add
 
 private val videoId = Regex("[A-Za-z0-9_-]{11}")
-private data class ConnectDevice(val id: String, val name: String)
+private data class ConnectDevice(val id: String, val name: String, val video: String?, val position: Long)
 
 @Composable
 internal fun HikariConnectReceiver(app: AppState, settings: Settings) {
@@ -52,7 +53,9 @@ internal fun HikariConnectReceiver(app: AppState, settings: Settings) {
             try {
                 val name = urlEncode(app.near.myName())
                 val tv = if (app.platform.tv) 1 else 0
-                val result = app.sync.connectRequest("wait?id=$id&since=$since&name=$name&tv=$tv", settings = settings)
+                val now = app.playback.video?.id?.takeIf(videoId::matches).orEmpty()
+                val position = app.player.state.value.positionMs / 1000
+                val result = app.sync.connectRequest("wait?id=$id&since=$since&name=$name&tv=$tv&video=$now&position=$position", settings = settings)
                 since = result.at("seq").long ?: -1L
                 if (!app.sync.foreground) continue
                 for (event in result.at("cmds").arr) {
@@ -87,18 +90,21 @@ internal fun HikariConnectReceiver(app: AppState, settings: Settings) {
 
 @Composable
 internal fun HikariConnectDialog(app: AppState, video: Video, dismiss: () -> Unit) {
-    val settings = remember { app.store.settings.value }
+    val settings by app.store.settings.state.collectAsState()
+    val nearby by app.near.devices.collectAsState()
     val scope = rememberCoroutineScope()
     var devices by remember { mutableStateOf<List<ConnectDevice>?>(null) }
     var remote by remember { mutableStateOf<ConnectDevice?>(null) }
     var problem by remember { mutableStateOf("") }
     var sending by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
+    LaunchedEffect(settings.server) {
+        if (settings.server.isBlank()) { devices = emptyList(); return@LaunchedEffect }
         try {
             devices = app.sync.connectRequest("devices", settings = settings).at("devices").arr.mapNotNull {
                 val id = it.at("id").str ?: return@mapNotNull null
                 if (id == app.near.myId()) return@mapNotNull null
-                ConnectDevice(id, it.at("name").str ?: "Hikari")
+                ConnectDevice(id, it.at("name").str ?: "Hikari", it.at("now.id").str?.takeIf(videoId::matches),
+                    it.at("now.position").long ?: 0)
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -106,7 +112,7 @@ internal fun HikariConnectDialog(app: AppState, video: Video, dismiss: () -> Uni
             problem = "Could not reach the Hikari server."
         }
     }
-    fun send(device: ConnectDevice, type: String, offset: Int = 0) {
+    fun send(device: ConnectDevice, type: String, offset: Int = 0, separate: Boolean = false) {
         scope.launch {
             sending = true
             problem = ""
@@ -116,7 +122,7 @@ internal fun HikariConnectDialog(app: AppState, video: Video, dismiss: () -> Uni
                     put("to", device.id)
                     put("from", app.near.myName())
                     put("cmd", buildJsonObject {
-                        put("type", type)
+                        put("type", if (type == "here") "stop" else type)
                         if (type == "play") {
                             put("id", video.id)
                             put("t", if (here) app.player.state.value.positionMs / 1000 else 0)
@@ -129,8 +135,15 @@ internal fun HikariConnectDialog(app: AppState, video: Video, dismiss: () -> Uni
                     })
                 }
                 app.sync.connectRequest("send", body, settings)
-                if (!here || type != "play") return@launch
-                if (app.playback.video?.id == video.id) app.player.pause()
+                if (type == "here") {
+                    val id = device.video ?: return@launch
+                    app.playback.open(Video(id, ""), startSec = device.position)
+                    app.go(Screen.Watch(id))
+                    dismiss()
+                    return@launch
+                }
+                if (type != "play") return@launch
+                if (here && !separate && app.playback.video?.id == video.id) app.player.pause()
                 remote = device
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -148,6 +161,12 @@ internal fun HikariConnectDialog(app: AppState, video: Video, dismiss: () -> Uni
             val target = remote
             Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
                 if (problem.isNotEmpty()) Text(problem)
+                if (settings.server.isNotBlank() && !settings.connectReceive) {
+                    TextButton(onClick = { app.store.settings.update { it.copy(connectReceive = true) } }) { Text("Receive on this device") }
+                }
+                if (app.near.available && !settings.nearby) {
+                    TextButton(onClick = { app.store.settings.update { it.copy(nearby = true) } }) { Text("Find nearby devices") }
+                }
                 if (target != null) {
                     Text("Playing on ${target.name}")
                     TextButton(enabled = !sending, onClick = { send(target, "toggle") }) { Text("Play / pause") }
@@ -155,11 +174,21 @@ internal fun HikariConnectDialog(app: AppState, video: Video, dismiss: () -> Uni
                     TextButton(enabled = !sending, onClick = { send(target, "seek", 10) }) { Text("Forward 10 seconds") }
                 } else if (devices == null && problem.isEmpty()) {
                     Text("Looking for Hikari devices…")
-                } else if (devices?.isEmpty() == true) {
-                    Text("Enable Hikari Connect reception on another device connected to this server.")
                 } else {
                     for (device in devices.orEmpty()) {
-                        Button(enabled = !sending, onClick = { send(device, "play") }) { Text(device.name) }
+                        Text(device.name)
+                        Button(enabled = !sending, onClick = { send(device, "play") }) { Text("Move to device") }
+                        TextButton(enabled = !sending, onClick = { send(device, "play", separate = true) }) { Text("Watch separately") }
+                        if (device.video != null) TextButton(enabled = !sending, onClick = { send(device, "here") }) { Text("Move here") }
+                    }
+                    for (device in nearby.filterNot { near -> devices.orEmpty().any { it.id == near.id } }) {
+                        Text(device.name)
+                        Button(onClick = { app.near.sendVideo(device, video, app.player.state.value.positionMs); dismiss() }) { Text("Move to device") }
+                        TextButton(onClick = { app.near.sendVideo(device, video, app.player.state.value.positionMs, move = false); dismiss() }) { Text("Watch separately") }
+                        if (device.now != null) TextButton(onClick = { app.near.takeOver(device); dismiss() }) { Text("Move here") }
+                    }
+                    if (devices?.isEmpty() == true && nearby.isEmpty()) {
+                        Text("Open Hikari on another device and enable reception or nearby devices.")
                     }
                 }
             }
