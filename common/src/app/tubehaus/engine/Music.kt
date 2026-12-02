@@ -225,7 +225,7 @@ object Music {
     }
 
     /** a song in a list (an album's tracks, an artist's top songs) */
-    private fun row(r: JsonElement): Song? {
+    internal fun row(r: JsonElement): Song? {
         val id = r.at("playlistItemData.videoId").str ?: r.findFirst("watchEndpoint").at("videoId").str ?: return null
         val cols = r.at("flexColumns").arr.map { it.at("musicResponsiveListItemFlexColumnRenderer.text") }
         val title = cols.getOrNull(0).text ?: return null

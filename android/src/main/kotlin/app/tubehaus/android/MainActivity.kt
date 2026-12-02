@@ -262,6 +262,7 @@ class MainActivity : ComponentActivity() {
         // and what the other devices changed, when a server is connected
         state.sync.foreground = true
         state.sync.refreshSoon()
+        tube.platform.refreshYouTubeAccount(state)
     }
 
     override fun onResume() {

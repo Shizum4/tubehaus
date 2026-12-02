@@ -58,6 +58,15 @@ val Context.tube: TubeApp get() = applicationContext as TubeApp
 private const val RELEASE_KEY_SHA256 = "2d827d6ab148e56e3b45d6b84ec6e7cf8e36a4c6bb90babbb994f2fb7dfea595"
 
 class AndroidPlatform(private val app: Application) : Platform {
+    private val musicAccount by lazy { PhoneYouTubeAccount(app) }
+    override val youtubeAccountSettings: @androidx.compose.runtime.Composable (app.tubehaus.ui.AppState) -> Unit =
+        { state -> PhoneYouTubeSettings(state, musicAccount) }
+    override val youtubePlaylistSettings: @androidx.compose.runtime.Composable (app.tubehaus.ui.AppState, String) -> Unit =
+        { state, id -> PhoneYouTubePlaylist(state, id, musicAccount) }
+    override fun youtubeVote(app: app.tubehaus.ui.AppState, video: app.tubehaus.engine.Video, on: Boolean) =
+        musicAccount.vote(app, video, on)
+    fun refreshYouTubeAccount(app: app.tubehaus.ui.AppState) = musicAccount.refresh(app)
+
     override fun keepDownloadsRunning() {
         if (activity == null || DownloadService.running) return
         runCatching {

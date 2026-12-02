@@ -192,6 +192,7 @@ class Store(dir: Path) {
 
     /** set by ServerSync: something was queued */
     var onQueued: (() -> Unit)? = null
+    var onVideoLike: ((Video, Boolean) -> Boolean)? = null
 
     fun flush() {
         lib.flushNow(); taste.flushNow(); settings.flushNow(); profiles.flushNow(); queue.flushNow(); avatars.flushNow()
@@ -401,7 +402,21 @@ class Store(dir: Path) {
 
     fun setInList(list: String, v: Video, on: Boolean) {
         setInListHere(list, v, on)
-        push("/yt/list", "list:$list:${v.id}") { put("list", list); put("on", on); video(v.meta()) }
+        val accountHandled = list == "likes" && onVideoLike?.invoke(v, on) == true
+        push("/yt/list", "list:$list:${v.id}") {
+            put("list", list); put("on", on); video(v.meta())
+            if (accountHandled) put("fromYouTubeAccount", true)
+        }
+    }
+
+    fun applyYouTubeLikes(add: List<Meta>, remove: Set<String>) {
+        lib.update { library -> library.copy(likes = library.likes.filterNot { it.id in remove } + add) }
+        for (item in add) push("/yt/list", "list:likes:${item.id}") {
+            put("list", "likes"); put("on", true); put("fromYouTubeAccount", true); video(item)
+        }
+        for (id in remove) push("/yt/list", "list:likes:$id") {
+            put("list", "likes"); put("on", false); put("fromYouTubeAccount", true); video(Meta(id))
+        }
     }
 
     private fun setInListHere(list: String, v: Video, on: Boolean) = lib.update { l ->
@@ -424,7 +439,11 @@ class Store(dir: Path) {
     }
 
     fun newPlaylist(title: String, first: Video?): String {
-        val id = "HP" + Random.nextBytes(8).hex()
+        return newPlaylist(title, first, "HP" + Random.nextBytes(8).hex())
+    }
+
+    internal fun newPlaylist(title: String, first: Video?, id: String): String {
+        if (id in lib.value.playlists) return id
         lib.update { it.copy(playlists = it.playlists + (id to PlaylistData(title.take(150), listOfNotNull(first?.meta()), now()))) }
         push("/yt/pl/new") { put("id", id); put("title", title.take(150)); first?.let { video(it.meta()) } }
         return id

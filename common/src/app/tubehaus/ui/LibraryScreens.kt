@@ -523,6 +523,7 @@ fun LocalListScreen(app: AppState, key: String) {
             if (pl != null) {
                 PillButton(tr("Rename"), height = 36.dp) { rename = true }
                 PillButton(tr("Delete"), height = 36.dp) { delete = true }
+                app.platform.youtubePlaylistSettings?.invoke(app, key)
             }
         }
     }

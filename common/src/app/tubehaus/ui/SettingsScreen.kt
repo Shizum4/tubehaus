@@ -549,8 +549,10 @@ private fun SettingsRows(
         r.row("player", tr("Video at a glance") + " summary smart chapters keywords") {
             Toggle(tr("Video at a glance"), tr("A summary, key moments and chapters made on this device from the captions"), s.smart) { b -> set { it.copy(smart = b) } }
         }
-        if (s.server.isNotEmpty() && !s.kids) r.row("data", "YouTube account music") {
-            YouTubeAccountItems(app, s)
+        if (!s.kids) {
+            val nativeAccount = app.platform.youtubeAccountSettings
+            if (nativeAccount != null) r.row("data", "YouTube account music sign in") { nativeAccount(app) }
+            else if (s.server.isNotEmpty()) r.row("data", "YouTube account music") { YouTubeAccountItems(app, s) }
         }
         if (s.server.isNotEmpty() && !s.kids) r.row("player", "Hikari Connect") {
             Toggle("Receive Hikari Connect playback", "Let devices on your Hikari server move video playback to this screen", s.connectReceive) { enabled ->

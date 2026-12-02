@@ -80,6 +80,9 @@ interface Platform {
     /** true on a metered connection (mobile data): the lower quality cap applies */
     fun metered(): Boolean = false
     val online: StateFlow<Boolean> get() = AlwaysOnline
+    val youtubeAccountSettings: (@Composable (AppState) -> Unit)? get() = null
+    val youtubePlaylistSettings: (@Composable (AppState, String) -> Unit)? get() = null
+    fun youtubeVote(app: AppState, video: app.tubehaus.engine.Video, on: Boolean): Boolean = false
     /** the device language, e.g. "ko" */
     fun deviceLanguage(): String = Sys.deviceLanguage()
     fun deviceRegion(): String = Sys.deviceRegion().ifEmpty { "US" }
