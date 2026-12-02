@@ -563,6 +563,8 @@ private fun Actions(app: AppState, v: Video, has: (String) -> Boolean, phone: Bo
     var pick by remember(v.id) { mutableStateOf(false) }
     var more by remember(v.id) { mutableStateOf(false) }
     var send by remember(v.id) { mutableStateOf(false) }
+    var connect by remember(v.id) { mutableStateOf(false) }
+    val canConnect = app.sync.connected && !app.store.settings.value.kids
     val canSend = app.store.settings.value.nearby && app.near.available
     val canDownload = has("download") && !v.live && app.platform.canDownload
     val hasTranscript = !pb.stream?.captions.isNullOrEmpty() && !app.platform.tv
@@ -631,6 +633,10 @@ private fun Actions(app: AppState, v: Video, has: (String) -> Boolean, phone: Bo
                             text = { Text(tr("Next")) }, leadingIcon = { Icon(Sym.SkipNext.outline, null) },
                             onClick = { more = false; pb.skipNext() },
                         )
+                        if (canConnect) DropdownMenuItem(
+                            text = { Text("Hikari Connect") }, leadingIcon = { Icon(Sym.Cast.outline, null) },
+                            onClick = { more = false; connect = true },
+                        )
                         if (canSend) DropdownMenuItem(
                             text = { Text(tr("Other device")) }, leadingIcon = { Icon(Sym.Cast.outline, null) },
                             onClick = { more = false; send = true },
@@ -647,6 +653,7 @@ private fun Actions(app: AppState, v: Video, has: (String) -> Boolean, phone: Bo
             if (has("later")) item { Chip(if (saved) Sym.WatchLater.fill else Sym.WatchLater.outline, tr("Watch later")) { app.store.setInList("wl", v, !saved) } }
             if (has("save")) item { Chip(Sym.LibraryAdd.outline, tr("Save")) { pick = true } }
             if (has("share")) item { Chip(Sym.Share.outline, tr("Share")) { app.share(v.title, "https://youtu.be/${v.id}") } }
+            if (canConnect) item { Chip(Sym.Cast.outline, "Hikari Connect") { connect = true } }
             if (canSend) item { Chip(Sym.Cast.outline, tr("Other device")) { send = true } }
             if (canDownload) item { DownloadChip(app, v) }
             if (hasTranscript) item { Chip(Sym.Transcript.outline, tr("Transcript")) { pb.transcriptAsked = true } }
@@ -655,6 +662,7 @@ private fun Actions(app: AppState, v: Video, has: (String) -> Boolean, phone: Bo
     }
     if (pick) PlaylistPicker(v, app) { pick = false }
     if (send) SendToDialog(app, v) { send = false }
+    if (connect) HikariConnectDialog(app, v) { connect = false }
 }
 
 /** Download → the percentage while it saves → Downloaded (it plays without internet) */

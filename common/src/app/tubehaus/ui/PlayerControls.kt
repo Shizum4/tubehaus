@@ -1363,7 +1363,7 @@ internal fun ColumnScope.SettingsPages(app: AppState, pageState: androidx.compos
         }
         "c" -> {
             val caps = app.playback.stream?.captions ?: emptyList()
-            val lang = app.store.settings.value.let { s -> s.captionLang.ifEmpty { s.lang.ifEmpty { "en" } } }
+            val lang = app.store.settings.value.let { s -> supportedLanguage(s.captionLang) ?: supportedLanguage(s.lang) ?: "en" }
             Pick(tr("Off"), st.captions == null) {
                 player.setCaptions(null, null); app.store.settings.update { it.copy(captions = false) }; dismiss()
             }
@@ -1379,8 +1379,8 @@ internal fun ColumnScope.SettingsPages(app: AppState, pageState: androidx.compos
             if (caps.isNotEmpty() && app.playback.stream?.client != "offline") SheetRow(Sym.Language.outline, tr("Translate to"), langName(lang)) { page = "l" }
         }
         "l" -> {
-            val now = app.store.settings.value.let { s -> s.captionLang.ifEmpty { s.lang.ifEmpty { "en" } } }
-            for ((code, name) in CAPTION_LANGS) Pick(name, code == now) {
+            val now = app.store.settings.value.let { s -> supportedLanguage(s.captionLang) ?: supportedLanguage(s.lang) ?: "en" }
+            for ((code, name) in LANGS) Pick(name, code == now) {
                 app.store.settings.update { it.copy(captionLang = code, captions = true) }
                 app.playback.captionChoice()?.let { (c, t) -> player.setCaptions(c, t) }
                 dismiss()
@@ -1389,15 +1389,7 @@ internal fun ColumnScope.SettingsPages(app: AppState, pageState: androidx.compos
     }
 }
 
-/** the languages captions can be read or translated in: the app's own, then more that YouTube translates into */
-private val CAPTION_LANGS = LANGS + listOf(
-    "ar" to "العربية", "it" to "Italiano", "nl" to "Nederlands", "pl" to "Polski", "uk" to "Українська",
-    "vi" to "Tiếng Việt", "th" to "ไทย", "fa" to "فارسی", "he" to "עברית", "ur" to "اردو", "sv" to "Svenska",
-    "el" to "Ελληνικά", "cs" to "Čeština", "ro" to "Română", "hu" to "Magyar", "ms" to "Bahasa Melayu",
-    "fil" to "Filipino", "ta" to "தமிழ்",
-)
-
-private fun langName(code: String) = CAPTION_LANGS.firstOrNull { it.first == code }?.second ?: code
+private fun langName(code: String) = LANGS.firstOrNull { it.first == code }?.second ?: code
 
 private fun codecName(c: String) = when (c) { "h264" -> "H.264"; "vp9" -> "VP9"; "av1" -> "AV1"; else -> "" }
 

@@ -13,9 +13,12 @@ object L {
 const val BOT_CHECK = "YouTube wants this network to sign in, which it often does for VPNs and data centers. Try again without a VPN, or on another network."
 
 val LANGS = listOf(
-    "en" to "English", "ko" to "한국어", "es" to "Español", "ja" to "日本語", "de" to "Deutsch",
-    "zh" to "简体中文", "pt" to "Português", "fr" to "Français", "ru" to "Русский", "hi" to "हिन्दी", "id" to "Bahasa Indonesia", "tr" to "Türkçe", "bn" to "বাংলা",
+    "de" to "Deutsch", "en" to "English", "es" to "Español", "pl" to "Polski",
+    "ru" to "Русский", "zh" to "简体中文", "ja" to "日本語", "ko" to "한국어",
 )
+
+fun supportedLanguage(tag: String): String? =
+    tag.lowercase().substringBefore('-').substringBefore('_').takeIf { code -> LANGS.any { it.first == code } }
 
 fun tr(s: String): String {
     textOverride(s, L.lang).let { if (it.isNotEmpty()) return it.replace("TubeHaus", "Hikari", ignoreCase = true) }
@@ -25,13 +28,8 @@ fun tr(s: String): String {
         "ja" -> JA[s] ?: s
         "de" -> DE[s] ?: s
         "zh" -> ZH[s] ?: s
-        "pt" -> PT[s] ?: s
-        "fr" -> FR[s] ?: s
+        "pl" -> polish[s] ?: s
         "ru" -> RU[s] ?: s
-        "hi" -> HI[s] ?: s
-        "id" -> ID[s] ?: s
-        "tr" -> TR[s] ?: s
-        "bn" -> BN[s] ?: s
         else -> s
     }.replace("TubeHaus", "Hikari", ignoreCase = true)
 }

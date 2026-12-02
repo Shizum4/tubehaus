@@ -198,6 +198,7 @@ class MainActivity : ComponentActivity() {
     private var immersive = false
     private var full = false
     // a window that was already landscape (Quest, desktop mode) must not be forced upright on exit
+    private val questWindow by lazy { packageManager.hasSystemFeature("oculus.hardware.standalone_vr") }
     private var wasLandscape = false
 
     fun setHideBars(on: Boolean) {
@@ -210,7 +211,7 @@ class MainActivity : ComponentActivity() {
         full = on
         bars(!on && !immersive)
         // a TV never turns
-        if (state.platform.tv) return
+        if (state.platform.tv || questWindow) return
         // tablets keep whichever way they're held when leaving full screen; phones go back upright
         val tablet = resources.configuration.smallestScreenWidthDp >= 600
         requestedOrientation = when {
@@ -265,7 +266,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        if (!state.platform.tv && tilt.canDetectOrientation()) tilt.enable()
+        if (!state.platform.tv && !questWindow && tilt.canDetectOrientation()) tilt.enable()
     }
 
     override fun onPause() {
@@ -275,7 +276,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        if (state.pip || state.platform.tv) return
+        if (state.pip || state.platform.tv || questWindow) return
         val landscape = newConfig.orientation == Configuration.ORIENTATION_LANDSCAPE
         if (newConfig.smallestScreenWidthDp >= 600) return
         // Settings → Full screen when turned sideways (#58)

@@ -429,7 +429,7 @@ class Playback(private val app: AppState) {
                 audioOnly = music && set.musicAudioOnly && !withVideo,
                 codec = codecFor?.takeIf { it.first == s.id }?.second ?: set.codec,
                 captions = choice?.first?.takeIf { set.captions || s.client == "offline" },
-                captionLang = set.captionLang.ifEmpty { lang() },
+                captionLang = supportedLanguage(set.captionLang) ?: lang(),
                 standbyCaption = choice?.first,
                 standbyTranslate = choice?.second,
                 volume = set.volume,
@@ -443,12 +443,12 @@ class Playback(private val app: AppState) {
     /** the sound settings changed: the video playing now hears them at once */
     fun soundChanged() = player.setSound(soundFor(store.settings.value, stream, music))
 
-    private fun lang() = store.settings.value.lang.ifEmpty { "en" }
+    private fun lang() = supportedLanguage(store.settings.value.lang) ?: "en"
 
     /** the track in [want], else one that YouTube can translate into it */
     /** what the captions button shows: the track in your caption language, or YouTube's translation into it */
     fun captionChoice(s: Stream? = stream): Pair<Caption, String?>? {
-        val want = store.settings.value.captionLang.ifEmpty { lang() }
+        val want = supportedLanguage(store.settings.value.captionLang) ?: lang()
         val c = pickCaption(s?.captions ?: return null, want) ?: return null
         return c to want.takeIf { c.lang.substringBefore('-') != it && s.client != "offline" }
     }

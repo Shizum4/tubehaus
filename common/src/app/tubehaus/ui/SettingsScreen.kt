@@ -3,6 +3,10 @@ package app.tubehaus.ui
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.selectable
 
+import app.tubehaus.engine.str
+import app.tubehaus.engine.long
+import app.tubehaus.engine.bool
+import app.tubehaus.engine.at
 import app.tubehaus.engine.Net
 import app.tubehaus.data.Store
 import androidx.compose.foundation.selection.toggleable
@@ -40,6 +44,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -457,6 +462,12 @@ private fun SettingsRows(
                 Seg(tr("Text size"), "${sizes.firstOrNull { it.first == s.textScale }?.first ?: 1f}", sizes.map { "${it.first}" to it.second }) { c -> set { it.copy(textScale = c.toFloat()) } }
             }
         }
+        r.row("display", "Animation speed reduce motion") {
+            val options = listOf("system" to "Follow device", "reduced" to "Reduce motion", "fast" to "Fast")
+            Choice("Animation speed", options.firstOrNull { it.first == s.motion }?.second ?: "Follow device", options) { selected ->
+                set { it.copy(motion = selected) }
+            }
+        }
         if (android) r.row("display", tr("TV mode")) {
             val modes = listOf("0" to tr("Automatic"), "1" to tr("On"), "2" to tr("Off"))
             Seg(tr("TV mode"), "${s.tvMode}", modes) { c -> set { it.copy(tvMode = c.toInt()) } }
@@ -537,6 +548,14 @@ private fun SettingsRows(
         }
         r.row("player", tr("Video at a glance") + " summary smart chapters keywords") {
             Toggle(tr("Video at a glance"), tr("A summary, key moments and chapters made on this device from the captions"), s.smart) { b -> set { it.copy(smart = b) } }
+        }
+        if (s.server.isNotEmpty() && !s.kids) r.row("data", "YouTube account music") {
+            YouTubeAccountItems(app, s)
+        }
+        if (s.server.isNotEmpty() && !s.kids) r.row("player", "Hikari Connect") {
+            Toggle("Receive Hikari Connect playback", "Let devices on your Hikari server move video playback to this screen", s.connectReceive) { enabled ->
+                set { it.copy(connectReceive = enabled) }
+            }
         }
         if (app.near.available) r.row("player", tr("Nearby devices") + " remote tv handoff wifi cast") {
             Toggle(tr("Nearby devices"), tr("Find TubeHaus on your other devices on this Wi-Fi: carry on watching, send videos, use this as a remote"), s.nearby) { b -> set { it.copy(nearby = b) } }
@@ -870,6 +889,49 @@ private fun PeopleItems(app: AppState) {
             confirmButton = { TextButton(onClick = { app.store.removePerson(id); removing = null }) { Text(tr("Remove")) } },
             dismissButton = { TextButton(onClick = { removing = null }) { Text(tr("Cancel")) } },
         )
+    }
+}
+
+@Composable
+private fun YouTubeAccountItems(app: AppState, settings: Settings) {
+    var linked by remember(settings.server, settings.serverToken) { mutableStateOf(false) }
+    var title by remember(settings.server, settings.serverToken) { mutableStateOf("") }
+    var status by remember(settings.server, settings.serverToken) { mutableStateOf("Manage this connection in Hikari Settings on your PC.") }
+    var busy by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+
+    LaunchedEffect(settings.server, settings.serverUser, settings.serverToken) {
+        try {
+            val account = app.sync.youtubeAccountSettings()
+            linked = account.at("linked").bool == true
+            title = account.at("name").str.orEmpty()
+            if (linked) status = title
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // A home server using a shared library manages the account on its own PC.
+        }
+    }
+    SItem("YouTube account", status) {
+        if (linked && !busy) {
+            scope.launch {
+                busy = true
+                status = "Importing music likes…"
+                try {
+                    val imported = app.sync.youtubeAccountSettings(importLikes = true).at("imported").long ?: 0
+                    status = "$imported music likes imported"
+                    app.sync.refreshSoon()
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    status = "Could not import likes. Check the YouTube account on your PC."
+                } finally {
+                    busy = false
+                }
+            }
+        } else if (!linked) {
+            app.toast(status)
+        }
     }
 }
 

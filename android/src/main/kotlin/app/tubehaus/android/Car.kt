@@ -22,6 +22,7 @@ import app.tubehaus.engine.Net
 import app.tubehaus.engine.Video
 import app.tubehaus.engine.YouTube
 import app.tubehaus.ui.L
+import app.tubehaus.ui.supportedLanguage
 import app.tubehaus.ui.tr
 import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
@@ -77,7 +78,7 @@ class CarLibrary(private val ctx: Context) : MediaLibrarySession.Callback {
     override fun onGetLibraryRoot(session: MediaLibrarySession, browser: MediaSession.ControllerInfo, params: LibraryParams?): ListenableFuture<LibraryResult<MediaItem>> {
         // the phone's "recent media" card asks for this too: only the car gets the lists
         if (params?.isRecent == true) return Futures.immediateFuture(LibraryResult.ofError(LibraryResult.RESULT_ERROR_NOT_SUPPORTED))
-        L.lang = app.store.settings.value.lang.ifEmpty { "en" }
+        L.lang = supportedLanguage(app.store.settings.value.lang) ?: "en"
         val extras = Bundle().apply { putBoolean("android.media.browse.SEARCH_SUPPORTED", true) }
         return Futures.immediateFuture(LibraryResult.ofItem(folder(ROOT, "Hikari"), LibraryParams.Builder().setExtras(extras).build()))
     }

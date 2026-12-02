@@ -100,6 +100,21 @@ class ServerSync(
         }
     }
 
+    internal suspend fun connectRequest(path: String, body: JsonObject? = null, settings: Settings = store.settings.value) =
+        libraryRequest("cast/$path", body, settings)
+
+    internal suspend fun youtubeAccountSettings(importLikes: Boolean = false) = libraryRequest(
+        "youtube-account",
+        if (importLikes) buildJsonObject { put("action", "pull") } else null,
+        store.settings.value,
+    )
+
+    private suspend fun libraryRequest(path: String, body: JsonObject?, settings: Settings) =
+        storeJson.parseToJsonElement(
+            if (body == null) Net.get("${settings.server}/api/p/yt/$path", headers(settings))
+            else Net.post("${settings.server}/api/p/yt/$path", body.toString(), headers(settings)),
+        )
+
     /** sends the changes that are waiting, then (if [pull]) takes the server's library */
     suspend fun sync(pull: Boolean = true) = mutex.withLock {
         if (!online.value) return@withLock

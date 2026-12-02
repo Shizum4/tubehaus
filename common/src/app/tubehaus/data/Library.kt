@@ -160,6 +160,7 @@ data class Settings(
     val checkUpdates: Boolean = true,
     /** text size: 1 normal, up to 1.5 */
     val textScale: Float = 1f,
+    val motion: String = "system",
     /** search results as a grid of cards on wide screens (a list by default) */
     val searchGrid: Boolean = false,
     /** Android: hide the status and navigation bars everywhere, not only in full screen */
@@ -242,6 +243,7 @@ data class Settings(
     val smart: Boolean = true,
     /** nearby devices (ui/Nearby.kt): on, this device's id and name, the devices allowed to steer it */
     val nearby: Boolean = false,
+    val connectReceive: Boolean = false,
     val nearId: String = "",
     val nearName: String = "",
     val nearAllowed: List<String> = emptyList(),

@@ -125,7 +125,7 @@ val LocalCompact = compositionLocalOf { true }
 @Composable
 fun App(app: AppState) {
     val settings by app.store.settings.state.collectAsState()
-    val lang = settings.lang.ifEmpty { "en" }
+    val lang = supportedLanguage(settings.lang) ?: "en"
     L.lang = lang
     InnerTube.hl = if (lang == "zh") "zh-CN" else lang
     InnerTube.gl = settings.region.ifEmpty { app.platform.deviceRegion() }.uppercase()
@@ -207,6 +207,7 @@ fun App(app: AppState) {
                         // the app comes back to the front: MainActivity.onStart)
                         while (true) { app.checkForUpdates(); kotlinx.coroutines.delay(3_600_000) }
                     }
+                    HikariConnectReceiver(app, settings)
                     LaunchedEffect(settings.hideBars) { app.platform.setImmersive(settings.hideBars) }
                     LaunchedEffect(settings.longBuffer, settings.bufferMb) { app.player.setReadAhead(settings.longBuffer); app.player.setBufferMb(settings.bufferMb) }
                     LaunchedEffect(settings.captionSize, settings.captionBg, settings.captionPos) {
@@ -383,8 +384,15 @@ private fun Shell(app: AppState) {
                   // left, a tab settles from a touch smaller (not the watch page or Shorts: a video
                   // surface shouldn't be see-through or moving while it starts)
                   val move = remember { app.lastMove }
-                  val shown = remember { Animatable(if (cur is Screen.Watch || cur is Screen.Shorts) 1f else 0f) }
-                  LaunchedEffect(Unit) { shown.animateTo(1f, if (move == 0) tween(400, easing = Motion.out) else tween(Motion.MEDIUM, easing = Motion.emphasizedIn)) }
+                  val motion = app.store.settings.value.motion
+                  val skip = motion == "reduced" || cur is Screen.Watch || cur is Screen.Shorts
+                  val shown = remember(motion) { Animatable(if (skip) 1f else 0f) }
+                  LaunchedEffect(motion) {
+                      if (!skip) {
+                          val duration = (if (move == 0) 400 else Motion.MEDIUM) * if (motion == "fast") 3 else 5
+                          shown.animateTo(1f, tween(duration / 5, easing = if (move == 0) Motion.out else Motion.emphasizedIn))
+                      }
+                  }
                   Box(Modifier.fillMaxSize().graphicsLayer {
                       val rest = 1f - shown.value
                       alpha = shown.value
