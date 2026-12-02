@@ -3019,7 +3019,7 @@ def _yt_linked_music_rows(data):
         yield _yt_meta({"id": video, "title": columns[0], "author": columns[1] if len(columns) > 1 else ""})
 
 
-def _yt_music_playlist(account, playlist_id):
+def _yt_music_playlist(account, playlist_id, entries=None):
     payload, seen, tracks, title = {"browseId": "VL" + playlist_id}, set(), {}, ""
     visible_ids = set()
     confirmed = False
@@ -3041,6 +3041,9 @@ def _yt_music_playlist(account, playlist_id):
             vid = (row.get("playlistItemData") or {}).get("videoId")
             if isinstance(vid, str) and re.fullmatch(r"[A-Za-z0-9_-]{11}", vid):
                 visible_ids.add(vid)
+                item_id = row["playlistItemData"].get("playlistSetVideoId")
+                if entries is not None and isinstance(item_id, str) and item_id:
+                    entries.setdefault(vid, set()).add(item_id)
         tokens = [row.get("continuation") for row in _yt_find_renderer(answer, "nextContinuationData")]
         tokens.extend(row.get("token") for row in _yt_find_renderer(answer, "continuationCommand"))
         token = next((t for t in tokens if isinstance(t, str) and t), None)
@@ -3115,6 +3118,30 @@ def _yt_account_import_playlist(owner, account, value):
     return {"id": local_id, "items": len(tracks)}
 
 
+def _yt_verify_music_ids(ids):
+    def verify(vid):
+        video = eng_video(vid, hl="en", fast=True)
+        if video.get("genre") == "Music" and not video.get("liveNow") and not video.get("isUpcoming"):
+            return vid
+        return None
+
+    with ThreadPoolExecutor(max_workers=4) as workers:
+        return [vid for vid in workers.map(verify, ids) if vid]
+
+
+def _yt_edit_music_playlist(account, remote_id, actions):
+    for start in range(0, len(actions), 25):
+        result = _yt_music_call(account, "browse/edit_playlist",
+                                {"playlistId": remote_id, "actions": actions[start:start + 25]})
+        if result.get("status") != "STATUS_SUCCEEDED":
+            raise EngError("YouTube did not accept the playlist changes", 502)
+
+
+def _yt_playlist_add_actions(ids):
+    return [{"action": "ACTION_ADD_VIDEO", "addedVideoId": vid, "dedupeOption": "DEDUPE_OPTION_SKIP"}
+            for vid in ids]
+
+
 def _yt_account_send_playlist(owner, account, local_id):
     if not re.fullmatch(r"HP[0-9a-f]{16}", local_id):
         raise ValueError("Choose a Hikari playlist")
@@ -3123,24 +3150,20 @@ def _yt_account_send_playlist(owner, account, local_id):
     if not playlist:
         raise EngError("Playlist not found", 404)
     if len(playlist["items"]) > 100:
-        raise EngError("This playlist exceeds the 100-video transfer limit", 422)
+        raise EngError("This playlist exceeds the 100-video linking limit", 422)
+    if not account.get("sync"):
+        raise EngError("Enable music sync for the linked YouTube account first", 409)
+    if remote_id := account.get("playlists", {}).get(local_id):
+        return {"id": remote_id, "items": _yt_account_sync_playlist(owner, account, local_id, remote_id)}
     ids = list(dict.fromkeys(item["id"] for item in playlist["items"]
                              if re.fullmatch(r"[A-Za-z0-9_-]{11}", item.get("id", ""))))
-
-    def verify(vid):
-        video = eng_video(vid, hl="en", fast=True)
-        if video.get("genre") == "Music" and not video.get("liveNow") and not video.get("isUpcoming"):
-            return vid
-        return None
-
-    with ThreadPoolExecutor(max_workers=4) as workers:
-        music = [vid for vid in workers.map(verify, ids) if vid]
+    music = _yt_verify_music_ids(ids)
     if not music:
         raise EngError("No verified music tracks were found in that playlist", 422)
     with yt_account_lock:
         current = jload(_yt_account_file(owner), {})
         if current.get("link") != account["link"] or not current.get("sync"):
-            raise EngError("Enable music like sync for the linked YouTube account first", 409)
+            raise EngError("Enable music sync for the linked YouTube account first", 409)
         remote_id = current.get("playlists", {}).get(local_id)
         if not remote_id:
             result = _yt_music_call(account, "playlist/create",
@@ -3151,11 +3174,51 @@ def _yt_account_send_playlist(owner, account, local_id):
             current.setdefault("playlists", {})[local_id] = remote_id
             _yt_account_save(owner, current)
 
-    for start in range(0, len(music), 25):
-        actions = [{"action": "ACTION_ADD_VIDEO", "addedVideoId": vid, "dedupeOption": "DEDUPE_OPTION_SKIP"}
-                   for vid in music[start:start + 25]]
-        _yt_music_call(account, "browse/edit_playlist", {"playlistId": remote_id, "actions": actions})
+    _yt_edit_music_playlist(account, remote_id, _yt_playlist_add_actions(music))
     return {"id": remote_id, "items": len(music)}
+
+
+def _yt_account_sync_playlist(owner, account, local_id, remote_id):
+    with yt_lock:
+        playlist = _yt_load(owner)["playlists"].get(local_id)
+    if not playlist:
+        return 0
+    baseline = set(account.get("playlistMembership", {}).get(local_id, []))
+    entries = {}
+    _, remote, visible = _yt_music_playlist(account, remote_id, entries)
+    if visible is None:
+        raise EngError("YouTube Music did not return a complete playlist", 502)
+    local = {track["id"] for track in playlist["items"]}
+    removed_remote = (baseline & local) - visible
+    incoming = {vid: track for vid, track in remote.items() if vid not in local and vid not in baseline}
+    outgoing = _yt_verify_music_ids(sorted(local - visible - baseline)[:100])
+    remove = [{"action": "ACTION_REMOVE_VIDEO", "removedVideoId": vid, "setVideoId": entry}
+              for vid in sorted((baseline & remote.keys()) - local)
+              for entry in sorted(entries.get(vid, []))]
+    with yt_account_lock:
+        current = jload(_yt_account_file(owner), {})
+        if current.get("link") != account["link"] or not current.get("sync"):
+            return 0
+    _yt_edit_music_playlist(account, remote_id, remove + _yt_playlist_add_actions(outgoing))
+    with yt_account_lock:
+        current = jload(_yt_account_file(owner), {})
+        if current.get("link") != account["link"] or not current.get("sync"):
+            return 0
+        with yt_lock:
+            data = _yt_load(owner)
+            latest = data["playlists"].get(local_id)
+            if latest != playlist:
+                return 0
+            if removed_remote or incoming:
+                latest["items"] = ([track for track in latest["items"] if track["id"] not in removed_remote]
+                                   + list(incoming.values()))
+                latest["updated"] = int(time.time())
+                jsave(_ytlib_file(owner), data)
+            # Wait for YouTube to expose acknowledged edits before treating an absence as a new removal.
+            membership = sorted((baseline & visible) | (remote.keys() & local) | incoming.keys())
+            current.setdefault("playlistMembership", {})[local_id] = membership
+            _yt_account_save(owner, current)
+    return len(outgoing) + len(incoming) + len(remove) + len(removed_remote)
 
 
 def _yt_account_queue_like(owner, body):
@@ -3225,6 +3288,11 @@ def _yt_account_tick():
             _yt_account_flush(owner, account)
             if pull:
                 _yt_account_pull(owner, account)
+                for local_id, remote_id in account.get("playlists", {}).items():
+                    try:
+                        _yt_account_sync_playlist(owner, account, local_id, remote_id)
+                    except (EngError, ValueError, OSError):
+                        log("youtube-account", "A linked music playlist will retry", every=120)
         except (EngError, ValueError, OSError):
             log("youtube-account", "Music library sync will retry", every=120)
         finally:
@@ -8079,8 +8147,11 @@ class H(BaseHTTPRequestHandler):
         if p.endswith("/yt/youtube-account"):
             # Only the PC's loopback listener accepts new session credentials. Hikari accounts
             # can refresh their own library over their existing signed-in connection.
+            host = (self.headers.get("Host") or "").strip().lower()
             local = (self.client_address[0] in ("127.0.0.1", "::1")
-                     and not self.headers.get("X-Forwarded-For"))
+                     and re.fullmatch(r"(?:127\.0\.0\.1|localhost|\[::1\])(?::[0-9]{1,5})?", host)
+                     and not any(self.headers.get(key) for key in
+                                 ("Forwarded", "X-Forwarded-For", "X-Forwarded-Host")))
             if not local and (_uid() is None or body.get("action") != "pull"):
                 return self.send(403, {"error": "Manage the YouTube session on your PC"})
             return self.send(*_yt_account_action(_uid(), body))

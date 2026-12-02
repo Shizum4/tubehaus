@@ -487,13 +487,13 @@ export async function playlist(page, m, alive) {
   if (!PUBLIC && /^HP/.test(id) && ["127.0.0.1", "localhost", "[::1]"].includes(location.hostname)) {
     lib("youtube-account", { quiet: true }).then((account) => {
       if (!alive() || !account.sync) return;
-      const send = el('<button class="pill ghost">Send music tracks to YouTube Music</button>');
+      const send = el('<button class="pill ghost">Sync with YouTube Music</button>');
       $(".pl-btns", page).append(send);
       send.onclick = async () => {
         send.disabled = true;
         try {
           const result = await lib("youtube-account", { method: "POST", body: { action: "send-playlist", playlist: id } });
-          toast(`${result.items} music tracks sent`, "Open in YouTube Music", () => {
+          toast("Playlist linked to YouTube Music", "Open in YouTube Music", () => {
             window.open("https://music.youtube.com/playlist?list=" + encodeURIComponent(result.id), "_blank", "noopener");
           });
         } catch (e) { toast(e.message); }
@@ -790,11 +790,11 @@ function youtubeAccountSettings(page) {
 
   async function show(message) {
     const account = await lib("youtube-account", { quiet: true }).catch(() => null);
-    status.textContent = message || (account?.linked ? account.name + (account.sync ? " · Music like sync on" : "") :
+    status.textContent = message || (account?.linked ? account.name + (account.sync ? " · Music sync on" : "") :
       localServer ? "Link your YouTube Music session" : "Manage this connection in Hikari on your PC");
     actions.innerHTML = account?.linked ? `<button class="pill youtube-pull">Import music likes</button>
       ${localServer ? '<button class="pill ghost youtube-playlist">Import a playlist</button>' : ""}
-      ${localServer ? `<button class="pill ghost youtube-sync">${account.sync ? "Turn off music like sync" : "Sync music likes"}</button>
+      ${localServer ? `<button class="pill ghost youtube-sync">${account.sync ? "Turn off music sync" : "Sync music likes and linked playlists"}</button>
         <button class="pill ghost youtube-unlink">Sign out</button>` : ""}` :
       localServer ? '<button class="pill youtube-link">Sign in</button>' : "";
     const pull = $(".youtube-pull", actions);

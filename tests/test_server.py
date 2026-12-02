@@ -279,6 +279,33 @@ class YouTubeAccount(unittest.TestCase):
             ts._yt_account_session("SAPISID=fixture", "0\r\n")
         self.assertEqual(ts._yt_account_session("Cookie: SAPISID=fixture", 1)["index"], "1")
 
+    def test_linked_playlist_reconciles_verified_tracks_without_touching_other_videos(self):
+        owner = "yt_test_playlist"
+        local_id, remote_id = "HP1234567890abcdef", "PL1234567890abcdef"
+        session = {"cookie": "SAPISID=fixture", "link": "fixture", "sync": True,
+                   "playlistMembership": {local_id: ["removedhere", "removedaway"]}}
+        ts._yt_account_save(owner, session)
+        ts.jsave(ts._ytlib_file(owner), {"playlists": {local_id: {"title": "Songs", "items": [
+            {"id": "removedaway"}, {"id": "newlocal123"}, {"id": "normalvideo"}
+        ]}}})
+
+        def read(_account, _id, entries):
+            entries.update(removedhere={"owned-entry"}, normalvideo={"other-entry"})
+            remote = {vid: {"id": vid} for vid in ("removedhere", "newremote12")}
+            return "Songs", remote, remote.keys() | {"normalvideo"}
+
+        with patch.object(ts, "_yt_music_playlist", side_effect=read), \
+             patch.object(ts, "eng_video", return_value={"genre": "Music"}), \
+             patch.object(ts, "_yt_music_call", return_value={"status": "STATUS_SUCCEEDED"}) as call:
+            self.assertEqual(ts._yt_account_sync_playlist(owner, session, local_id, remote_id), 4)
+        call.assert_called_once_with(session, "browse/edit_playlist", {"playlistId": remote_id, "actions": [
+            {"action": "ACTION_REMOVE_VIDEO", "removedVideoId": "removedhere", "setVideoId": "owned-entry"},
+            {"action": "ACTION_ADD_VIDEO", "addedVideoId": "newlocal123", "dedupeOption": "DEDUPE_OPTION_SKIP"},
+        ]})
+        self.assertEqual([item["id"] for item in ts._yt_load(owner)["playlists"][local_id]["items"]],
+                         ["newlocal123", "normalvideo", "newremote12"])
+        ts._yt_account_action(owner, {"action": "unlink"})
+
 
 class ShortsRecommender(unittest.TestCase):
     CAT, DOG = "UC" + "c" * 22, "UC" + "d" * 22
