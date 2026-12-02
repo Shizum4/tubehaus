@@ -327,6 +327,12 @@ class YouTubeAccount(unittest.TestCase):
 
 
 class LocalMusicSync(unittest.TestCase):
+    def test_profile_selection_is_local_and_not_forwarded(self):
+        self.assertTrue(ts._music_bridge_local("127.0.0.1", {"Host": "127.0.0.1:8796"}))
+        self.assertFalse(ts._music_bridge_local("127.0.0.1", {"Host": "example.com"}))
+        self.assertFalse(ts._music_bridge_local("127.0.0.1", {"Host": "localhost", "Forwarded": "for=example.com"}))
+        self.assertFalse(ts._music_bridge_local("192.168.1.1", {"Host": "localhost"}))
+
     def test_mixed_playlist_keeps_nonmusic_tracks_on_their_original_side(self):
         remote_id = "music_playlist"
         local_id = ts._music_bridge_playlist_id(remote_id)

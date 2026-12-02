@@ -3392,6 +3392,13 @@ def _music_bridge_file(owner):
     return os.path.join(_udir(owner) or STATE, "hikari-music-sync.json")
 
 
+def _music_bridge_local(client, headers):
+    host = (headers.get("Host") or "").strip().lower()
+    return (client in ("127.0.0.1", "::1")
+            and bool(re.fullmatch(r"(?:127\.0\.0\.1|localhost|\[::1\])(?::[0-9]{1,5})?", host))
+            and not any(headers.get(key) for key in ("Forwarded", "X-Forwarded-For", "X-Forwarded-Host")))
+
+
 def _music_bridge_hub(path, body=None):
     conn = http.client.HTTPConnection("127.0.0.1", 8797, timeout=10)
     try:
@@ -8125,7 +8132,7 @@ class H(BaseHTTPRequestHandler):
         if (PUBLIC_MODE or guest()) and p.endswith("/yt/feed"):
             return self.send(200, feed_for(self.qs().get("ch", "").split(",")))
         if p.endswith("/yt/hikari-music-sync"):
-            local = self.client_address[0] in ("127.0.0.1", "::1")
+            local = _music_bridge_local(self.client_address[0], self.headers)
             if not local and _uid() is None:
                 return self.send(403, {"error": "Open this setting on the Hikari PC"})
             try:
@@ -8386,11 +8393,7 @@ class H(BaseHTTPRequestHandler):
         if public_blocked("POST", p):
             return self.send(403, {"error": "Not available on public instances"})
         if p.endswith("/yt/hikari-music-sync"):
-            host = (self.headers.get("Host") or "").strip().lower()
-            local = (self.client_address[0] in ("127.0.0.1", "::1")
-                     and re.fullmatch(r"(?:127\.0\.0\.1|localhost|\[::1\])(?::[0-9]{1,5})?", host)
-                     and not any(self.headers.get(key) for key in ("Forwarded", "X-Forwarded-For", "X-Forwarded-Host")))
-            if not local:
+            if not _music_bridge_local(self.client_address[0], self.headers):
                 return self.send(403, {"error": "Link profiles directly on the Hikari PC"})
             try:
                 return self.send(*_music_bridge_action(_uid(), body))
