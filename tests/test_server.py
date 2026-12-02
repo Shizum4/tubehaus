@@ -11,6 +11,7 @@ import re
 import tempfile
 import time
 import unittest
+from unittest.mock import patch
 import urllib.error
 
 STATE = tempfile.mkdtemp(prefix="tubehaus-test-")
@@ -216,6 +217,68 @@ class Library(unittest.TestCase):
         self.assertEqual([x["id"] for x in ts.ytlib_query("/api/p/yt/mstate", {})["recent"]], ["bbbbbbbbbbb", "ccccccccccc"])
         self.assertEqual(ts.ytlib_post("/api/p/yt/mstate", {"k": "recent", "item": {"id": "../x"}})[0], 400)
         self.assertEqual(ts.ytlib_post("/api/p/yt/mstate", {"k": "nope", "item": song})[0], 400)
+
+class YouTubeAccount(unittest.TestCase):
+    def test_import_accepts_only_verified_music_and_preserves_local_likes(self):
+        owner = "yt_test_owner"
+        session = {"cookie": "SAPISID=fixture", "index": "0", "link": "fixture"}
+        ts._yt_account_save(owner, session)
+        ts.jsave(ts._ytlib_file(owner), {"likes": [{"id": "localvideo1", "title": "Already liked"}]})
+
+        def row(video_id, kind):
+            return {"musicResponsiveListItemRenderer": {
+                "playlistItemData": {"videoId": video_id},
+                "navigationEndpoint": {"watchEndpoint": {
+                    "watchEndpointMusicSupportedConfigs": {"watchEndpointMusicConfig": {"musicVideoType": kind}}
+                }},
+                "flexColumns": [{"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [{"text": "Track"}]}}}],
+            }}
+
+        answer = {"contents": [row("musicvideo1", "MUSIC_VIDEO_TYPE_OMV"),
+                                row("normalvideo", "MUSIC_VIDEO_TYPE_UGC")]}
+        with patch.object(ts, "_yt_music_call", return_value=answer):
+            self.assertEqual(ts._yt_account_pull(owner, session), 1)
+            self.assertEqual(ts._yt_account_pull(owner, session), 0)
+        self.assertEqual([x["id"] for x in ts._yt_load(owner)["likes"]], ["localvideo1", "musicvideo1"])
+        self.assertEqual(ts._yt_account_status(owner), {"linked": True, "name": "", "sync": False})
+        self.assertEqual(os.stat(ts._yt_account_file(owner)).st_mode & 0o777, 0o600)
+        ts._yt_account_action(owner, {"action": "unlink"})
+
+    def test_outbound_vote_requires_a_verified_music_video(self):
+        owner = "yt_test_votes"
+        session = {"cookie": "SAPISID=fixture", "index": "0", "link": "fixture", "sync": True}
+        ts._yt_account_save(owner, session)
+        for vid in ("musicvideo1", "normalvideo"):
+            ts._yt_account_queue_like(owner, {"list": "likes", "on": True, "video": {"id": vid}})
+        queued = ts.jload(ts._yt_account_file(owner), {})
+        with patch.object(ts, "eng_video", side_effect=[{"genre": "Music"}, {"genre": "Gaming"}]), \
+             patch.object(ts, "_yt_music_call") as call:
+            ts._yt_account_flush(owner, queued)
+        call.assert_called_once_with(queued, "like/like", {"target": {"videoId": "musicvideo1"}})
+        self.assertEqual(ts.jload(ts._yt_account_file(owner), {})["pending"], {})
+        ts._yt_account_action(owner, {"action": "unlink"})
+
+    def test_provider_unlike_removes_only_the_account_managed_like(self):
+        owner = "yt_test_unlikes"
+        session = {"cookie": "SAPISID=fixture", "index": "0", "link": "fixture",
+                   "sync": True, "managedLikes": ["musicvideo1"]}
+        ts._yt_account_save(owner, session)
+        ts.jsave(ts._ytlib_file(owner), {"likes": [{"id": "localvideo1"}, {"id": "musicvideo1"}]})
+        with patch.object(ts, "_yt_music_playlist", return_value=("", {}, None)):
+            ts._yt_account_pull(owner, session)
+        self.assertEqual(len(ts._yt_load(owner)["likes"]), 2)
+        with patch.object(ts, "_yt_music_playlist", return_value=("", {}, set())):
+            ts._yt_account_pull(owner, session)
+        self.assertEqual(ts._yt_load(owner)["likes"], [{"id": "localvideo1"}])
+        ts._yt_account_action(owner, {"action": "unlink"})
+
+    def test_read_requires_session_cookie_and_valid_account_index(self):
+        with self.assertRaises(ValueError):
+            ts._yt_account_session("PREF=fixture", 0)
+        with self.assertRaises(ValueError):
+            ts._yt_account_session("SAPISID=fixture", "0\r\n")
+        self.assertEqual(ts._yt_account_session("Cookie: SAPISID=fixture", 1)["index"], "1")
+
 
 class ShortsRecommender(unittest.TestCase):
     CAT, DOG = "UC" + "c" * 22, "UC" + "d" * 22
@@ -1431,6 +1494,19 @@ class HouseholdAccounts(unittest.TestCase):
         code, _ = ts.cast_send({"to": "tv-living-room", "cmd": {"type": "toggle"}})
         self.assertEqual(code, 404)
         self.assertEqual(ts.cast_wait({"id": "tv-living-room", "name": "x"}), {"error": "bad id"})
+
+    def test_cast_moves_a_bounded_video_queue(self):
+        self.as_user("hh_queue")
+        receiver = {"id": "test-queue-tv", "name": "TV", "tv": "1"}
+        since = ts.cast_wait(receiver)["seq"]
+        upcoming = ["bbbbbbbbbbb", 123, "bad", "ccccccccccc"] + ["ddddddddddd"] * 100
+        code, _ = ts.cast_send({"to": receiver["id"], "cmd": {
+            "type": "play", "id": "aaaaaaaaaaa", "t": 17, "queue": upcoming,
+        }})
+        self.assertEqual(code, 200)
+        cmd = ts.cast_wait({**receiver, "since": since})["cmds"][0]["cmd"]
+        self.assertEqual(cmd, {"type": "play", "id": "aaaaaaaaaaa", "t": 17,
+                               "queue": ["bbbbbbbbbbb", "ccccccccccc"] + ["ddddddddddd"] * 96})
 
     def test_library_calls_need_a_sign_in(self):
         class F:

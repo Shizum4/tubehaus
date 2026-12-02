@@ -4,25 +4,30 @@ import en from "./lang/en.js";
 // English until a language is chosen (asked on the first visit, changeable in Settings).
 
 export const LANGS = [
-  ["ko", "한국어"], ["en", "English"], ["ja", "日本語"], ["zh", "简体中文"], ["es", "Español"],
-  ["pt", "Português"], ["fr", "Français"], ["de", "Deutsch"], ["ru", "Русский"], ["hi", "हिन्दी"], ["id", "Bahasa Indonesia"], ["tr", "Türkçe"], ["bn", "বাংলা"], ["vi", "Tiếng Việt"], ["pl", "Polski"],
+  ["de", "Deutsch"], ["en", "English"], ["es", "Español"], ["pl", "Polski"],
+  ["ru", "Русский"], ["zh", "简体中文"], ["ja", "日本語"], ["ko", "한국어"],
 ];
-const CODES = LANGS.map(([c]) => c);
-// country used for trending / search results, when the browser does not say
-const REGIONS = { ko: "KR", en: "US", ja: "JP", zh: "TW", es: "ES", pt: "BR", fr: "FR", de: "DE", ru: "RU", hi: "IN", id: "ID", tr: "TR", bn: "BD", vi: "VN", pl: "PL" };
+const CODES = new Set(LANGS.map(([code]) => code));
+const REGIONS = { de: "DE", en: "US", es: "ES", pl: "PL", ru: "RU", zh: "TW", ja: "JP", ko: "KR" };
 
+export function supportedLanguage(tag) {
+  const code = String(tag ?? "").toLowerCase().split(/[-_]/)[0];
+  return CODES.has(code) ? code : "";
+}
+
+const browserLanguages = navigator.languages || [navigator.language || ""];
 let saved;
 try { saved = JSON.parse(localStorage.getItem("yt.settings") || "{}").lang; } catch { }
-/** no language chosen yet on this device: the app asks once, on the first screen */
 export const FIRST_VISIT = !saved;
 
 function choose() {
-  return saved && CODES.includes(saved) ? saved : "en";
+  if (saved === "auto") return browserLanguages.map(supportedLanguage).find(Boolean) || "en";
+  return supportedLanguage(saved) || "en";
 }
 
 export const LANG = choose();
 // the country of the browser language that matches the interface language (ko-KR -> KR), else a default
-const country = (navigator.languages || [navigator.language || ""]).map((l) => String(l).split("-"))
+const country = browserLanguages.map((l) => String(l).split("-"))
   .find(([l, c]) => l.toLowerCase() === LANG && c && /^[A-Za-z]{2}$/.test(c))?.[1];
 export const REGION = (country || REGIONS[LANG] || "US").toUpperCase();
 export const LOCALE = LANG === "zh" ? "zh-CN" : `${LANG}-${REGION}`;

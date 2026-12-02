@@ -1,7 +1,7 @@
 // YouTube-style player: controls, captions, storyboards, chapters and SponsorBlock drawn on top of Shaka (DASH/HLS).
 // Built once and reused (moving between pages continues seamlessly in the mini player).
 import { $, $$, el, esc, icon, fmtTime, settings, toast, copy, localUrl, parseT, toGate, SERVER_MAX_H, PUBLIC, IPHONE, IPAD, siteName, LIVE_CC_ENGINES, kept } from "./util.js";
-import { $t, LANG, LANGS, LOCALE } from "./i18n.js";
+import { $t, LANG, LANGS, LOCALE, supportedLanguage } from "./i18n.js";
 import { sound } from "./sound.js";
 
 const isTouch = matchMedia("(pointer: coarse)").matches;
@@ -1195,7 +1195,7 @@ export class Player {
     if (a === "cc") {
       const c = val === "" ? null : this.captionList()[+val];
       settings.captions = !!c;
-      if (c && !c.poll) settings.capLang = c.lang.slice(0, 2);
+      if (c && !c.poll && supportedLanguage(c.lang)) settings.capLang = supportedLanguage(c.lang);
       this.setCaption(c);
       return this.closeMenu();
     }

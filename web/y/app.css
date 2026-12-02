@@ -202,7 +202,8 @@ html.no-logo .logo { display: none !important; }
 /* a topic page (Music, Live, News...): YouTube's own shelves, each with a title */
 .topic-shelf { margin-bottom: 40px; padding-bottom: 32px; border-bottom: 1px solid var(--line); }
 .topic-shelf:last-child { border-bottom: 0; }
-.topic-shelf .shelf-h { font-size: 20px; }
+.topic-shelf .continue-shelf { margin: 8px 0 24px; }
+.shelf-h { font-size: 20px; }
 .topic-more { display: block; margin: 24px auto 0; }
 .shorts-shelf { margin-bottom: 40px; padding-bottom: 24px; border-bottom: 4px solid var(--line); }
 .shelf-h { display: flex; align-items: center; gap: 8px; margin-bottom: 16px; font-size: 20px; }
@@ -1442,11 +1443,11 @@ html.mfull-open, html.mfull-open body { overflow: hidden; }
 @keyframes shimmer { from { background-position: 150% 0; } to { background-position: -50% 0; } }
 
 /* a new page: its first layer rises in (the watch page and Shorts keep the player still) */
-#page.enter > * { animation: pageIn .4s var(--e-out) backwards; }
+#page.enter > * { animation: pageIn var(--page-in, .4s) var(--e-out) backwards; }
 body[data-route="watch"] #page.enter > *, body[data-route="shorts"] #page.enter > * { animation: fadeIn .25s ease backwards; }
 
 /* cards arrive one after another, row by row; more cards from scrolling just fade up */
-.vgrid > .card:not(.sk), .m-hrow > *, .m-list > .m-row, .chan-row > * { animation: cardIn .5s var(--e-out) backwards; }
+.vgrid > .card:not(.sk), .m-hrow > *, .m-list > .m-row, .chan-row > * { animation: cardIn var(--card-in, .5s) var(--e-out) backwards; }
 .vgrid > .card:nth-child(2), .m-hrow > :nth-child(2), .m-list > .m-row:nth-child(2) { animation-delay: 30ms; }
 .vgrid > .card:nth-child(3), .m-hrow > :nth-child(3), .m-list > .m-row:nth-child(3) { animation-delay: 60ms; }
 .vgrid > .card:nth-child(4), .m-hrow > :nth-child(4), .m-list > .m-row:nth-child(4) { animation-delay: 90ms; }
@@ -1499,6 +1500,15 @@ html.imgfx img.av { transition: opacity .3s ease; }
   .m-card:hover .m-cv { box-shadow: 0 12px 30px -12px rgba(0, 0, 0, .5); }
 }
 
+html[data-motion="fast"] { --page-in: .24s; --card-in: .3s; }
+html[data-motion="reduced"] *, html[data-motion="reduced"] *::before, html[data-motion="reduced"] *::after {
+  animation-duration: .01ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important;
+  transition-duration: .01ms !important; scroll-behavior: auto !important;
+}
+.edit-profile { display: grid; gap: 14px; padding: 0 18px 18px; }
+.edit-profile label { display: grid; gap: 6px; }
+.edit-profile input { box-sizing: border-box; max-width: 100%; padding: 8px 12px; background: var(--box); color: var(--fg); border: 1px solid var(--line); border-radius: 8px; }
+
 /* weak TVs: no motion work; people who asked their device for less motion: none either */
 html.tv #page.enter > *, html.tv .vgrid > .card, html.tv .m-hrow > *, html.tv .m-list > .m-row { animation: none; }
 html.tv.imgfx img { opacity: 1 !important; }
@@ -1531,7 +1541,7 @@ html.tv.imgfx img { opacity: 1 !important; }
 .hi10 h2 { margin: 0; font-size: 19px; font-weight: 800; letter-spacing: -.4px; }
 .hi10 p { margin: 2px 0 0; color: var(--fg2); font-size: 13px; }
 .hi10-its { display: flex; gap: 22px; min-width: 0; }
-.hi10-it { display: flex; gap: 10px; align-items: center; min-width: 0; animation: cardIn .5s var(--e-out) backwards; }
+.hi10-it { display: flex; gap: 10px; align-items: center; min-width: 0; animation: cardIn var(--card-in, .5s) var(--e-out) backwards; }
 .hi10-it:nth-child(1) { animation-delay: .3s; } .hi10-it:nth-child(2) { animation-delay: .38s; } .hi10-it:nth-child(3) { animation-delay: .46s; }
 .hi10-ic { width: 38px; height: 38px; border-radius: 12px; display: grid; place-items: center; flex: none; background: color-mix(in srgb, var(--bg2) 70%, transparent); }
 .hi10-ic .ic { width: 20px; height: 20px; }

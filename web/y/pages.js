@@ -47,6 +47,7 @@ export async function home(page, m, alive) {
   const box = $(".vgrid", page);
   box.innerHTML = skel();
   await state.libReady;
+  if (chip === "all" && settings.resume) void continueWatching(box.parentElement, alive);
   let pool = [];
   let more = null;
   // a topic: YouTube's shelves for it; when the region has none (News in some countries) or the
@@ -82,6 +83,30 @@ export async function home(page, m, alive) {
   const step = () => { const part = pool.slice(i, i + 24); i += 24; append(box, part, "grid", ""); return i < pool.length; };
   step();
   infinite(box, async () => (i < pool.length ? step() : more ? more() : false));
+}
+
+async function continueWatching(feed, alive) {
+  try {
+    const { items } = await lib("hist?n=40", { ttl: 15000, quiet: true });
+    const ids = [...new Set(items.map((video) => video.id))];
+    if (!ids.length || !alive()) return;
+    const positions = await lib("pos?ids=" + ids.join(","), { quiet: true });
+    if (!alive()) return;
+    const shelf = remember(items.map(normVideo)).filter((video) => {
+      const [time, duration] = positions[video.id] || [];
+      return time >= 5 && duration > 0 && time / duration < .93 &&
+        !video.live && !video.short && !state.hidden.has(video.id);
+    }).slice(0, 12);
+    if (!shelf.length) return;
+    const section = el(`<section class="continue-shelf" aria-label="${esc($t("이어서 보기"))}">
+      <div class="shelf-h"><b>${$t("이어서 보기")}</b></div>
+      <div class="hrow">${shelf.map((video) => card(video, "grid", `&t=${Math.floor(positions[video.id][0])}s`)).join("")}</div>
+    </section>`);
+    feed.before(section);
+    fillProgress(section);
+  } catch {
+    // The main feed remains available when history is offline.
+  }
 }
 
 export async function topicShelves(box, key, alive) {
@@ -459,6 +484,23 @@ export async function playlist(page, m, alive) {
         ${p.mine && /^HP/.test(id) ? `<button class="pill ghost ren">${icon("notes")}</button><button class="pill ghost del">${icon("trash")}</button>` : ""}
       </div></div></aside>
     <div class="pl-list">${p.videos.map((v, i) => `<div class="plrow" data-vid="${esc(v.id)}"><span class="idx">${i + 1}</span>${card(v, "row", ctxParam(v, i)).replace('class="card row"', 'class="card row slim"')}</div>`).join("") || empty("playlists", $t("재생목록에 동영상이 없어요"))}</div></div>`;
+  if (!PUBLIC && /^HP/.test(id) && ["127.0.0.1", "localhost", "[::1]"].includes(location.hostname)) {
+    lib("youtube-account", { quiet: true }).then((account) => {
+      if (!alive() || !account.sync) return;
+      const send = el('<button class="pill ghost">Send music tracks to YouTube Music</button>');
+      $(".pl-btns", page).append(send);
+      send.onclick = async () => {
+        send.disabled = true;
+        try {
+          const result = await lib("youtube-account", { method: "POST", body: { action: "send-playlist", playlist: id } });
+          toast(`${result.items} music tracks sent`, "Open in YouTube Music", () => {
+            window.open("https://music.youtube.com/playlist?list=" + encodeURIComponent(result.id), "_blank", "noopener");
+          });
+        } catch (e) { toast(e.message); }
+        finally { send.disabled = false; }
+      };
+    }).catch(() => {});
+  }
   fillProgress(page);
   $(".shuf", page)?.addEventListener("click", () => {
     const i = Math.floor(Math.random() * p.videos.length);
@@ -659,7 +701,7 @@ export async function you(page, m, alive) {
   const shelf = (title, href, list, kind = "grid") => `<section class="you-sec"><div class="you-h"><h3>${title}</h3>${href ? `<a class="pill ghost" href="${href}" data-nav>${$t("모두 보기")}</a>` : ""}</div>
     <div class="hrow">${list.length ? list.map((v) => card(v, kind)).join("") : `<p class='sub'>${$t("아직 없어요")}</p>`}</div></section>`;
   page.innerHTML = `<div class="youpage">
-    <div class="you-top">${avatar("", "xxl")}<div><h1>${$t("나")}</h1><div class="s">${$t("이 집 서버에 저장되어 모든 기기에서 같아요 · 구독 {0} · 재생목록 {1}", Object.keys(L.subs).length, pls.length)}</div></div></div>
+    <div class="you-top">${avatar(L.profile?.avatar || "", "xxl")}<div><h1>${L.profile?.name ? esc(L.profile.name) : $t("나")}</h1><div class="s">${$t("이 집 서버에 저장되어 모든 기기에서 같아요 · 구독 {0} · 재생목록 {1}", Object.keys(L.subs).length, pls.length)}</div></div></div>
     ${shelf($t("기록"), "/feed/history", remember(h.items.map(normVideo)).slice(0, 12))}
     <div class="rgroup">
       ${row("history", $t("기록"), "", "/feed/history")}
@@ -740,6 +782,111 @@ export function hashtag(page, m) {
 }
 
 // ---------------------------------------------------------------- settings
+function youtubeAccountSettings(page) {
+  const actions = $(".youtube-account-actions", page);
+  if (!actions) return;
+  const status = $(".youtube-account-status", page);
+  const localServer = ["127.0.0.1", "localhost", "[::1]"].includes(location.hostname);
+
+  async function show(message) {
+    const account = await lib("youtube-account", { quiet: true }).catch(() => null);
+    status.textContent = message || (account?.linked ? account.name + (account.sync ? " · Music like sync on" : "") :
+      localServer ? "Link your YouTube Music session" : "Manage this connection in Hikari on your PC");
+    actions.innerHTML = account?.linked ? `<button class="pill youtube-pull">Import music likes</button>
+      ${localServer ? '<button class="pill ghost youtube-playlist">Import a playlist</button>' : ""}
+      ${localServer ? `<button class="pill ghost youtube-sync">${account.sync ? "Turn off music like sync" : "Sync music likes"}</button>
+        <button class="pill ghost youtube-unlink">Sign out</button>` : ""}` :
+      localServer ? '<button class="pill youtube-link">Sign in</button>' : "";
+    const pull = $(".youtube-pull", actions);
+    const unlink = $(".youtube-unlink", actions);
+    const link = $(".youtube-link", actions);
+    if (pull) pull.onclick = async () => {
+      pull.disabled = true;
+      status.textContent = "Importing music likes…";
+      try {
+        const result = await lib("youtube-account", { method: "POST", body: { action: "pull" } });
+        await loadLib();
+        await show(`${result.imported} music likes imported`);
+      } catch (e) {
+        status.textContent = e.message;
+      } finally {
+        pull.disabled = false;
+      }
+    };
+    const playlist = $(".youtube-playlist", actions);
+    if (playlist) playlist.onclick = () => {
+      const { box, close } = dialog(`<div class="dh"><b>Import from YouTube Music</b><button aria-label="Close" data-close>${icon("close")}</button></div>
+        <form class="edit-profile"><label>Playlist link or ID<input name="playlist" required maxlength="300"></label>
+          <p class="sub" role="status"></p><button class="pill blue">Import music tracks</button></form>`, { cls: "narrow" });
+      const form = $("form", box);
+      form.elements.playlist.focus();
+      form.onsubmit = async (event) => {
+        event.preventDefault();
+        const submit = $("button", form);
+        submit.disabled = true;
+        try {
+          const result = await lib("youtube-account", { method: "POST", body: {
+            action: "import-playlist", playlist: form.elements.playlist.value,
+          } });
+          await loadLib();
+          close();
+          navigate("/playlist?list=" + encodeURIComponent(result.id));
+        } catch (e) {
+          $("p[role=status]", form).textContent = e.message;
+        } finally {
+          submit.disabled = false;
+        }
+      };
+    };
+    const sync = $(".youtube-sync", actions);
+    if (sync) sync.onclick = async () => {
+      sync.disabled = true;
+      try {
+        await lib("youtube-account", { method: "POST", body: { action: "sync", enabled: !account.sync } });
+        await show();
+      } catch (e) {
+        status.textContent = e.message;
+        sync.disabled = false;
+      }
+    };
+    if (unlink) unlink.onclick = async () => {
+      try {
+        await lib("youtube-account", { method: "POST", body: { action: "unlink" } });
+        await show();
+      } catch (e) { status.textContent = e.message; }
+    };
+    if (link) link.onclick = () => {
+      const { box, close } = dialog(`<div class="dh"><b>Link YouTube</b><button aria-label="Close" data-close>${icon("close")}</button></div>
+        <form class="edit-profile" autocomplete="off">
+          <label>Cookie header from your signed-in YouTube Music session<input type="password" name="session" required maxlength="16384"></label>
+          <label>Account index<input name="index" type="number" min="0" max="99" required value="0"></label>
+          <p class="sub" role="status"></p>
+          <button class="pill blue">Link account</button>
+        </form>`, { cls: "narrow" });
+      const form = $("form", box);
+      form.elements.session.focus();
+      form.onsubmit = async (event) => {
+        event.preventDefault();
+        const submit = $("button", form);
+        submit.disabled = true;
+        try {
+          await lib("youtube-account", { method: "POST", body: {
+            action: "link", cookie: form.elements.session.value, index: form.elements.index.value,
+          } });
+          close();
+          await show();
+        } catch (e) {
+          $("p[role=status]", form).textContent = e.message;
+        } finally {
+          submit.disabled = false;
+        }
+      };
+    };
+  }
+
+  void show();
+}
+
 export function settingsPage(page) {
   const S = settings;
   const sub = (t) => (t ? `<small>${t}</small>` : "");
@@ -760,11 +907,16 @@ export function settingsPage(page) {
     ["sync", "account", "Sync", `
       ${row("Library sync", '<button class="pill hikari-sync">Sync now</button>', '<span class="hikari-sync-status" role="status">Checking the PC library…</span>')}
     `],
+    ...(PUBLIC ? [] : [["youtube", "account", "YouTube account", `
+      <div class="sx-row"><span class="sx-tx"><b>YouTube Music library</b><small class="youtube-account-status" role="status"></small></span>
+        <div class="youtube-account-actions"></div>
+      </div>`]]),
     ["updates", "download", "Updates", `
       ${row("Android releases", '<button class="pill hikari-update">Check release</button> <a class="pill" href="https://github.com/Shizum4/hikari-updates/releases" target="_blank" rel="noopener noreferrer">Release history</a>', '<span class="hikari-update-status" role="status">Checking the signed release feed…</span>')}
       ${row("Desktop website", "", "Served from your PC. Reload this page after a desktop update.")}
     `],
     ["look", "dark", $t("모양"), `
+      ${row("Animation speed", sel("motion", [["system", "Follow device"], ["reduced", "Reduce motion"], ["normal", "Normal"], ["fast", "Fast"]]))}
       ${row(langLabel(), sel("lang", [["auto", $t("자동 (브라우저 언어)")], ...LANGS]))}
       ${row($t("테마"), sel("theme", [["system", "System"], ["light", "Light"], ["dark", "Dark"], ["amoled", "AMOLED"]]), "Follow your device or pick a fixed appearance")}
       ${row("Accent color", `<div class="hikari-swatches" role="radiogroup" aria-label="Accent color">${ACCENTS.map(([id, label, light, dark]) =>
@@ -791,7 +943,7 @@ export function settingsPage(page) {
     ["sound", "eq", $t("소리"), `
       ${tog("soundNorm", $t("음량 맞추기"), $t("유튜브가 알려 주는 영상마다의 음량으로, 큰 영상·곡은 줄여서 비슷한 크기로 들려요"))}
       ${row($t("이퀄라이저 · 효과"), `<button class="pill ghost sx-sound">${$t("열기")}</button>`, $t("프리셋과 10밴드 이퀄라이저, 스테레오 폭, 좌우 균형, 야간 모드"))}`],
-    ...(PUBLIC ? [] : [["cast", "tv", $t("TV로 보내기"), `
+    ...(PUBLIC ? [] : [["cast", "tv", "Hikari Connect", `
       ${tog("castReceive", $t("이 기기에서 받기"), $t("다른 기기가 'TV로 보내기'로 이 화면에 영상을 보낼 수 있어요 (TV 모드면 늘 켜짐)"))}
       ${row($t("이 기기 이름"), `<input class="sx-in" data-k="deviceName" maxlength="40" placeholder="${$t("예: 거실 TV")}" value="${esc(S.deviceName || "")}">`, $t("보낼 때 목록에 이렇게 보여요"))}`]]),
     ["cc", "cc", $t("자막"), `
@@ -833,7 +985,7 @@ export function settingsPage(page) {
     const b = e.target.closest("[data-go]");
     if (!b) return;
     const c = $(`#sx-${b.dataset.go}`, page);
-    c.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
+    c.scrollIntoView({ behavior: S.motion === "reduced" || matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
     mark(b.dataset.go);
     cur = b.dataset.go;
     held = Date.now();
@@ -884,6 +1036,7 @@ export function settingsPage(page) {
     $(".unhide b", page).textContent = $t("'관심 없음' {0}개 되돌리기", 0);
     toast($t("되돌렸어요"));
   };
+  youtubeAccountSettings(page);
   // signed-in account on an instance that requires one
   api("/api/p/auth/me", { quiet: true }).then((d) => {
     if (!d?.accounts || !d.user) return;

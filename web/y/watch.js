@@ -364,7 +364,7 @@ function renderInfo(page, info) {
       </div>
       <div class="w-actions">
         <div class="seg-btn"><button class="like ${liked ? "on" : ""}" title="${$t("좋아요")}">${icon("like")}<span>${info.likeCount ? fmtCount(info.likeCount) : ""}</span></button><button class="dislike ${disliked ? "on" : ""}" title="${$t("싫어요")}">${icon("dislike")}<span class="dc"></span></button></div>
-        <button class="pill cast" title="${$t("TV로 보내기")}">${icon("tv")}<span>${$t("TV로")}</span></button>
+        <button class="pill cast" title="Hikari Connect">${icon("tv")}<span>Connect</span></button>
         ${PUBLIC ? "" : `<button class="pill party" title="${$t("친구와 같이 보기")}">${icon("person")}<span>${$t("같이 보기")}</span></button>`}
         <button class="pill share">${icon("share")}<span>${$t("공유")}</span></button>
         ${info.liveNow ? "" : `<button class="pill dl">${icon("download")}<span>${$t("오프라인 저장")}</span></button>`}
@@ -412,7 +412,7 @@ function renderInfo(page, info) {
     setList("dislikes", v, on, true);
   };
   $(".share", box).onclick = () => shareDialog(v);
-  $(".cast", box).onclick = (e) => { const btn = e.currentTarget; import("./cast.js").then((m) => m.castTo(v, btn)); };
+  $(".cast", box).onclick = (e) => { const btn = e.currentTarget; import("./cast.js").then((m) => m.castTo(v, btn, W.pl?.videos.slice(W.plIndex + 1))); };
   const pty = $(".party", box);
   if (pty) pty.onclick = (e) => { const btn = e.currentTarget; import("./party.js").then((m) => m.partyMenu(btn)); };
   $(".save", box).onclick = () => saveDialog(v);

@@ -2924,6 +2924,383 @@ def it_call(endpoint, body, client=None, cid=1, ua=BROWSER_UA, hl="en", gl="US",
     raise EngError("YouTube is busy", 502)
 
 
+# ---------- linked YouTube account (same first-party session as Hikari Music) ----------
+yt_account_lock = threading.Lock()
+yt_account_syncing = set()
+yt_account_last_pull = {}
+YT_MUSIC_ORIGIN = "https://music.youtube.com"
+YT_MUSIC_TYPES = {"MUSIC_VIDEO_TYPE_ATV", "MUSIC_VIDEO_TYPE_OMV"}
+
+
+def _yt_account_file(owner):
+    return os.path.join(_udir(owner) or STATE, "youtube-account.json")
+
+
+def _yt_account_session(raw, index):
+    if not isinstance(raw, str) or not 0 < len(raw) <= 16384 or not re.fullmatch(r"\d{1,2}", str(index)):
+        raise ValueError("Invalid YouTube session")
+    pairs = {}
+    for piece in re.sub(r"(?i)^cookie:\s*", "", raw.strip()).split(";"):
+        key, _, value = piece.strip().partition("=")
+        if re.fullmatch(r"[\w-]+", key, re.ASCII) and re.fullmatch(r"[!-~]+", value):
+            pairs[key] = value
+    proof = pairs.get("SAPISID") or pairs.get("__Secure-3PAPISID")
+    if not proof:
+        raise ValueError("The session has no signed-in YouTube cookies")
+    return {"cookie": "; ".join(f"{key}={value}" for key, value in pairs.items()),
+            "index": str(index)}
+
+
+def _yt_account_save(owner, account):
+    # Keep the credential out of library exports and readable by the local service user only.
+    path = _yt_account_file(owner)
+    os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+    tmp = path + ".tmp"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as out:
+        json.dump(account, out)
+    os.replace(tmp, path)
+
+
+def _yt_music_call(account, endpoint, body):
+    import hashlib
+    pairs = dict(item.split("=", 1) for item in account["cookie"].split("; "))
+    proof = pairs.get("SAPISID") or pairs["__Secure-3PAPISID"]
+    ts = int(time.time())
+    signed = hashlib.sha1(f"{ts} {proof} {YT_MUSIC_ORIGIN}".encode()).hexdigest()
+    version = "1.20260707.12.00"
+    payload = {"context": {"client": {"clientName": "WEB_REMIX", "clientVersion": version,
+                                     "hl": "en", "gl": "US"}}, **body}
+    headers = {"Content-Type": "application/json", "Cookie": account["cookie"],
+               "Authorization": f"SAPISIDHASH {ts}_{signed}", "X-Goog-AuthUser": account["index"],
+               "X-Origin": YT_MUSIC_ORIGIN, "Origin": YT_MUSIC_ORIGIN, "Referer": YT_MUSIC_ORIGIN + "/",
+               "X-YouTube-Client-Name": "67", "X-YouTube-Client-Version": version, "User-Agent": BROWSER_UA}
+    conn = http.client.HTTPSConnection("music.youtube.com", timeout=12)
+    try:
+        conn.request("POST", f"/youtubei/v1/{endpoint}?prettyPrint=false",
+                     body=json.dumps(payload).encode(), headers=headers)
+        response = conn.getresponse()
+        if response.status >= 300:
+            raise EngError("YouTube declined the signed-in request", 401 if response.status in (401, 403) else 502)
+        data = response.read(8 * 1024 * 1024 + 1)
+        if len(data) > 8 * 1024 * 1024:
+            raise EngError("YouTube returned an oversized response", 502)
+        return json.loads(data)
+    finally:
+        conn.close()
+
+
+def _yt_find_renderer(node, key):
+    if isinstance(node, dict):
+        for name, child in node.items():
+            if name == key and isinstance(child, dict):
+                yield child
+            yield from _yt_find_renderer(child, key)
+    elif isinstance(node, list):
+        for child in node:
+            yield from _yt_find_renderer(child, key)
+
+
+def _yt_linked_music_rows(data):
+    for row in _yt_find_renderer(data, "musicResponsiveListItemRenderer"):
+        video = (row.get("playlistItemData") or {}).get("videoId")
+        if not isinstance(video, str) or not re.fullmatch(r"[\w-]{11}", video, re.ASCII):
+            continue
+        is_music = any(
+            config.get("musicVideoType") in YT_MUSIC_TYPES
+            for config in _yt_find_renderer(row, "watchEndpointMusicConfig")
+        )
+        if not is_music:
+            continue
+        columns = [_txt(col.get("musicResponsiveListItemFlexColumnRenderer", {}).get("text"))
+                   for col in (row.get("flexColumns") or [])[:2]]
+        if not columns or not columns[0]:
+            continue
+        yield _yt_meta({"id": video, "title": columns[0], "author": columns[1] if len(columns) > 1 else ""})
+
+
+def _yt_music_playlist(account, playlist_id):
+    payload, seen, tracks, title = {"browseId": "VL" + playlist_id}, set(), {}, ""
+    visible_ids = set()
+    confirmed = False
+    deadline = time.monotonic() + 90
+    for _ in range(100):
+        if time.monotonic() >= deadline:
+            raise EngError("The YouTube Music library is slow to load", 502)
+        answer = _yt_music_call(account, "browse", payload)
+        if not any(key in answer for key in ("contents", "continuationContents", "onResponseReceivedActions")):
+            raise EngError("The YouTube Music library did not load", 502)
+        if not title:
+            headers = ("musicResponsiveHeaderRenderer", "musicDetailHeaderRenderer")
+            title = next((text for key in headers for header in _yt_find_renderer(answer, key)
+                          if (text := _txt(header.get("title")))), "")
+        if not seen:
+            confirmed = any(_yt_find_renderer(answer, "musicPlaylistShelfRenderer"))
+        tracks.update((row["id"], row) for row in _yt_linked_music_rows(answer))
+        for row in _yt_find_renderer(answer, "musicResponsiveListItemRenderer"):
+            vid = (row.get("playlistItemData") or {}).get("videoId")
+            if isinstance(vid, str) and re.fullmatch(r"[A-Za-z0-9_-]{11}", vid):
+                visible_ids.add(vid)
+        tokens = [row.get("continuation") for row in _yt_find_renderer(answer, "nextContinuationData")]
+        tokens.extend(row.get("token") for row in _yt_find_renderer(answer, "continuationCommand"))
+        token = next((t for t in tokens if isinstance(t, str) and t), None)
+        if not token:
+            return title, tracks, visible_ids if confirmed else None
+        if token in seen:
+            raise EngError("The YouTube Music library repeated a page", 502)
+        seen.add(token)
+        payload = {"continuation": token}
+    raise EngError("The YouTube Music library exceeded the page limit", 502)
+
+
+def _yt_account_pull(owner, account):
+    _, likes, visible_ids = _yt_music_playlist(account, "LM")
+    with yt_account_lock:
+        current = jload(_yt_account_file(owner), {})
+        if current.get("link") != account.get("link"):
+            raise EngError("The YouTube account changed", 409)
+        with yt_lock:
+            data = _yt_load(owner)
+            pending = current.get("pending", {})
+            managed = set(current.get("managedLikes", []))
+            waiting_to_clear = set(current.get("waitingToClear", []))
+            if current.get("sync") and visible_ids is not None:
+                removed = managed - visible_ids - pending.keys()
+                data["likes"] = [item for item in data["likes"] if item["id"] not in removed]
+                managed -= removed
+                waiting_to_clear &= visible_ids
+            present = {item["id"] for item in data["likes"]}
+            pending_removals = {vid for vid, event in pending.items() if not event["on"]}
+            added = [item for vid, item in likes.items()
+                     if vid not in present and vid not in pending_removals and vid not in waiting_to_clear][
+                :max(0, 5000 - len(present))
+            ]
+            data["likes"].extend(added)
+            jsave(_ytlib_file(owner), data)
+            if current.get("sync"):
+                current["managedLikes"] = sorted(managed | {item["id"] for item in added})
+                current["waitingToClear"] = sorted(waiting_to_clear)
+                _yt_account_save(owner, current)
+    return len(added)
+
+
+def _yt_account_import_playlist(owner, account, value):
+    import hashlib
+    parsed = urllib.parse.urlsplit(value)
+    if parsed.scheme or parsed.netloc:
+        if parsed.scheme != "https" or parsed.hostname not in ("music.youtube.com", "www.youtube.com", "youtube.com"):
+            raise ValueError("Enter a YouTube playlist link")
+        remote_id = urllib.parse.parse_qs(parsed.query).get("list", [""])[0]
+    else:
+        remote_id = value
+    if not re.fullmatch(r"PL[A-Za-z0-9_-]{10,78}", remote_id):
+        raise ValueError("Enter a YouTube playlist link")
+    title, tracks, _ = _yt_music_playlist(account, remote_id)
+    if not tracks:
+        raise EngError("No verified music tracks were found in that playlist", 422)
+    local_id = "HP" + hashlib.sha256(("music-playlist:" + remote_id).encode()).hexdigest()[:16]
+    with yt_account_lock:
+        current = jload(_yt_account_file(owner), {})
+        if current.get("link") != account["link"]:
+            raise EngError("The YouTube account changed", 409)
+        with yt_lock:
+            data = _yt_load(owner)
+            old = data["playlists"].get(local_id)
+            items = list(old["items"]) if old else []
+            present = {item["id"] for item in items}
+            items.extend(track for vid, track in tracks.items() if vid not in present)
+            data["playlists"][local_id] = {"title": (old["title"] if old else title or "YouTube Music playlist")[:150],
+                                           "items": items, "updated": int(time.time())}
+            jsave(_ytlib_file(owner), data)
+    return {"id": local_id, "items": len(tracks)}
+
+
+def _yt_account_send_playlist(owner, account, local_id):
+    if not re.fullmatch(r"HP[0-9a-f]{16}", local_id):
+        raise ValueError("Choose a Hikari playlist")
+    with yt_lock:
+        playlist = _yt_load(owner)["playlists"].get(local_id)
+    if not playlist:
+        raise EngError("Playlist not found", 404)
+    if len(playlist["items"]) > 100:
+        raise EngError("This playlist exceeds the 100-video transfer limit", 422)
+    ids = list(dict.fromkeys(item["id"] for item in playlist["items"]
+                             if re.fullmatch(r"[A-Za-z0-9_-]{11}", item.get("id", ""))))
+
+    def verify(vid):
+        video = eng_video(vid, hl="en", fast=True)
+        if video.get("genre") == "Music" and not video.get("liveNow") and not video.get("isUpcoming"):
+            return vid
+        return None
+
+    with ThreadPoolExecutor(max_workers=4) as workers:
+        music = [vid for vid in workers.map(verify, ids) if vid]
+    if not music:
+        raise EngError("No verified music tracks were found in that playlist", 422)
+    with yt_account_lock:
+        current = jload(_yt_account_file(owner), {})
+        if current.get("link") != account["link"] or not current.get("sync"):
+            raise EngError("Enable music like sync for the linked YouTube account first", 409)
+        remote_id = current.get("playlists", {}).get(local_id)
+        if not remote_id:
+            result = _yt_music_call(account, "playlist/create",
+                                    {"title": playlist["title"], "privacyStatus": "PRIVATE"})
+            remote_id = result.get("playlistId", "")
+            if not re.fullmatch(r"PL[A-Za-z0-9_-]{10,78}", remote_id):
+                raise EngError("YouTube did not return a playlist ID", 502)
+            current.setdefault("playlists", {})[local_id] = remote_id
+            _yt_account_save(owner, current)
+
+    for start in range(0, len(music), 25):
+        actions = [{"action": "ACTION_ADD_VIDEO", "addedVideoId": vid, "dedupeOption": "DEDUPE_OPTION_SKIP"}
+                   for vid in music[start:start + 25]]
+        _yt_music_call(account, "browse/edit_playlist", {"playlistId": remote_id, "actions": actions})
+    return {"id": remote_id, "items": len(music)}
+
+
+def _yt_account_queue_like(owner, body):
+    if body.get("list") != "likes":
+        return
+    video = body.get("video")
+    vid = video.get("id") if isinstance(video, dict) else None
+    if not isinstance(vid, str) or not re.fullmatch(r"[A-Za-z0-9_-]{11}", vid):
+        return
+    with yt_account_lock:
+        account = jload(_yt_account_file(owner), {})
+        if not account.get("sync") or not account.get("cookie"):
+            return
+        pending = account.setdefault("pending", {})
+        pending[vid] = {"on": bool(body.get("on")), "revision": secrets.token_hex(8)}
+        _yt_account_save(owner, account)
+
+
+def _yt_account_flush(owner, account):
+    for vid, vote in list(account.get("pending", {}).items())[:10]:
+        # Hikari likes include every video. Confirm the category from YouTube before sending a vote.
+        video = eng_video(vid, hl="en", fast=True)
+        music = video.get("genre") == "Music" and not video.get("liveNow") and not video.get("isUpcoming")
+        with yt_account_lock:
+            active = jload(_yt_account_file(owner), {})
+            if account["link"] != active.get("link") or not active.get("sync"):
+                return
+            if active.get("pending", {}).get(vid) != vote:
+                continue
+        if music:
+            endpoint = "like/like" if vote["on"] else "like/removelike"
+            _yt_music_call(account, endpoint, {"target": {"videoId": vid}})
+        with yt_account_lock:
+            active = jload(_yt_account_file(owner), {})
+            if active.get("link") == account["link"] and active.get("pending", {}).get(vid) == vote:
+                active["pending"].pop(vid)
+                if music:
+                    managed = set(active.get("managedLikes", []))
+                    waiting = set(active.get("waitingToClear", []))
+                    if vote["on"]:
+                        managed.add(vid)
+                        waiting.discard(vid)
+                    else:
+                        managed.discard(vid)
+                        waiting.add(vid)
+                    active["managedLikes"] = sorted(managed)
+                    active["waitingToClear"] = sorted(waiting)
+                _yt_account_save(owner, active)
+
+
+def _yt_account_tick():
+    if PUBLIC_MODE:
+        return
+    now = time.monotonic()
+    for owner in _lib_owners():
+        with yt_account_lock:
+            account = jload(_yt_account_file(owner), {})
+            if not account.get("sync") or owner in yt_account_syncing:
+                continue
+            pull = now - yt_account_last_pull.get(owner, -300) >= 300
+            if not pull and not account.get("pending"):
+                continue
+            yt_account_syncing.add(owner)
+            if pull:
+                yt_account_last_pull[owner] = now
+        try:
+            _yt_account_flush(owner, account)
+            if pull:
+                _yt_account_pull(owner, account)
+        except (EngError, ValueError, OSError):
+            log("youtube-account", "Music library sync will retry", every=120)
+        finally:
+            with yt_account_lock:
+                yt_account_syncing.discard(owner)
+
+
+def _yt_account_loop():
+    while True:
+        _yt_account_tick()
+        time.sleep(15)
+
+
+def _yt_account_status(owner):
+    account = jload(_yt_account_file(owner), {})
+    return {"linked": bool(account.get("cookie")), "name": account.get("name") or "", "sync": bool(account.get("sync"))}
+
+
+def _yt_account_action(owner, body):
+    action = body.get("action")
+    if action == "unlink":
+        with yt_account_lock:
+            try:
+                os.unlink(_yt_account_file(owner))
+            except FileNotFoundError:
+                pass
+        return 200, _yt_account_status(owner)
+    try:
+        if action == "link":
+            account = _yt_account_session(body.get("cookie"), body.get("index", 0))
+            data = _yt_music_call(account, "account/account_menu", {})
+            menu = next(_yt_find_renderer(data, "activeAccountHeaderRenderer"), None)
+            if menu is None:
+                return 401, {"error": "YouTube did not recognize the signed-in session"}
+            account.update(name=(_txt(menu.get("accountName")) or "YouTube")[:100],
+                           link=secrets.token_hex(16), sync=body.get("sync") is True)
+            with yt_account_lock:
+                _yt_account_save(owner, account)
+            return 200, _yt_account_status(owner)
+        if action == "sync":
+            with yt_account_lock:
+                account = jload(_yt_account_file(owner), {})
+                if not account.get("cookie"):
+                    return 409, {"error": "Link YouTube in Hikari Settings first"}
+                account["sync"] = body.get("enabled") is True
+                if not account["sync"]:
+                    for key in ("pending", "managedLikes", "waitingToClear"):
+                        account.pop(key, None)
+                _yt_account_save(owner, account)
+            return 200, _yt_account_status(owner)
+        if action in ("pull", "import-playlist", "send-playlist"):
+            with yt_account_lock:
+                account = jload(_yt_account_file(owner), {})
+                if not account.get("cookie"):
+                    return 409, {"error": "Link YouTube in Hikari Settings first"}
+                if owner in yt_account_syncing:
+                    return 409, {"error": "YouTube sync is already running"}
+                yt_account_syncing.add(owner)
+            try:
+                if action == "import-playlist":
+                    return 200, _yt_account_import_playlist(owner, account, str(body.get("playlist", "")).strip())
+                if action == "send-playlist":
+                    return 200, _yt_account_send_playlist(owner, account, str(body.get("playlist", "")).strip())
+                return 200, {"imported": _yt_account_pull(owner, account)}
+            finally:
+                with yt_account_lock:
+                    yt_account_syncing.discard(owner)
+    except EngError as error:
+        return error.code, {"error": str(error)}
+    except ValueError:
+        return 400, {"error": "Invalid or expired YouTube session"}
+    except OSError:
+        return 502, {"error": "Could not connect to YouTube"}
+    return 400, {"error": "Unknown YouTube account action"}
+
+
 # ---- numbers and times in YouTube's texts, in the languages it writes them in ----
 _MULT = {"k": 1e3, "m": 1e6, "b": 1e9, "천": 1e3, "만": 1e4, "억": 1e8, "千": 1e3, "万": 1e4, "萬": 1e4, "亿": 1e8, "億": 1e8,
          "mil": 1e3, "mio": 1e6, "mln": 1e6, "mrd": 1e9, "tys": 1e3, "тыс": 1e3, "млн": 1e6, "млрд": 1e9, "lakh": 1e5, "crore": 1e7,
@@ -5758,7 +6135,7 @@ def ytdl_gc_loop():
 # ---------- "send to TV": open screens long-poll for commands, a phone posts them ----------
 cast_cond = threading.Condition()
 cast_devs = {}     # device id -> {"name", "tv", "seen"}
-cast_q = []        # [{"seq", "to", "cmd", "from", "at"}]
+cast_q = []        # [{"seq", "to", "cmd", "from", "at", "u"}]
 cast_state = {"seq": 0}
 CAST_TYPES = ("play", "toggle", "seek", "stop")
 
@@ -5786,17 +6163,27 @@ def cast_send(b):
         if not re.fullmatch(r"[\w-]{11}", str(cmd.get("id", ""))):
             return 400, {"error": "Invalid video ID"}
         clean["id"] = cmd["id"]
-        clean["t"] = max(0, int(cmd.get("t") or 0))
+        try:
+            clean["t"] = max(0, int(cmd.get("t") or 0))
+        except (TypeError, ValueError):
+            return 400, {"error": "Invalid cast position"}
         if cmd.get("list") and re.fullmatch(r"[\w-]{2,64}", str(cmd["list"])):
             clean["list"] = cmd["list"]
+        upcoming = cmd.get("queue")
+        if isinstance(upcoming, list):
+            clean["queue"] = [vid for vid in upcoming[:100]
+                              if isinstance(vid, str) and re.fullmatch(r"[\w-]{11}", vid, re.ASCII)]
     if typ == "seek":
-        clean["d"] = max(-3600, min(3600, int(cmd.get("d") or 0)))
+        try:
+            clean["d"] = max(-3600, min(3600, int(cmd.get("d") or 0)))
+        except (TypeError, ValueError):
+            return 400, {"error": "Invalid cast seek"}
     with cast_cond:
         if to not in cast_devs or time.time() - cast_devs[to]["seen"] > 75 or cast_devs[to].get("u") != _uid():
             return 404, {"error": "That device is off"}
         cast_state["seq"] += 1
         cast_q.append({"seq": cast_state["seq"], "to": to, "cmd": clean,
-                       "from": str(b.get("from") or "")[:40], "at": time.time()})
+                       "from": str(b.get("from") or "")[:40], "at": time.time(), "u": _uid()})
         del cast_q[:-50]
         cast_cond.notify_all()
     log("cast", f"{typ} -> {cast_devs[to]['name']}", every=0)
@@ -5819,10 +6206,11 @@ def cast_wait(qs):
         if did in cast_devs and cast_devs[did].get("u") != _uid() and time.time() - cast_devs[did]["seen"] < 75:   # someone else's screen, still on
             return {"error": "bad id"}
         cast_devs[did] = {"name": name, "tv": tv, "seen": time.time(), "u": _uid()}
-        if since < 0:   # first connection: do not replay old commands
+        if since < 0 or since > cast_state["seq"]:   # first connection or server restart
             return {"seq": cast_state["seq"], "cmds": []}
         while True:
-            mine = [c for c in cast_q if c["seq"] > since and c["to"] == did and time.time() - c["at"] < 60]
+            mine = [c for c in cast_q if c["seq"] > since and c["to"] == did
+                    and c["u"] == _uid() and time.time() - c["at"] < 60]
             left = deadline - time.time()
             if mine or left <= 0:
                 cast_devs[did]["seen"] = time.time()
@@ -7435,6 +7823,10 @@ class H(BaseHTTPRequestHandler):
             return self.send(403, {"error": "Not available on public instances"})
         if (PUBLIC_MODE or guest()) and p.endswith("/yt/feed"):
             return self.send(200, feed_for(self.qs().get("ch", "").split(",")))
+        if p.endswith("/yt/youtube-account"):
+            if _uid() is None and self.client_address[0] not in ("127.0.0.1", "::1"):
+                return self.send(403, {"error": "Sign in to the Hikari server first"})
+            return self.send(200, _yt_account_status(_uid()))
         if p.endswith("/yt/party/wait"):
             return self.send(*party_wait(self.qs()))
         if "/yt/cast/" in p:
@@ -7684,6 +8076,14 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, {"ok": True})
         if public_blocked("POST", p):
             return self.send(403, {"error": "Not available on public instances"})
+        if p.endswith("/yt/youtube-account"):
+            # Only the PC's loopback listener accepts new session credentials. Hikari accounts
+            # can refresh their own library over their existing signed-in connection.
+            local = (self.client_address[0] in ("127.0.0.1", "::1")
+                     and not self.headers.get("X-Forwarded-For"))
+            if not local and (_uid() is None or body.get("action") != "pull"):
+                return self.send(403, {"error": "Manage the YouTube session on your PC"})
+            return self.send(*_yt_account_action(_uid(), body))
         if p.endswith("/yt/export"):
             name, ctype, data = ytlib_export(str(body.get("format", "")), (body.get("lib") if isinstance(body.get("lib"), dict) else {})
                                              if PUBLIC_MODE or guest() or isinstance(body.get("lib"), dict) else None)
@@ -7715,7 +8115,14 @@ class H(BaseHTTPRequestHandler):
         if p.endswith("/yt/tr"):                     # titles in the viewer's language (Settings -> Translate titles)
             return self.send(*titles_tr(body))
         if "/yt/" in p and "/api/p/" in p:
-            return self.send(*ytlib_post(p, body))
+            result = ytlib_post(p, body)
+            if result[0] == 200 and p.endswith("/yt/list") and (_uid() is not None or
+                    (self.client_address[0] in ("127.0.0.1", "::1") and not self.headers.get("X-Forwarded-For"))):
+                try:
+                    _yt_account_queue_like(_uid(), body)
+                except OSError:
+                    log("youtube-account", "Could not record music like for sync", every=120)
+            return self.send(*result)
         self.send(404, {"error": "not found"})
 
 
@@ -8231,6 +8638,7 @@ if __name__ == "__main__":
     threading.Thread(target=yt_feed_loop, daemon=True).start()
     threading.Thread(target=sabr_loop, name="sabr", daemon=True).start()
     threading.Thread(target=ytdl_gc_loop, daemon=True).start()
+    threading.Thread(target=_yt_account_loop, name="youtube-account", daemon=True).start()
     threading.Thread(target=stats_loop, daemon=True).start()
     log("start", "TubeHaus server on %s:%d, built-in YouTube engine%s" % (BIND[0], BIND[1], ", through " + YT_PROXY if YT_PROXY else ""), every=0)
     with Server(BIND, H) as local:

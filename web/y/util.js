@@ -1,5 +1,5 @@
 // Shared helpers: DOM, number/time formats (local style), server API, settings, icons
-import { $t, $tMsg, fmtShort, fmtAgo, LANG, LOCALE } from "./i18n.js";
+import { $t, $tMsg, fmtShort, fmtAgo, LANG, LOCALE, supportedLanguage } from "./i18n.js";
 import * as L from "./locallib.js";
 export const $ = (s, r = document) => r.querySelector(s);
 export const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -65,6 +65,7 @@ export const ACCENTS = [
   ["mint", "Mint", "#006c55", "#73e3b9"], ["ice", "Ice", "#465d9a", "#b6c8ff"],
 ];
 const DEFAULTS = {
+  motion: "system",
   lang: "auto",           // interface language: auto = the browser's
   look: "2",              // design: 2 = TubeHaus 2.0 (as in the apps), 1 = the Flow look before it
   smart: true,            // "this video at a glance" under a video
@@ -110,7 +111,7 @@ const DEFAULTS = {
 };
 let SET = {};
 try { SET = JSON.parse(localStorage.getItem("yt.settings") || "{}"); } catch { }
-export const settings = new Proxy({ ...DEFAULTS, ...SET }, {
+export const settings = new Proxy({ ...DEFAULTS, ...SET, capLang: supportedLanguage(SET.capLang) || LANG }, {
   set(o, k, v) {
     o[k] = v;
     try { localStorage.setItem("yt.settings", JSON.stringify(o)); } catch { }
