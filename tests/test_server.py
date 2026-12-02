@@ -248,6 +248,8 @@ class YouTubeAccount(unittest.TestCase):
         owner = "yt_test_votes"
         session = {"cookie": "SAPISID=fixture", "index": "0", "link": "fixture", "sync": True}
         ts._yt_account_save(owner, session)
+        ts._yt_account_queue_like(owner, {"list": "likes", "on": True, "video": {"id": "phonevideo1"},
+                                          "fromYouTubeAccount": True})
         for vid in ("musicvideo1", "normalvideo"):
             ts._yt_account_queue_like(owner, {"list": "likes", "on": True, "video": {"id": vid}})
         queued = ts.jload(ts._yt_account_file(owner), {})

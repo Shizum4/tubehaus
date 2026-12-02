@@ -25,7 +25,9 @@ The release includes the signed Android APK and a desktop archive. The desktop a
 
 ## YouTube account and Hikari Connect
 
-Open Hikari Settings on the PC at `http://127.0.0.1:8796` and choose **YouTube account** to link a signed-in YouTube Music session. Linking starts in import mode. **Sync music likes** enables background exchange on the linked account. Hikari only forwards likes for videos whose source identifies them as Music. To move a playlist between the apps, use **Import a playlist** or **Send music tracks to YouTube Music**. Enable full account mode in Hikari Music with the same YouTube account for account changes there.
+On Android, open **Settings → Your data → YouTube account → Sign in**. Google opens its sign-in page inside Hikari. Turn on **Sync music likes and linked playlists** to sync directly with Hikari Music. Choose **Import or link a playlist** in account settings, or **Sync with YouTube Music** on a Hikari playlist.
+
+In PC Settings, **YouTube Music library** can also link a signed-in YouTube Music session. **Sync music likes and linked playlists** turns on background track sync. To link a playlist, choose **Sync with YouTube Music** on a Hikari playlist or import an editable YouTube Music playlist by link. Only verified music tracks are exchanged. Enable full account mode in Hikari Music with the same YouTube account for account changes there.
 
 Enable **Hikari Connect** reception on the destination device. On Android, connect the app to the same Hikari server, then select **Hikari Connect** on the video page. Transfer carries the current video, its position and the first 100 queued videos. The sender pauses after the server accepts the transfer.
 

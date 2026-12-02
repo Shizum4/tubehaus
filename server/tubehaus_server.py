@@ -3235,7 +3235,7 @@ def _yt_account_sync_playlist(owner, account, local_id, remote_id):
 
 
 def _yt_account_queue_like(owner, body):
-    if body.get("list") != "likes":
+    if body.get("list") != "likes" or body.get("fromYouTubeAccount") is True:
         return
     video = body.get("video")
     vid = video.get("id") if isinstance(video, dict) else None

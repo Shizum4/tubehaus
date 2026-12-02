@@ -14,5 +14,5 @@
 - Hikari web passed Chromium checks for profile editing, motion settings, and resuming a video at its stored position. The Python suite covers Connect and signed-in music filtering.
 - Hikari Music desktop passed its i18n and state suites and the views type check. Android debug and signed release candidates built. The direct download still needs a live VPN test.
 - Shiori passed Svelte checks and the source tests. Chromium covered profile, dub/subtitle choices, motion, soundtrack visibility, assignment, and repeat using fixture data.
-- Hikari's live YouTube session needs a user-authorized sign-in. Fixtures cover both directions of track membership sync for linked playlists, with normal videos excluded. Existing YouTube playlists can also be imported by link. Shiori's reading music integration targets Android.
+- Hikari's Android settings start the same Google sign-in flow as Hikari Music. Android tests cover music video filtering and playlist link validation. Server fixtures cover track additions and removals in both directions. Live sign-in and sync still need verification. Shiori's reading music integration targets Android.
 - The Quest 3 is connected to ADB and reports asleep. A physical focus and playback check is still open.
