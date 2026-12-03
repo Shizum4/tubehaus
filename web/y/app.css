@@ -1027,6 +1027,9 @@ html:not(.tv) #mguide a .ic { width: 56px; height: 32px; padding: 4px 16px; bord
 .seg-btn::after { left: 14px; right: 14px; bottom: 2px; }
 .seg-btn button { color: var(--fg); padding: 0 14px; }
 .seg-btn button:hover { background: var(--chip-h); }
+@media (min-width: 793px), (hover: hover) and (pointer: fine) {
+  :root:not(.tv) .w-actions button > span { display: none; }
+}
 .w-desc { border: 0; background: var(--box); border-radius: 18px; padding: 14px 16px; margin-top: 4px; }
 .w-desc.collapsed:hover { background: var(--chip-h); }
 .w-dmore, .w-dless { text-transform: none; color: var(--fg); font-weight: 700; }

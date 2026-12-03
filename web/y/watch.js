@@ -351,6 +351,10 @@ function renderInfo(page, info) {
   const v = W.v;
   const av = pickThumb(info.authorThumbnails, 88);
   const liked = inList("likes", v.id), disliked = inList("dislikes", v.id);
+  const likeLabel = $t("좋아요"), dislikeLabel = $t("싫어요");
+  const voteTitle = (label, count) => count ? `${label} (${count})` : label;
+  const likeCount = info.likeCount ? fmtCount(info.likeCount) : "";
+  const actionLabel = (label) => `title="${esc(label)}" aria-label="${esc(label)}"`;
   const pub = epoch(info.published) ? new Date(epoch(info.published) * 1000) : null;
   const hashtags = (info.keywords || []).slice(0, 3);
   box.innerHTML = `
@@ -363,13 +367,16 @@ function renderInfo(page, info) {
         ${subBtn(info.authorId, info.author, av)}
       </div>
       <div class="w-actions">
-        <div class="seg-btn"><button class="like ${liked ? "on" : ""}" title="${$t("좋아요")}">${icon("like")}<span>${info.likeCount ? fmtCount(info.likeCount) : ""}</span></button><button class="dislike ${disliked ? "on" : ""}" title="${$t("싫어요")}">${icon("dislike")}<span class="dc"></span></button></div>
-        <button class="pill cast" title="Hikari Connect" aria-label="Hikari Connect">${icon("tv")}<span>Hikari Connect</span></button>
-        ${PUBLIC ? "" : `<button class="pill party" title="${$t("친구와 같이 보기")}">${icon("person")}<span>${$t("같이 보기")}</span></button>`}
-        <button class="pill share">${icon("share")}<span>${$t("공유")}</span></button>
-        ${info.liveNow ? "" : `<button class="pill dl">${icon("download")}<span>${$t("오프라인 저장")}</span></button>`}
-        <button class="pill save">${icon("save")}<span>${$t("저장")}</span></button>
-        <button class="pill round more">${icon("moreh")}</button>
+        <div class="seg-btn">
+          <button class="like ${liked ? "on" : ""}" ${actionLabel(voteTitle(likeLabel, likeCount))}>${icon("like")}<span>${likeCount}</span></button>
+          <button class="dislike ${disliked ? "on" : ""}" ${actionLabel(dislikeLabel)}>${icon("dislike")}<span></span></button>
+        </div>
+        <button class="pill cast" ${actionLabel("Hikari Connect")}>${icon("tv")}<span>Hikari Connect</span></button>
+        ${PUBLIC ? "" : `<button class="pill party" ${actionLabel($t("같이 보기"))}>${icon("person")}<span>${$t("같이 보기")}</span></button>`}
+        <button class="pill share" ${actionLabel($t("공유"))}>${icon("share")}<span>${$t("공유")}</span></button>
+        ${info.liveNow ? "" : `<button class="pill dl" ${actionLabel($t("오프라인 저장"))}>${icon("download")}<span>${$t("오프라인 저장")}</span></button>`}
+        <button class="pill save" ${actionLabel($t("저장"))}>${icon("save")}<span>${$t("저장")}</span></button>
+        <button class="pill round more" ${actionLabel($t("더 보기"))}>${icon("moreh")}</button>
       </div>
     </div>
     <div class="w-desc collapsed">
@@ -439,8 +446,14 @@ function renderInfo(page, info) {
   if (settings.dislikes) {
     fetch(`https://returnyoutubedislikeapi.com/votes?videoId=${v.id}`, { referrerPolicy: "no-referrer" }).then((r) => r.json()).then((d) => {
       if (W.id !== v.id) return;
-      $(".dc", box).textContent = d.dislikes != null ? fmtCount(d.dislikes) : "";
-      if (!info.likeCount && d.likes) $(".like span", box).textContent = fmtCount(d.likes);
+      for (const [button, label, count] of [
+        [likeB, likeLabel, likeCount || (d.likes ? fmtCount(d.likes) : "")],
+        [disB, dislikeLabel, d.dislikes != null ? fmtCount(d.dislikes) : ""],
+      ]) {
+        $("span", button).textContent = count;
+        button.title = voteTitle(label, count);
+        button.setAttribute("aria-label", button.title);
+      }
       const tot = (d.likes || 0) + (d.dislikes || 0);
       if (tot) $(".seg-btn", box).style.setProperty("--ratio", ((d.likes || 0) / tot) * 100 + "%");
     }).catch(() => { });
