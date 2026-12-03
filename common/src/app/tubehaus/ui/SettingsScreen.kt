@@ -556,6 +556,9 @@ private fun SettingsRows(
             if (nativeAccount != null) r.row("account", "YouTube account music sign in") { nativeAccount(app) }
             else if (s.server.isNotEmpty()) r.row("account", "YouTube account music") { YouTubeAccountItems(app, s) }
         }
+        if (android && !app.platform.tv && !s.kids) r.row("connect", "Open Hikari Connect devices") {
+            SItem("Open Hikari Connect", "") { dialog = "connect" }
+        }
         if (s.server.isNotEmpty() && !s.kids) r.row("connect", "Hikari Connect") {
             Toggle("Receive Hikari Connect playback", "Let devices on your Hikari server move video playback to this screen", s.connectReceive) { enabled ->
                 set { it.copy(connectReceive = enabled) }
@@ -800,6 +803,7 @@ private fun SettingsRows(
         if (q.isNotEmpty() && r.count == 0) item { Empty(tr("No setting matches \"{q}\"").replace("{q}", q)) }
     }
     when (dialog) {
+        "connect" -> HikariConnectDialog(app, app.playback.video) { dialog = null }
         "kids" -> KidsSetupDialog(app) { dialog = null }
         "region" -> {
             var code by remember { mutableStateOf(s.region) }

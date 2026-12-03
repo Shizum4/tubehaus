@@ -89,7 +89,7 @@ internal fun HikariConnectReceiver(app: AppState, settings: Settings) {
 }
 
 @Composable
-internal fun HikariConnectDialog(app: AppState, video: Video, dismiss: () -> Unit) {
+internal fun HikariConnectDialog(app: AppState, video: Video?, dismiss: () -> Unit) {
     val settings by app.store.settings.state.collectAsState()
     val nearby by app.near.devices.collectAsState()
     val scope = rememberCoroutineScope()
@@ -113,17 +113,18 @@ internal fun HikariConnectDialog(app: AppState, video: Video, dismiss: () -> Uni
         }
     }
     fun send(device: ConnectDevice, type: String, offset: Int = 0, separate: Boolean = false) {
+        if (type == "play" && video == null) return
         scope.launch {
             sending = true
             problem = ""
             try {
-                val here = app.playback.video?.id == video.id
+                val here = video != null && app.playback.video?.id == video.id
                 val body = buildJsonObject {
                     put("to", device.id)
                     put("from", app.near.myName())
                     put("cmd", buildJsonObject {
                         put("type", if (type == "here") "stop" else type)
-                        if (type == "play") {
+                        if (type == "play" && video != null) {
                             put("id", video.id)
                             put("t", if (here) app.player.state.value.positionMs / 1000 else 0)
                             if (here) putJsonArray("queue") {
@@ -143,7 +144,7 @@ internal fun HikariConnectDialog(app: AppState, video: Video, dismiss: () -> Uni
                     return@launch
                 }
                 if (type != "play") return@launch
-                if (here && !separate && app.playback.video?.id == video.id) app.player.pause()
+                if (here && !separate && app.playback.video?.id == video?.id) app.player.pause()
                 remote = device
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -177,14 +178,18 @@ internal fun HikariConnectDialog(app: AppState, video: Video, dismiss: () -> Uni
                 } else {
                     for (device in devices.orEmpty()) {
                         Text(device.name)
-                        Button(enabled = !sending, onClick = { send(device, "play") }) { Text("Move to device") }
-                        TextButton(enabled = !sending, onClick = { send(device, "play", separate = true) }) { Text("Watch separately") }
+                        if (video != null) {
+                            Button(enabled = !sending, onClick = { send(device, "play") }) { Text("Move to device") }
+                            TextButton(enabled = !sending, onClick = { send(device, "play", separate = true) }) { Text("Watch separately") }
+                        }
                         if (device.video != null) TextButton(enabled = !sending, onClick = { send(device, "here") }) { Text("Move here") }
                     }
                     for (device in nearby.filterNot { near -> devices.orEmpty().any { it.id == near.id } }) {
                         Text(device.name)
-                        Button(onClick = { app.near.sendVideo(device, video, app.player.state.value.positionMs); dismiss() }) { Text("Move to device") }
-                        TextButton(onClick = { app.near.sendVideo(device, video, app.player.state.value.positionMs, move = false); dismiss() }) { Text("Watch separately") }
+                        if (video != null) {
+                            Button(onClick = { app.near.sendVideo(device, video, app.player.state.value.positionMs); dismiss() }) { Text("Move to device") }
+                            TextButton(onClick = { app.near.sendVideo(device, video, app.player.state.value.positionMs, move = false); dismiss() }) { Text("Watch separately") }
+                        }
                         if (device.now != null) TextButton(onClick = { app.near.takeOver(device); dismiss() }) { Text("Move here") }
                     }
                     if (devices?.isEmpty() == true && nearby.isEmpty()) {

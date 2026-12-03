@@ -564,7 +564,6 @@ private fun Actions(app: AppState, v: Video, has: (String) -> Boolean, phone: Bo
     var more by remember(v.id) { mutableStateOf(false) }
     var connect by remember(v.id) { mutableStateOf(false) }
     val canConnect = !app.store.settings.value.kids
-    if (canConnect) Chip(Sym.Cast.outline, "Hikari Connect") { connect = true }
     val canDownload = has("download") && !v.live && app.platform.canDownload
     val hasTranscript = !pb.stream?.captions.isNullOrEmpty() && !app.platform.tv
     val calm = app.store.settings.value.calm
@@ -586,6 +585,7 @@ private fun Actions(app: AppState, v: Video, has: (String) -> Boolean, phone: Bo
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (channel != null) item { channel() }
+        if (canConnect) item { Chip(Sym.Cast.outline, "Hikari Connect", iconOnly = true) { connect = true } }
         if (has("likes")) item {
           Box(Modifier.clip(RoundedCornerShape(20.dp))) {
             Row(Modifier.height(40.dp).background(MaterialTheme.colorScheme.surfaceVariant),
