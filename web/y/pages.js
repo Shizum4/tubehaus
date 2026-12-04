@@ -6,6 +6,8 @@ import { $t, LANG, LANGS, LOCALE, REGION, fmtShort, langLabel } from "./i18n.js"
 import { bgFallback } from "./avatars.js";
 import { LOCAL_SORTS, viewLimit, refineSearch, searchSourceSort } from "./search-filters.js";
 
+import { editTabs, savedTwitchLinks } from "./integrations.js";
+
 const grid = (cls = "") => `<div class="vgrid ${cls}"></div>`;
 const spinner = `<div class="loading"><div class="spinner"></div></div>`;
 const skel = (n = 12) => `<div class="sk"><i class="skt"></i><i class="skl"></i><i class="skl s"></i></div>`.repeat(n);
@@ -529,7 +531,10 @@ export async function subscriptions(page, m, alive) {
   const subs = Object.entries(state.lib.subs);
   page.innerHTML = `<div class="feedhead"><h2>${$t("최신순")}</h2><a class="pill ghost" href="/feed/channels" data-nav>${$t("관리")}</a></div>
     <div class="sub-strip">${subs.slice(0, 30).map(([id, s]) => `<a href="/channel/${esc(id)}" data-nav>${avatar(s.thumb, "md")}<span>${esc(s.name)}</span></a>`).join("")}</div>
+    ${settings.twitchEnabled && !PUBLIC ? '<div class="twitch-subscriptions"></div>' : ""}
     <div class="shorts-shelf" hidden></div>${grid()}`;
+  const twitch = $(".twitch-subscriptions", page);
+  if (twitch) savedTwitchLinks(twitch);
   const box = $(".vgrid", page);
   if (!subs.length) { box.outerHTML = empty("subs", $t("구독한 채널이 없어요"), `<a class="pill" href="/feed/channels" data-nav>${$t("구독 가져오기")}</a>`); return; }
   box.innerHTML = skel();
@@ -928,11 +933,10 @@ export function settingsPage(page) {
       ${tog("smart", $t("이 영상 한눈에"), $t("영상 아래에 자주 나오는 말과 중요한 순간 · 이 브라우저에서 자막으로 만들어요"))}
       ${tog("ambient", $t("앰비언트 모드"), $t("영상 색이 플레이어 뒤로 은은하게 번져요 (어두운 테마)"))}
       ${PUBLIC ? "" : tog("trTitles", $t("제목 번역"), $t("다른 글자로 쓰인 영상 제목을 내 언어로 보여줘요. 제목이 이 서버를 거쳐 번역기(구글)로 가요"))}
-      ${tog("hideMusic", $t("음악 탭 숨기기"))}
       ${tog("hideLogo", $t("로고 숨기기"))}
-      ${tog("hideSubscriptions", "Hide Subscriptions tab")}
       ${tog("hideNotifications", "Hide notifications")}
       ${row($t("TV 모드"), seg("tv", [["auto", $t("자동")], ["on", $t("켜기")], ["off", $t("끄기")]]), $t("리모컨 방향키로 이동 · 큰 글씨 · 바꾸면 새로고침"), "wide")}`],
+    ["navigation", "libr", "Navigation", '<div class="sx-tabs-editor"></div>'],
     ["play", "play", $t("재생"), `
       ${tog("calm", $t("차분 모드"), $t("홈은 구독 채널의 새 영상만, 쇼츠·인기·추천 영상은 숨기고, 자동재생은 끄고, 댓글은 눌러야 보여요"))}
       ${tog("autoplay", $t("자동재생"), $t("영상이 끝나면 다음 영상을 재생해요"))}
@@ -978,6 +982,7 @@ export function settingsPage(page) {
     <nav class="sx-list" aria-label="Settings categories">${sections.map(([id, ic, t]) => `<button data-go="${id}">${icon(ic)}<span>${t}</span><span class="sx-chevron" aria-hidden="true">›</span></button>`).join("")}</nav>
     <div class="sx-main">${sections.map(([id, ic, t, body]) => card(id, ic, t, body)).join("")}</div>
   </div>`;
+  editTabs($(".sx-tabs-editor", page), PUBLIC);
   modeReady.then(() => { const t = $(".sx-server", page); if (t) t.hidden = !SERVER_SETTINGS; });
   const nav = $(".sx-list", page), search = $(".sx-search", page), back = $(".sx-back", page);
   const cards = [...page.querySelectorAll(".sx-card")];

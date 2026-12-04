@@ -270,7 +270,7 @@ export function videoMenu(anchor, v, ctx = {}, point) {
     if (a === "save") saveDialog(v);
     if (a === "dl") downloadDialog(v);
     if (a === "share") shareDialog(v);
-    if (a === "cast") import("./cast.js").then((m) => m.castTo(v));
+    if (a === "cast") import("./cast.js").then((m) => m.castTo());
     if (a === "chan") navigate(`/channel/${v.authorId}`);
     if (a === "hide") {
       state.hidden.add(v.id);
@@ -475,9 +475,10 @@ export function renderGuideSubs() {
 
 // ---------------------------------------------------------------- router
 let renderSeq = 0;
-export function navigate(url, { replace = false } = {}) {
+export function navigate(url, { replace = false, connect = false } = {}) {
   const u = new URL(url, location.origin);
   if (u.origin !== location.origin) { open(url, "_blank", "noopener"); return; }
+  if (!connect && player.connectOpen?.(u)) return;
   saveScroll();
   const st = { k: Math.random().toString(36).slice(2) };
   if (replace) history.replaceState(st, "", u.pathname + u.search + u.hash);

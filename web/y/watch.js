@@ -1,3 +1,4 @@
+import { connectAutoplay, connectLoaded, connectPending, connectFollowing, remoteOpen } from "./cast.js";
 // Watch page, Shorts, mini player
 import { $, $$, el, esc, icon, api, lib, settings, toast, fmtTime, fmtViews, fmtCount, ago, epoch, exactTime, thumb, normVideo, metaOf, pickThumb, fmtSubs, safeHtml, linkify, parseT, copy, PUBLIC, siteName } from "./util.js";
 import { videoInfo, videoInfoFast, prefetch, player, state, card, norm, remember, known, fillProgress, avatar, subBtn, navigate, videoMenu, shareDialog, saveDialog, downloadDialog, keysDialog, setList, inList, queue, setPosCache, getPos, pageCleanup, popup, mi } from "./core.js";
@@ -18,7 +19,7 @@ export const watchState = W;
 // ---------------------------------------------------------------- saving progress (resume + history)
 function saveProgress(force) {
   const v = player.video;
-  if (!W.id || !W.v || player.live || player.info?.videoId !== W.id || W.v.id !== W.id) return;
+  if (connectFollowing() || !W.id || !W.v || player.live || player.info?.videoId !== W.id || W.v.id !== W.id) return;
   const now = Date.now();
   if (!force && now - W.lastSave < 9000) return;
   W.lastSave = now;
@@ -60,13 +61,15 @@ function prevItem() {
   if (W.pl && W.plIndex > 0) { const i = W.plIndex - 1; return `/watch?v=${W.pl.videos[i].id}&list=${encodeURIComponent(W.pl.id)}&index=${i + 1}`; }
   return null;
 }
-player.on.next = () => { const n = nextItem(); if (n) goWatch(n.href); };
+player.on.next = () => { if (player.connectCommand?.("next")) return; const n = nextItem(); if (n) goWatch(n.href); };
 player.on.prev = () => {
+  if (player.connectCommand?.("previous")) return;
   if (player.video.currentTime > 3) return player.seek(0);
   const p = prevItem();
   if (p) goWatch(p);
 };
 player.on.ended = () => {
+  if (player.connectState?.()) return;
   W.watchedSession.add(W.id);
   saveProgress(true);
   const n = nextItem();
@@ -88,6 +91,7 @@ player.on.reload = async (id, t) => {
 };
 player.on.keys = () => keysDialog();
 player.on.chapters = () => openPanel("chapters");
+player.on.fullscreen = syncChapterPanel;
 player.on.theater = () => {
   if (state.route !== "watch") return;
   settings.theater = !settings.theater;
@@ -101,6 +105,19 @@ player.on.mini = () => {
   else if (player.mode === "mini") expandMini();
 };
 player.on.ambient = () => $("#ambient")?.classList.toggle("off", !settings.ambient);
+player.connectQueue = () => W.pl ? W.pl.videos.slice(W.plIndex + 1) : queue.get();
+player.connectOpen = (url) => {
+  if (!player.connectState?.() || url.pathname !== "/watch") return false;
+  const list = url.searchParams.get("list");
+  if (list && list !== "QUEUE") {
+    loadPlaylist(list).then((p) => {
+      const after = p.videos.findIndex((v) => v.id === url.searchParams.get("v"));
+      remoteOpen(url, p.videos.slice(after + 1).map((v) => v.id));
+    }).catch(() => remoteOpen(url));
+    return true;
+  }
+  return remoteOpen(url, queue.get().map((v) => v.id));
+};
 function goWatch(href) {
   if (state.route === "watch") navigate(href, { replace: false });
   else if (player.mode === "mini") { navigate(href); }
@@ -124,9 +141,11 @@ export function dockMini() {
 }
 function syncMiniBtns() {
   const m = mini();
-  m.querySelector(".mp-play").innerHTML = icon(player.video.paused ? "play" : "pause");
+  const remote = player.connectState?.();
+  m.querySelector(".mp-play").innerHTML = icon((remote ? !remote.playing : player.video.paused) ? "play" : "pause");
   m.querySelector(".mp-next").style.display = nextItem() ? "" : "none";
 }
+player.on.connectChanged = syncMiniBtns;
 player.video.addEventListener("play", syncMiniBtns);
 player.video.addEventListener("pause", syncMiniBtns);
 export function expandMini() {
@@ -218,14 +237,18 @@ export async function watch(page, m, alive) {
     </div></div>`;
   layoutWatch();
   player.ambientTo($("#ambient", page));
+  const panel = $(".w-panel", page);
+  pageCleanup.push(() => panel.remove());
 
   // the same video is already playing (back from the mini player): do not reload it
-  const same = W.id === id && player.info?.videoId === id;
+  const same = W.id === id && player.info?.videoId === id &&
+    (connectFollowing() || !player.root.classList.contains("connect-cover"));
   let info, full = null;
   if (same) info = W.info;
   else {
     saveProgress(true);
     W.id = id; W.v = null; W.info = null; W.sentMeta = false; W.lastSave = 0;
+    player.setChapterInfo(null);
     player.next = null; player.hasPrev = false;
     try {
       // the full answer when it is here already (prefetched); else the quick one, so the video starts about half
@@ -238,6 +261,7 @@ export async function watch(page, m, alive) {
       if (!alive()) return;
       W.id = null;
       player.stop();
+      connectLoaded(id);
       // not started yet (upcoming live / premiere): Invidious says "This live event will begin in 7 hours."
       const up = /(?:begin|premieres?) in (\d+) (minute|hour|day)/i.exec(e.message || "");
       const soon = /begin in a few moments/i.test(e.message || "");
@@ -246,11 +270,17 @@ export async function watch(page, m, alive) {
           : $t("곧 시작하는 라이브 방송이에요");
         player.showErr(msg, $t("다시 시도"), () => navigate(location.pathname + location.search, { replace: true }));
         $(".w-info", page).innerHTML = "";
-      } else youtubeFallback(page, id, tParam);
+      } else if (connectFollowing()) player.showConnectCover({ videoId: id });
+      else youtubeFallback(page, id, tParam);
       return;
     }
     if (!alive()) return;
-    if (info.error) { youtubeFallback(page, id, tParam); return; }
+    if (info.error) {
+      connectLoaded(id);
+      if (connectFollowing()) player.showConnectCover({ videoId: id });
+      else youtubeFallback(page, id, tParam);
+      return;
+    }
   }
   W.info = info;
   W.v = remember([normVideo(info)])[0];
@@ -279,14 +309,21 @@ export async function watch(page, m, alive) {
         if (p && p[0] > 10 && p[0] < (p[1] || info.lengthSeconds) - 20) start = p[0];
       } catch { }
     }
+    if (!alive()) return;
     player.next = nextItem()?.v || null;
     player.hasPrev = !!prevItem();
     player.on.fallback = () => { if (alive()) youtubeFallback(page, id, player.video.currentTime || start); };
-    player.load(info, { start: start || 0 });
+    if (connectFollowing()) {
+      player.showConnectCover(info);
+      connectLoaded(id);
+    } else player.load(info, { start: start || 0, autoplay: connectAutoplay(id) }).finally(() => connectLoaded(id));
   } else {
     player.next = nextItem()?.v || null;
     player.hasPrev = !!prevItem();
-    if (tParam != null) player.seek(tParam);
+    if (tParam != null) player.seek(tParam, false, true);
+    if (!connectAutoplay(id)) player.video.pause();
+    else if (connectPending(id)) player.play();
+    connectLoaded(id);
   }
   player.setIcons();
 
@@ -294,6 +331,10 @@ export async function watch(page, m, alive) {
   if (info.partial && full) full.then((f) => {
     if (!alive() || W.id !== id || !f || f.error) return;
     W.info = f;
+    if (player.info?.videoId === id) {
+      player.setChapterInfo(f);
+      if (panel.dataset.kind === "chapters") openPanel("chapters", true);
+    }
     W.related = norm(f.recommendedVideos || []);
     if (!W.v.authorThumb) W.v.authorThumb = pickThumb(f.authorThumbnails, 88);
     player.next = nextItem()?.v || null;
@@ -419,7 +460,7 @@ function renderInfo(page, info) {
     setList("dislikes", v, on, true);
   };
   $(".share", box).onclick = () => shareDialog(v);
-  $(".cast", box).onclick = () => import("./cast.js").then((m) => m.castTo(v, W.pl?.videos.slice(W.plIndex + 1)));
+  $(".cast", box).onclick = () => import("./cast.js").then((m) => m.castTo());
   const pty = $(".party", box);
   if (pty) pty.onclick = (e) => { const btn = e.currentTarget; import("./party.js").then((m) => m.partyMenu(btn)); };
   $(".save", box).onclick = () => saveDialog(v);
@@ -533,12 +574,23 @@ function saveTranscript(cues, fmt, title, lang) {
   setTimeout(() => URL.revokeObjectURL(a.href), 10000);
 }
 
-async function openPanel(kind) {
+function syncChapterPanel() {
   const box = $(".w-panel");
-  if (!box) return;
-  if (box.dataset.kind === kind) { box.dataset.kind = ""; box.innerHTML = ""; return; }
+  const sidebar = $(".w-secondary");
+  if (!box || !sidebar) return;
+  const fullscreen = player.root === (document.fullscreenElement || document.webkitFullscreenElement);
+  if (fullscreen && box.dataset.kind === "chapters") player.root.append(box);
+  else if (box.parentElement !== sidebar) sidebar.prepend(box);
+}
+
+async function openPanel(kind, refresh = false) {
+  const box = $(".w-panel");
+  if (!box || (kind === "chapters" && !player.chapters.length && !refresh)) return;
+  const close = () => { box.dataset.kind = ""; box.replaceChildren(); syncChapterPanel(); };
+  if (!refresh && box.dataset.kind === kind) return close();
   box.dataset.kind = kind;
-  const head = (t, extra = "") => `<div class="pn-h"><b>${t}</b><span class="pn-act">${extra}<button class="x">${icon("close")}</button></span></div>`;
+  syncChapterPanel();
+  const head = (t, extra = "") => `<div class="pn-h"><b>${t}</b><span class="pn-act">${extra}<button class="x" aria-label="${esc($t("닫기"))}">${icon("close")}</button></span></div>`;
   if (kind === "chapters") {
     box.innerHTML = `<div class="pn">${head($t("챕터"))}<div class="pn-list">${player.chapters.map((c) => {
       const f = player.sbFrame(c.start + 1);
@@ -584,9 +636,13 @@ async function openPanel(kind) {
     if (!pick) L.innerHTML = `<p class='sub'>${$t("이 영상에는 자막이 없어요")}</p>`;
     else load(pick);
   }
-  box.querySelector(".x").onclick = () => { box.dataset.kind = ""; box.innerHTML = ""; };
-  box.addEventListener("click", (e) => { const s = e.target.closest("[data-seek]"); if (s) player.seek(+s.dataset.seek); });
-  if (innerWidth < 1000) box.scrollIntoView({ behavior: "smooth", block: "start" });
+  box.querySelector(".x").onclick = close;
+  box.onclick = (e) => {
+    e.stopPropagation();
+    const s = e.target.closest("[data-seek]");
+    if (s) player.seek(+s.dataset.seek);
+  };
+  if (!refresh && box.parentElement !== player.root && innerWidth < 1000) box.scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
 // ---------------------------------------------------------------- comments

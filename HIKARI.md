@@ -29,7 +29,15 @@ On Android, open **Settings → Your data → YouTube account → Sign in**. Goo
 
 In PC Settings, **YouTube Music library** can also link a signed-in YouTube Music session. **Sync music likes and linked playlists** turns on background track sync. To link a playlist, choose **Sync with YouTube Music** on a Hikari playlist or import an editable YouTube Music playlist by link. Only verified music tracks are exchanged. Enable full account mode in Hikari Music with the same YouTube account for account changes there.
 
-Enable **Hikari Connect** reception on the destination device. On Android, connect the app to the same Hikari server, then select **Hikari Connect** on the video page. Transfer carries the current video, its position and the first 100 queued videos. The sender pauses after the server accepts the transfer.
+Enable Hikari Connect on each screen using **Settings → Hikari Connect**. Use play, pause, seek, next, previous, or choose a new video from any participating screen to control the device playing. **Move playback to** sends the initiating device’s queue to the selected screen. **Watch separately** lets each screen keep its own playback. **Reconnect** keeps the other screen’s queue.
+
+## Optional tabs
+
+Under **Settings → Navigation**, reorder tabs and enable **Live**, **Shorts**, or **Community**. Home and Library are always available. On Android, connect to the Hikari PC to use these integrations.
+
+- **Live** saves Twitch streamers in Hikari. Set `HIKARI_TWITCH_CLIENT_ID` and `HIKARI_TWITCH_CLIENT_SECRET` in the server environment to enable discovery and search. Browse live channels or open a category from search. On desktop Hikari uses Twitch’s official player. On Android Hikari plays eligible live streams through the PC’s `yt-dlp` resolver.
+- **Shorts** discovers public Instagram videos by hashtag when `HIKARI_INSTAGRAM_ACCOUNT_ID` and `HIKARI_INSTAGRAM_ACCESS_TOKEN` are set on the PC. Use a professional Instagram account and a Meta app approved for public content access. Shorts also plays public reels from links you save, when Instagram makes their media available. The PC needs `yt-dlp`. To add account data, extract your Instagram export and import the JSON files for likes, saved posts or collections in Shorts. They live in the Instagram library on the Hikari server.
+- **Community** opens chat for your saved Twitch channels and opens Instagram Direct in Instagram. Twitch supplies its chat interface.
 
 ## Source
 

@@ -8,6 +8,7 @@ import json
 import os
 import pathlib
 import re
+import sys
 import tempfile
 import time
 import unittest
@@ -16,6 +17,7 @@ import urllib.error
 
 STATE = tempfile.mkdtemp(prefix="tubehaus-test-")
 os.environ.update(HT_STATE=STATE, HT_YT_PROXY="", HT_WARP_ROTATE="0")
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "server"))
 spec = importlib.util.spec_from_file_location(
     "tubehaus_server", pathlib.Path(__file__).resolve().parent.parent / "server" / "tubehaus_server.py")
 ts = importlib.util.module_from_spec(spec)
@@ -1137,6 +1139,37 @@ class Engine(unittest.TestCase):
         finally:
             ts.eng_video = old
 
+    def test_video_chapters_follow_the_requested_watch_page(self):
+        videos = {"chapterVidA": (120, "First chapter"), "chapterVidB": (170, "Second chapter")}
+
+        def player(video_id):
+            return {"videoDetails": {"videoId": video_id, "lengthSeconds": "300",
+                                     "shortDescription": "0:00 Old intro\n0:10 Old part\n0:20 Old ending"}}
+
+        def request(endpoint, body, *args):
+            if endpoint == "player":
+                return {}
+            video_id = body["videoId"]
+            start, title = videos[video_id]
+            chapter = {"chapterRenderer": {"timeRangeStartMillis": str(start * 1000), "title": {"simpleText": title}}}
+            bar = {"multiMarkersPlayerBarRenderer": {"markersMap": [
+                {"key": "DESCRIPTION_CHAPTERS", "value": {"chapters": [chapter]}}
+            ]}}
+            return {
+                "currentVideoEndpoint": {"watchEndpoint": {"videoId": video_id}},
+                "playerOverlays": {"playerOverlayRenderer": {"decoratedPlayerBarRenderer": {
+                    "decoratedPlayerBarRenderer": {"playerBar": bar}
+                }}},
+            }
+
+        with patch.object(ts, "SABR", "0"), patch.object(ts, "eng_futs", {}), \
+             patch.object(ts, "eng_player", side_effect=lambda video_id: (player(video_id), "VISIONOS")), \
+             patch.object(ts, "it_call", side_effect=request):
+            for video_id, (start, title) in videos.items():
+                result = ts.eng_video(video_id)
+                self.assertEqual(result["chapters"], [{"start": start, "title": title}])
+                self.assertEqual(result["description"], "")
+
     def test_comments_token(self):
         # the protobuf YouTube's page builds for a video's first comments page (one request instead of two)
         self.assertEqual(ts._pb_varint(300), bytes([0xAC, 0x02]))
@@ -1578,6 +1611,108 @@ class HouseholdAccounts(unittest.TestCase):
         cmd = ts.cast_wait({**receiver, "since": since})["cmds"][0]["cmd"]
         self.assertEqual(cmd, {"type": "play", "id": "aaaaaaaaaaa", "t": 17,
                                "queue": ["bbbbbbbbbbb", "ccccccccccc"] + ["ddddddddddd"] * 96})
+
+    def test_shared_cast_keeps_the_target_and_adopts_the_winning_queue(self):
+        self.as_user("hh_shared_cast")
+        pc = "shared-test-pc"
+        phone = "shared-test-phone"
+        first, second, third = "aaaaaaaaaaa", "bbbbbbbbbbb", "ccccccccccc"
+
+        def poll(device):
+            return ts.cast_wait({"id": device, "shared": "1"})
+
+        def command(sender, target, action, **fields):
+            return ts.cast_send({"from": sender, "to": target, "cmd": {"type": action, **fields}})[0]
+
+        def publish(device, claim, video, upcoming, playing=True):
+            return ts.cast_send({"id": device, "claim": claim, "queue": upcoming,
+                                 "state": {"id": video, "position": 18, "playing": playing}})[0]
+
+        poll(pc)
+        poll(phone)
+        self.assertEqual(publish(pc, 0, first, [second]), 200)
+        self.assertEqual(command(phone, pc, "open", id=second, queue=[third]), 200)
+        response = poll(pc)
+        self.assertEqual(response["cmds"], [{"type": "open", "id": second, "queue": [third], "position": 0}])
+        self.assertEqual(response["active"], pc)
+        for action in ("pause", "play", "next", "previous", "seek"):
+            self.assertEqual(command(phone, pc, action, position=19), 200)
+        self.assertEqual([c["type"] for c in poll(pc)["cmds"]], ["pause", "play", "next", "previous", "seek"])
+        self.assertEqual(publish(pc, 0, second, [third]), 200)
+
+        self.assertEqual(command(phone, None, "mode", separate=True), 200)
+        claim = poll(phone)["claim"]
+        self.assertEqual(publish(pc, claim, second, [third]), 200)
+        self.assertEqual(publish(phone, claim, first, [], playing=False), 200)
+        self.assertEqual(command(phone, pc, "transfer"), 200)
+        response = poll(pc)
+        self.assertEqual(response["active"], pc)
+        self.assertEqual(response["state"]["id"], first)
+        self.assertFalse(response["state"]["playing"])
+        self.assertEqual(response["queue"], [])
+        self.assertEqual(publish(pc, claim, second, [third]), 409)
+
+        self.assertEqual(command(pc, None, "mode", separate=True), 200)
+        claim = poll(phone)["claim"]
+        self.assertEqual(publish(pc, claim, second, [third]), 200)
+        self.assertEqual(publish(phone, claim, first, [second]), 200)
+        self.assertEqual(command(phone, None, "mode", separate=False), 200)
+        response = poll(phone)
+        self.assertEqual(response["active"], pc)
+        self.assertEqual(response["state"]["id"], second)
+        self.assertEqual(response["queue"], [third])
+
+    def test_instagram_export_keeps_likes_and_collections_separate_from_youtube(self):
+        self.as_user("hh_instagram")
+        link = "https://www.instagram.com/reel/ABC_def123/?igsh=example"
+        likes = [{"title": "Author", "string_list_data": [{"href": link}]}]
+        collections = {"saved_collections": [{"title": "Clips", "items": [{"href": link}]}]}
+        for name, data in (("liked_posts_1.json", likes), ("saved_collections.json", collections)):
+            self.assertEqual(ts.instagram_post({"action": "import", "name": name, "text": json.dumps(data)})[0], 200)
+        items = ts.jload(ts._provider_path("instagram-library"), {})
+        self.assertEqual(items["ABC_def123"]["url"], link.split("?")[0])
+        self.assertEqual(items["ABC_def123"]["groups"], ["Clips", "Likes"])
+        self.assertEqual(ts._yt_load()["likes"], [])
+        self.assertEqual(ts.instagram_post({"action": "save", "url": "https://other.example/reel/ABC_def123/"})[0], 400)
+
+    def test_twitch_discovery_and_playback_respect_upstream_classification(self):
+        stream = {"user_id": "15", "user_login": "streamer", "user_name": "Streamer", "title": "Live",
+                  "game_name": "Art", "viewer_count": 10, "thumbnail_url": "https://static-cdn.jtvnw.net/t.jpg",
+                  "is_mature": False}
+        mature = {**stream, "user_id": "16", "user_login": "mature", "is_mature": True}
+        def helix(path, **params):
+            return {"streams": [stream, mature], "channels": [
+                {"broadcaster_id": "15", "content_classification_labels": []}
+            ], "games/top": [{"id": "1", "name": "Art"}]}[path]
+        with patch.object(ts.twitch_api, "configured", return_value=True), patch.object(ts.twitch_api, "_helix", side_effect=helix):
+            result = ts.twitch_api.browse([], "")
+            self.assertEqual([row["login"] for row in result["channels"]], ["streamer"])
+            self.assertEqual(result["categories"], [{"id": "1", "name": "Art"}])
+            with patch.object(ts.twitch_api.subprocess, "run") as resolver:
+                self.assertEqual(ts.twitch_api.playback("mature", "yt-dlp")[0], 404)
+                resolver.assert_not_called()
+
+    def test_instagram_discovery_returns_playable_media_from_meta(self):
+        import io
+        responses = [{"data": [{"id": "123"}]}, {"data": [
+            {"media_type": "IMAGE", "permalink": "https://www.instagram.com/p/Example/"},
+            {"media_type": "VIDEO", "permalink": "https://www.instagram.com/reel/ABC_def123/",
+             "caption": "Nature", "media_url": "https://cdn.cdninstagram.com/media/example.mp4"},
+        ]}]
+        with patch.dict(os.environ, {"HIKARI_INSTAGRAM_ACCOUNT_ID": "42", "HIKARI_INSTAGRAM_ACCESS_TOKEN": "test-token"}), \
+             patch.object(ts.instagram_import.urllib.request, "urlopen", side_effect=[
+                 io.BytesIO(json.dumps(response).encode()) for response in responses
+             ]) as request:
+            result = ts.instagram_import.discover("#nature")
+            self.assertEqual([item["id"] for item in result["items"]], ["ABC_def123"])
+            self.assertIn("q=nature", request.call_args_list[0].args[0].full_url)
+            self.assertNotIn("test-token", request.call_args_list[0].args[0].full_url)
+
+    def test_instagram_reel_resolver_accepts_only_instagram_media_hosts(self):
+        ok = "https://cdn123.cdninstagram.com/media/example.mp4"
+        for media, status in ((ok, 200), ("https://elsewhere.example/file.mp4", 422)):
+            with patch.object(ts.subprocess, "run", return_value=ts.subprocess.CompletedProcess([], 0, media, "")):
+                self.assertEqual(ts.instagram_reel("reel_test_" + str(status))[0], status)
 
     def test_library_calls_need_a_sign_in(self):
         class F:

@@ -17,6 +17,8 @@ Python standard library only; ffmpeg, yt-dlp and whisper.cpp are optional.
 """
 import base64, json, os, re, subprocess, threading, time, urllib.request, urllib.parse, urllib.error
 import datetime, mimetypes, secrets
+import instagram_import
+import twitch_api
 from pathlib import Path
 import xml.etree.ElementTree as ET
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -4292,6 +4294,9 @@ def eng_video(vid, hl="", gl="", fast=False):
                     eng_futs[(vid, hl, gl)] = (fp,) + f[1:]
     if not client:
         d, client = fp.result()
+    web_id = _dig(web, "videoDetails", "videoId")
+    if web_id and web_id != vid:
+        web = {}
     meta = (web.get("microformat") or {}).get("playerMicroformatRenderer") or {}
     ps = d.get("playabilityStatus") or {}
     reason = ps.get("reason") or ""
@@ -4331,6 +4336,11 @@ def eng_video(vid, hl="", gl="", fast=False):
         log("engine", "video %s %s: %s" % (vid, ps.get("status"), reason[:80]), t0, every=0)
         raise EngError(reason, 403 if ps.get("status") == "LOGIN_REQUIRED" else 404 if ps.get("status") in ("ERROR", "UNPLAYABLE") else 500)
     vd, sd = d.get("videoDetails") or {}, d.get("streamingData") or {}
+    if vd.get("videoId") and vd["videoId"] != vid:
+        raise EngError("YouTube returned a different video", 502)
+    next_id = _dig(nx, "currentVideoEndpoint", "watchEndpoint", "videoId")
+    if next_id and next_id != vid:
+        nx = {}
     watch = _dig(nx, "contents", "twoColumnWatchNextResults") or {}
     primary = _first(watch, "videoPrimaryInfoRenderer") or {}
     secondary = _first(watch, "videoSecondaryInfoRenderer") or {}
@@ -4367,12 +4377,29 @@ def eng_video(vid, hl="", gl="", fast=False):
     adaptive = [_fmt(f) for f in sd.get("adaptiveFormats") or [] if f.get("url") and not f.get("isDrc")]
     muxed = [_fmt(f) for f in sd.get("formats") or [] if f.get("url")]
     rel = _dig(watch, "secondaryResults", "secondaryResults") or {}
-    desc = vd.get("shortDescription") or _txt(meta.get("description")) or ""
+    watch_desc = secondary.get("attributedDescription") or secondary.get("description")
+    desc = (_txt(watch_desc) or _dig(web, "videoDetails", "shortDescription") or _txt(meta.get("description"))
+            or (vd.get("shortDescription") if client != "VISIONOS" else "") or "")
+    markers = _dig(nx, "playerOverlays", "playerOverlayRenderer", "decoratedPlayerBarRenderer",
+                   "decoratedPlayerBarRenderer", "playerBar", "multiMarkersPlayerBarRenderer", "markersMap") or []
+    chapters = []
+    for marker in markers:
+        if "CHAPTERS" not in (marker.get("key") or ""):
+            continue
+        for item in _dig(marker, "value", "chapters") or []:
+            chapter = item.get("chapterRenderer") or {}
+            start = str(chapter.get("timeRangeStartMillis", ""))
+            title = _txt(chapter.get("title"))
+            if start.isdigit() and title:
+                chapters.append({"start": int(start) / 1000, "title": title})
+        if chapters:
+            break
     author_id = vd.get("channelId") or ""
     out = {
         "type": "video", "title": vd.get("title") or _txt(primary.get("title")), "videoId": vid, "aiMade": False,
         "videoThumbnails": _vthumbs(vid), "storyboards": _storyboards(_dig(d, "storyboards", "playerStoryboardSpecRenderer", "spec"), vid),
         "description": desc, "descriptionHtml": eng_text_html(secondary.get("attributedDescription")) or html_escape(desc),
+        "chapters": chapters,
         "published": published, "publishedText": rel_text,
         "keywords": vd.get("keywords") or [], "viewCount": int(vd.get("viewCount") or 0), "likeCount": likes, "dislikeCount": 0,
         "paid": False, "premium": False, "isFamilyFriendly": bool(meta.get("isFamilySafe", True)),
@@ -6440,97 +6467,413 @@ def ytdl_gc_loop():
         time.sleep(1800)
 
 
-# ---------- "send to TV": open screens long-poll for commands, a phone posts them ----------
+# ---------- optional providers ----------
+_provider_lock = threading.Lock()
+
+
+def _provider_path(name):
+    return os.path.join(_udir(_uid()) or STATE, name + ".json")
+
+
+def twitch_saved():
+    with _provider_lock:
+        return jload(_provider_path("twitch-saved"), [])
+
+
+def twitch_save(body):
+    channel = twitch_api.login(body.get("channel"))
+    if not channel:
+        return 400, {"error": "Enter a Twitch channel name"}
+    with _provider_lock:
+        path = _provider_path("twitch-saved")
+        channels = [item for item in jload(path, []) if item != channel]
+        if body.get("save") is True:
+            channels.insert(0, channel)
+            if len(channels) > 100:
+                return 400, {"error": "Remove a saved channel before adding another"}
+        jsave(path, channels)
+    return 200, {"saved": channels}
+
+
+_reel_slots = threading.BoundedSemaphore(2)
+_reel_cache = {}
+
+
+def instagram_reel(code):
+    if not re.fullmatch(r"[A-Za-z0-9_-]{5,40}", code):
+        return 400, {"error": "Invalid Instagram reel"}
+    with _provider_lock:
+        cached = _reel_cache.get(code)
+    if cached and cached[0] > time.monotonic():
+        return cached[1]
+    if not _reel_slots.acquire(blocking=False):
+        return 503, {"error": "Instagram playback is busy. Try again shortly."}
+    try:
+        result = subprocess.run(
+            [YTDLP, "--ignore-config", "--no-playlist", "--no-warnings", "--retries", "0",
+             "--socket-timeout", "7", "--get-url", "-f", "b[ext=mp4]",
+             "--", f"https://www.instagram.com/reel/{code}/"],
+            capture_output=True, text=True, timeout=15,
+        )
+        if result.returncode and "HTTP Error 429" in result.stderr:
+            response = (429, {"error": "Instagram is limiting requests. Try again shortly."})
+            with _provider_lock:
+                _reel_cache[code] = (time.monotonic() + 30, response)
+            return response
+        url = result.stdout.strip()
+        parsed = urllib.parse.urlsplit(url)
+        if (result.returncode == 0 and not any(c.isspace() for c in url) and parsed.scheme == "https" and parsed.hostname
+                and (parsed.hostname.endswith(".cdninstagram.com") or parsed.hostname.endswith(".fbcdn.net"))
+                and parsed.username is None and parsed.password is None and parsed.port in (None, 443)):
+            response = (200, {"url": url})
+            with _provider_lock:
+                _reel_cache[code] = (time.monotonic() + 90, response)
+            return response
+    except (OSError, ValueError, subprocess.SubprocessError):
+        pass
+    finally:
+        with _provider_lock:
+            while len(_reel_cache) > 64:
+                _reel_cache.pop(next(iter(_reel_cache)))
+        _reel_slots.release()
+    return 422, {"error": "Instagram did not provide a public video. Try opening this reel in Instagram."}
+
+
+def instagram_post(body):
+    action = body.get("action")
+    if action == "import":
+        try:
+            incoming = instagram_import.read_export(str(body.get("name") or ""), body.get("text"))
+        except (TypeError, ValueError, RecursionError) as error:
+            message = str(error) if type(error) is ValueError else "Invalid Instagram export JSON"
+            return 400, {"error": message}
+    elif action == "save":
+        code = instagram_import.reel_id(body.get("url"))
+        if not code:
+            return 400, {"error": "Enter an Instagram reel link"}
+        incoming = {code: {"id": code, "title": code,
+                           "url": f"https://www.instagram.com/reel/{code}/", "groups": ["Reels"]}}
+    with _provider_lock:
+        path = _provider_path("instagram-library")
+        items = jload(path, {})
+        if action in ("import", "save"):
+            if len(items.keys() | incoming.keys()) > 20_000:
+                return 400, {"error": "The Instagram library is full"}
+            for key, item in incoming.items():
+                if key in items:
+                    old = items[key]
+                    item["groups"] = sorted(set(old["groups"] + item["groups"]))
+                    if old["title"] != key:
+                        item["title"] = old["title"]
+                    if "/reel/" in old["url"]:
+                        item["url"] = old["url"]
+                items[key] = item
+        elif action == "remove" and isinstance(body.get("id"), str):
+            items.pop(body["id"], None)
+        else:
+            return 400, {"error": "Invalid Instagram library action"}
+        jsave(path, items)
+    return 200, {"count": len(items)}
+
+
+# ---------- Hikari Connect: one shared playback session per account ----------
+# Every screen that takes part long-polls cast/wait. The screen playing is the "active" one and posts
+# its state to cast/send (type "state"); the others mirror it and send their controls to it as commands.
+# "Move playback to" hands the session to another screen, "Watch separately" splits it again.
 cast_cond = threading.Condition()
-cast_devs = {}     # device id -> {"name", "tv", "seen"}
-cast_q = []        # [{"seq", "to", "cmd", "from", "at", "u"}]
-cast_state = {"seq": 0}
-CAST_TYPES = ("play", "toggle", "seek", "stop")
+cast_sessions = {}   # uid -> {"devices", "active", "state", "queue", "separate", "rev", "pending", "claim", "claimTo"}
+CAST_ACTIONS = ("play", "pause", "next", "previous", "seek")
+CAST_MAX_QUEUE = 500
+CAST_STALE = 75
 
 
-def _cast_id(v):
+def _cast_sid(v):
     v = str(v or "")
     return v if re.fullmatch(r"[\w-]{8,64}", v) else None
 
 
-def cast_devices():
+def _cast_vid(v):
+    return v if isinstance(v, str) and re.fullmatch(r"[A-Za-z0-9_-]{11}", v) else None
+
+
+def _cast_queue(raw):
+    if not isinstance(raw, list):
+        return None
+    out = []
+    for v in raw[:CAST_MAX_QUEUE]:
+        v = _cast_vid(v)
+        if v and v not in out:
+            out.append(v)
+    return out
+
+
+def _cast_sess(uid):
+    s = cast_sessions.get(uid)
+    if s is None:
+        s = {"devices": {}, "active": None, "state": None, "queue": [], "separate": False,
+             "rev": 0, "pending": {}, "claim": 0, "claimTo": None}
+        cast_sessions[uid] = s
+    return s
+
+
+def _cast_now(st):
+    st = dict(st or {})
+    if st.get("playing"):
+        st["position"] = int(st.get("position", 0) + max(0.0, time.time() - float(st.get("at") or time.time())))
+    st["at"] = time.time()
+    return st
+
+
+def _cast_gc(s):
     now = time.time()
+    for k in [k for k, d in s["devices"].items() if now - d["seen"] > CAST_STALE]:
+        del s["devices"][k]
+        s["pending"].pop(k, None)
+    if s["active"] and s["active"] not in s["devices"]:
+        s["rev"] += 1
+        if s["state"]:
+            st = _cast_now(s["state"])
+            st["playing"] = False
+            s["state"] = st
+        s["active"] = None
+    return s
+
+
+def _cast_devices(s):
+    now = time.time()
+    return [{"id": k, "name": d.get("name") or "Hikari", "tv": bool(d.get("tv")), "shared": d.get("shared", False),
+             "now": {"id": d["state"]["id"], "position": d["state"]["position"]} if d.get("state") and d["state"].get("id") else None}
+            for k, d in s["devices"].items() if now - d["seen"] <= CAST_STALE]
+
+
+def _cast_summary(s, did):
+    device = s["devices"].get(did)
+    commands = s["pending"].pop(did, []) if did else []
+    if device is not None and not device["shared"]:
+        return {"seq": s["rev"], "cmds": commands}
+    return {"seq": s["rev"], "devices": _cast_devices(s), "active": s["active"],
+            "separate": s["separate"], "claim": s["claim"], "claimTo": s["claimTo"],
+            "state": _cast_now(s["state"]) if s["state"] and s["state"].get("id") else None,
+            "queue": s["queue"], "cmds": commands}
+
+
+def cast_devices():
     with cast_cond:
-        return {"devices": [{"id": k, "name": d["name"], "tv": d["tv"], "now": d.get("now")}
-                            for k, d in cast_devs.items() if now - d["seen"] < 75 and d.get("u") == _uid()]}   # only your own screens
+        s = _cast_gc(_cast_sess(_uid()))
+        summary = _cast_summary(s, None)
+        summary.pop("cmds", None)
+        return summary
 
 
-def cast_send(b):
-    to = _cast_id(b.get("to"))
-    cmd = b.get("cmd") if isinstance(b.get("cmd"), dict) else {}
-    typ = cmd.get("type")
-    if not to or typ not in CAST_TYPES:
+def _cast_state(b, uid):
+    did = _cast_sid(b.get("id") or b.get("from"))
+    if not did:
         return 400, {"error": "Bad request"}
-    clean = {"type": typ}
-    if typ == "play":
-        if not re.fullmatch(r"[\w-]{11}", str(cmd.get("id", ""))):
-            return 400, {"error": "Invalid video ID"}
-        clean["id"] = cmd["id"]
-        try:
-            clean["t"] = max(0, int(cmd.get("t") or 0))
-        except (TypeError, ValueError):
-            return 400, {"error": "Invalid cast position"}
-        if cmd.get("list") and re.fullmatch(r"[\w-]{2,64}", str(cmd["list"])):
-            clean["list"] = cmd["list"]
-        upcoming = cmd.get("queue")
-        if isinstance(upcoming, list):
-            clean["queue"] = [vid for vid in upcoming[:100]
-                              if isinstance(vid, str) and re.fullmatch(r"[\w-]{11}", vid, re.ASCII)]
-    if typ == "seek":
-        try:
-            clean["d"] = max(-3600, min(3600, int(cmd.get("d") or 0)))
-        except (TypeError, ValueError):
-            return 400, {"error": "Invalid cast seek"}
+    st = b.get("state") if isinstance(b.get("state"), dict) else {}
+    vid = _cast_vid(st.get("id"))
+    try:
+        position = max(0, min(7 * 86400, int(st.get("position") or 0)))
+    except (TypeError, ValueError):
+        position = 0
+    duration = st.get("duration", 0)
+    duration = max(0, min(7 * 86400, duration)) if type(duration) is int else 0
+    playing = bool(st.get("playing"))
+    queue = _cast_queue(b.get("queue"))
     with cast_cond:
-        if to not in cast_devs or time.time() - cast_devs[to]["seen"] > 75 or cast_devs[to].get("u") != _uid():
+        s = _cast_gc(_cast_sess(uid))
+        d = s["devices"].get(did)
+        if d is None:
             return 404, {"error": "That device is off"}
-        cast_state["seq"] += 1
-        cast_q.append({"seq": cast_state["seq"], "to": to, "cmd": clean,
-                       "from": str(b.get("from") or "")[:40], "at": time.time(), "u": _uid()})
-        del cast_q[:-50]
-        cast_cond.notify_all()
-    log("cast", f"{typ} -> {cast_devs[to]['name']}", every=0)
+        if b.get("claim") != s["claim"]:
+            return 409, {"error": "Playback ownership changed"}
+        d["state"] = {"id": vid, "position": position, "playing": playing,
+                      "duration": duration, "next": _cast_vid(st.get("next")), "at": time.time()} if vid else None
+        if queue is not None:
+            d["queue"] = queue
+        if not s["separate"] and (s["active"] == did or (not s["active"] and playing and vid)):
+            s["active"] = did if vid else None
+            s["state"] = d["state"]
+            s["queue"] = d["queue"]
+            s["rev"] += 1
+            cast_cond.notify_all()
     return 200, {"ok": True}
 
 
+def _cast_command(b, uid):
+    to = _cast_sid(b.get("to"))
+    cmd = b["cmd"]
+    typ = cmd.get("type")
+    clean = {"type": "open" if typ == "play" and cmd.get("id") else typ}
+    if clean["type"] == "open":
+        vid = _cast_vid(cmd.get("id"))
+        if not vid:
+            return 400, {"error": "Invalid video ID"}
+        clean.update(id=vid, queue=_cast_queue(cmd.get("queue")) or [])
+    if clean["type"] in ("open", "seek"):
+        try:
+            clean["position"] = max(0, min(7 * 86400, int(cmd.get("position", cmd.get("t", 0)) or 0)))
+        except (TypeError, ValueError, OverflowError):
+            return 400, {"error": "Invalid playback position"}
+    with cast_cond:
+        s = _cast_gc(_cast_sess(uid))
+        target = s["devices"].get(to)
+        if target is None:
+            return 404, {"error": "That device is off"}
+        if not target["shared"]:
+            if clean["type"] == "open":
+                upcoming = cmd.get("queue")
+                legacy = {"type": "play", "id": clean["id"], "t": clean["position"]}
+                if isinstance(upcoming, list):
+                    legacy["queue"] = [v for v in upcoming[:100] if _cast_vid(v)]
+                if re.fullmatch(r"[\w-]{2,64}", str(cmd.get("list", ""))):
+                    legacy["list"] = cmd["list"]
+            elif typ == "seek":
+                try:
+                    legacy = {"type": "seek", "d": max(-3600, min(3600, int(cmd.get("d", 0))))}
+                except (TypeError, ValueError, OverflowError):
+                    return 400, {"error": "Invalid cast seek"}
+            elif typ in ("toggle", "stop"):
+                legacy = {"type": typ}
+            else:
+                return 400, {"error": "This device needs a Hikari update for shared playback"}
+            clean = {"cmd": legacy, "from": str(b.get("from") or "")[:40]}
+        else:
+            if s["separate"] or (s["active"] and s["active"] != to):
+                return 409, {"error": "Playback moved to another device"}
+            if not s["active"] and clean["type"] != "open":
+                return 409, {"error": "Nothing is playing"}
+            if typ == "toggle":
+                clean["type"] = "pause" if (s["state"] or {}).get("playing") else "play"
+            elif typ == "stop":
+                clean["type"] = "pause"
+        pending = s["pending"].setdefault(to, [])
+        pending.append(clean)
+        del pending[:-50]
+        s["rev"] += 1
+        cast_cond.notify_all()
+    return 200, {"ok": True}
+
+
+def _cast_claim(s, source, target):
+    device = s["devices"].get(source, {})
+    # A connected remote's local player is only a preview of the shared session.
+    if not s["separate"] and s["state"]:
+        state, queue = s["state"], s["queue"]
+    else:
+        state, queue = device.get("state"), device.get("queue", [])
+    if not state:
+        return False
+    s.update(active=target, state=_cast_now(state), queue=list(queue), separate=False,
+             claim=s["claim"] + 1, claimTo=target)
+    s["pending"].clear()
+    return True
+
+
+def _cast_transfer(b, uid):
+    to = _cast_sid(b.get("to"))
+    src = _cast_sid(b.get("from") or b.get("id"))
+    with cast_cond:
+        s = _cast_gc(_cast_sess(uid))
+        if not s["devices"].get(to, {}).get("shared") or not s["devices"].get(src, {}).get("shared"):
+            return 404, {"error": "That device is off"}
+        if not _cast_claim(s, src, to):
+            return 400, {"error": "Nothing is playing on this device"}
+        s["rev"] += 1
+        cast_cond.notify_all()
+    return 200, {"ok": True}
+
+
+def _cast_mode(b, uid):
+    did = _cast_sid(b.get("id") or b.get("from"))
+    separate = b["cmd"].get("separate") is True
+    with cast_cond:
+        s = _cast_gc(_cast_sess(uid))
+        if did not in s["devices"]:
+            return 404, {"error": "That device is off"}
+        if separate == s["separate"]:
+            return 200, {"ok": True}
+        if separate:
+            if s["state"]:
+                for key, d in s["devices"].items():
+                    if not d["shared"]:
+                        continue
+                    d["state"] = _cast_now(s["state"])
+                    if key != s["active"]:
+                        d["state"]["playing"] = False
+                    d["queue"] = list(s["queue"])
+            s["pending"].clear()
+            s.update(separate=True, claim=s["claim"] + 1, claimTo=None)
+        else:
+            others = [(key, d["state"]) for key, d in s["devices"].items() if key != did and d["shared"] and d["state"]]
+            if not others:
+                return 409, {"error": "No other device has playback to reconnect to"}
+            winner, _ = max(others, key=lambda entry: (entry[1]["playing"], entry[1]["at"]))
+            _cast_claim(s, winner, winner)
+        s["rev"] += 1
+        cast_cond.notify_all()
+    return 200, {"ok": True}
+
+
+def cast_send(b):
+    cmd = b.get("cmd") if isinstance(b.get("cmd"), dict) else {}
+    typ = cmd.get("type")
+    uid = _uid()
+    if typ == "state" or (typ is None and isinstance(b.get("state"), dict)):
+        return _cast_state(b, uid)
+    if typ == "transfer":
+        return _cast_transfer(b, uid)
+    if typ == "mode":
+        return _cast_mode(b, uid)
+    if typ in (*CAST_ACTIONS, "open", "toggle", "stop"):
+        return _cast_command(b, uid)
+    return 400, {"error": "Bad request"}
+
+
 def cast_wait(qs):
-    """Long poll (up to 25 s) from a receiving screen; while it waits it is listed as online."""
-    did = _cast_id(qs.get("id"))
+    """Long poll (up to 25 s) from a screen taking part; while it waits it is listed as online."""
+    did = _cast_sid(qs.get("id"))
     if not did:
         return {"error": "bad id"}
-    name = str(qs.get("name") or "Device")[:40]
+    name = str(qs.get("name") or "Hikari")[:40]
     tv = qs.get("tv") == "1"
-    current = str(qs.get("video") or "")
-    try:
-        position = max(0, min(7 * 86400, int(qs.get("position", 0))))
-    except (ValueError, TypeError):
-        position = 0
-    playing = {"id": current, "position": position} if re.fullmatch(r"[A-Za-z0-9_-]{11}", current) else None
     try:
         since = int(qs.get("since", "-1"))
     except ValueError:
         since = -1
+    shared = qs.get("shared") == "1"
+    uid = _uid()
     deadline = time.time() + 25
     with cast_cond:
-        if did in cast_devs and cast_devs[did].get("u") != _uid() and time.time() - cast_devs[did]["seen"] < 75:   # someone else's screen, still on
+        if any(other_uid != uid and did in _cast_gc(other)["devices"]
+               for other_uid, other in cast_sessions.items()):
             return {"error": "bad id"}
-        cast_devs[did] = {"name": name, "tv": tv, "seen": time.time(), "u": _uid(), "now": playing}
-        if since < 0 or since > cast_state["seq"]:   # first connection or server restart
-            return {"seq": cast_state["seq"], "cmds": []}
+        s = _cast_gc(_cast_sess(uid))
+        d = s["devices"].get(did)
+        if d is None:
+            d = {"name": name, "tv": tv, "seen": time.time(), "state": None, "queue": []}
+            s["devices"][did] = d
+            s["rev"] += 1
+            cast_cond.notify_all()
+        d["name"] = name
+        d["tv"] = tv
+        d["shared"] = shared
+        d["seen"] = time.time()
+        if not shared:
+            vid = _cast_vid(qs.get("video"))
+            try:
+                position = max(0, min(7 * 86400, int(qs.get("position") or 0)))
+            except (ValueError, TypeError):
+                position = 0
+            d["state"] = {"id": vid, "position": position, "playing": False} if vid else None
+        if since != s["rev"]:
+            return _cast_summary(s, did)
         while True:
-            mine = [c for c in cast_q if c["seq"] > since and c["to"] == did
-                    and c["u"] == _uid() and time.time() - c["at"] < 60]
             left = deadline - time.time()
-            if mine or left <= 0:
-                cast_devs[did]["seen"] = time.time()
-                return {"seq": cast_state["seq"], "cmds": [{"cmd": c["cmd"], "from": c["from"]} for c in mine]}
+            if left <= 0 or s["rev"] != since:
+                d["seen"] = time.time()
+                return _cast_summary(s, did)
             cast_cond.wait(left)
-            cast_devs[did]["seen"] = time.time()
+            d["seen"] = time.time()
 
 
 # ---------- watch together: a room that keeps everyone's player on the same video and moment ----------
@@ -8149,6 +8492,25 @@ class H(BaseHTTPRequestHandler):
             if _uid() is None and self.client_address[0] not in ("127.0.0.1", "::1"):
                 return self.send(403, {"error": "Sign in to the Hikari server first"})
             return self.send(200, _yt_account_status(_uid()))
+        if p.endswith(("/yt/twitch", "/yt/twitch/play", "/yt/instagram", "/yt/instagram/reel", "/yt/instagram/discover")):
+            if PUBLIC_MODE or guest():
+                return self.send(403, {"error": "This integration requires a private Hikari library"})
+            if p.endswith("/yt/twitch/play"):
+                return self.send(*twitch_api.playback(self.qs().get("channel"), YTDLP))
+            if p.endswith("/yt/instagram/discover"):
+                return self.send(200, instagram_import.discover(self.qs().get("q", "")[:80]))
+            if p.endswith("/yt/instagram/reel"):
+                return self.send(*instagram_reel(self.qs().get("id", "")))
+            if p.endswith("/yt/twitch"):
+                q = self.qs()
+                saved = twitch_saved()
+                game = q.get("game", "")
+                result = {"saved": saved} if q.get("saved") == "1" else twitch_api.browse(
+                    saved, q.get("q", "").strip()[:80], game if re.fullmatch(r"[0-9]{1,20}", game) else "")
+                return self.send(200, result)
+            with _provider_lock:
+                items = list(jload(_provider_path("instagram-library"), {}).values())
+            return self.send(200, {"items": items})
         if p.endswith("/yt/party/wait"):
             return self.send(*party_wait(self.qs()))
         if "/yt/cast/" in p:
@@ -8426,6 +8788,10 @@ class H(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(data)
             return
+        if p.endswith(("/yt/twitch", "/yt/instagram")):
+            if PUBLIC_MODE or guest():
+                return self.send(403, {"error": "This integration requires a private Hikari library"})
+            return self.send(*(twitch_save(body) if p.endswith("/yt/twitch") else instagram_post(body)))
         if p.endswith("/yt/cast/send"):
             return self.send(*cast_send(body))
         if p.endswith("/yt/party/create"):

@@ -79,10 +79,13 @@ export function parseChapters(desc, dur) {
     const title = ts === m[1] ? m[2] : m[1];
     out.push({ start: parseT(ts), title: title.replace(/^[-–—:|·\s]+|[-–—:|·\s]+$/g, "") });
   }
-  if (out.length < 3 || out[0].start !== 0) return [];
-  for (let i = 1; i < out.length; i++) if (out[i].start <= out[i - 1].start) return [];
-  out.forEach((c, i) => (c.end = i + 1 < out.length ? out[i + 1].start : dur));
-  return out.filter((c) => c.start < dur);
+  return out.length < 3 ? [] : chapterRanges(out, dur);
+}
+
+function chapterRanges(chapters, duration) {
+  if (chapters[0]?.start !== 0 ||
+      chapters.some((c, i) => !Number.isFinite(c.start) || c.start >= duration || (i > 0 && c.start <= chapters[i - 1].start))) return [];
+  return chapters.map((c, i) => ({ ...c, end: chapters[i + 1]?.start ?? duration }));
 }
 
 // ---------------------------------------------------------------- SponsorBlock (only the first 4 hash characters are sent)
@@ -256,16 +259,44 @@ export class Player {
   }
 
   // ------------------------------------------------------------ load
+  setChapterInfo(info) {
+    const duration = Number(info?.lengthSeconds) || 0;
+    const marked = chapterRanges(info?.chapters || [], duration);
+    this.chapters = !info || info.liveNow ? [] : marked.length ? marked : parseChapters(info.description, duration);
+    this.drawSegs();
+  }
+
+  showConnectCover(info) {
+    this.stop();
+    this.info = info;
+    this.live = false;
+    this.ended = false;
+    this.hideEnd();
+    this.hideErr();
+    this.setBuffering(false);
+    this.root.classList.add("connect-cover");
+    this.root.classList.remove("live", "ended");
+    this.segments = []; this.heat = null;
+    this.sb = this.pickStoryboard(info.storyboards);
+    this.setChapterInfo(info);
+    this.showCtl();
+  }
+
   async load(info, { start = 0, autoplay = true, reconnect = false } = {}) {
+    this.root.classList.remove("connect-cover");
+    this.info = info;
+    this.sb = this.pickStoryboard(info.storyboards);
+    this.setChapterInfo(info);
     this.snd?.level(info.loudnessDb ?? NaN);
     // iPhone and iPad: the device's own player (HLS) instead of Shaka. Shaka runs on ManagedMediaSource there, which starts
     // with a black picture (on iPadOS Chrome it stays black), has no Picture-in-Picture over other apps and no AirPlay
     // kept on the server (#126): the browser's own player plays that one file (Safari can't play a WebM one)
     const keptFile = info.liveNow ? null : (await kept())[info.videoId];
+    if (this.info !== info) return;
     this.keptFile = keptFile && !(/\.webm$/.test(keptFile.file || "") && (IPHONE || IPAD)) ? `/api/p/yt/saved/file?id=${encodeURIComponent(info.videoId)}` : null;
     let native = this.native = !!this.keptFile || ((IPHONE || IPAD) && settings.nativeIphone && !(info.liveNow && !info.hlsUrl));
     if (!native || this.keptFile) await this.init();
-    this.info = info;
+    if (this.info !== info) return;
     this.live = !!(info.liveNow && info.hlsUrl);
     this.lockH = null;
     if (!reconnect) this.retried = 0;
@@ -285,8 +316,6 @@ export class Player {
     this.q(".ytp-title").textContent = info.title;
     this.q(".ytp-poster").style.backgroundImage = `url(/vi/${info.videoId}/maxres.jpg), url(/vi/${info.videoId}/hqdefault.jpg)`;
     r.classList.add("poster");
-    this.chapters = this.live ? [] : parseChapters(info.description, info.lengthSeconds);
-    this.sb = this.pickStoryboard(info.storyboards);
     this.drawSegs();
     r.classList.add("buffering");
     if (native && !(await this.loadNative(info, start))) {
@@ -336,6 +365,10 @@ export class Player {
     if (!this.live && settings.heatmap) {
       fetch(`/api/p/yt/heat?v=${encodeURIComponent(info.videoId)}`, { credentials: "same-origin" }).then((r) => (r.ok ? r.json() : null))
         .then((h) => { if (this.info === info && h && h.heat && h.heat.length) { this.heat = h; this.drawHeat(); } }).catch(() => { });
+    }
+    if (this.connectState?.()) {
+      this.showConnectCover(info);
+      return;
     }
     if (autoplay) this.play();
   }
@@ -391,6 +424,8 @@ export class Player {
     });
   }
   toggle() {
+    const remote = this.connectState?.();
+    if (remote && this.connectCommand(remote.playing ? "pause" : "play")) return;
     if (this.ended) return this.replay();
     if (this.video.paused) this.play(); else this.video.pause();
     this.bezel(this.video.paused ? "pause" : "play");
@@ -403,26 +438,32 @@ export class Player {
     this.bezel("vol");
   }
   replay() { this.hideEnd(); this.video.currentTime = 0; this.play(); }
-  seek(t, rel = false) {
+  seek(t, rel = false, local = false) {
     const v = this.video;
     const [lo, hi] = this.range();
-    let x = rel ? v.currentTime + t : t;
+    let x = rel ? (this.connectState?.()?.position ?? v.currentTime) + t : t;
     x = Math.max(lo, Math.min(hi - (this.live ? 0 : 0.2), x));
+    if (!local && this.connectCommand?.("seek", { position: x })) return;
     v.currentTime = x;
     if (this.ended && x < hi - 1) { this.hideEnd(); this.ended = false; this.root.classList.remove("ended"); this.setIcons(); }
     this.showCtl();
   }
   range() {
+    const remote = this.connectState?.();
+    if (remote) return [0, remote.duration || this.info?.lengthSeconds || remote.position || 0];
     // native first: after a Shaka fallback this.sp stays set (unloaded) and its range would be stale
     if (this.live && this.native) { const s = this.video.seekable; return s.length ? [s.start(0), s.end(s.length - 1)] : [0, 0]; }
     if (this.live && this.sp) { const s = this.sp.seekRange(); return [s.start, s.end]; }
     return [0, this.video.duration || this.info?.lengthSeconds || 0];
   }
   stop() {
+    this.root.classList.remove("connect-cover");
     this.video.pause();
     if (this.sp) this.sp.unload().catch(() => { });
     this.releaseNative();
     this.info = null;
+    this.sb = null;
+    this.setChapterInfo(null);
   }
 
   // ------------------------------------------------------------ quality
@@ -738,7 +779,7 @@ export class Player {
   // ------------------------------------------------------------ progress bar
   drawSegs() {
     const [, dur0] = this.range();
-    const dur = dur0 || this.info?.lengthSeconds || 1;
+    const dur = this.chapters.at(-1)?.end || dur0 || this.info?.lengthSeconds || 1;
     const segs = this.chapters.length ? this.chapters : [{ start: 0, end: dur }];
     this.q(".ytp-segs").innerHTML = segs.map((c) =>
       `<div class="seg" style="flex:${Math.max(0.001, (c.end - c.start) / dur)}"><i class="ld"></i><i class="hv"></i><i class="pl"></i></div>`).join("");
@@ -772,7 +813,7 @@ export class Player {
     const v = this.video;
     const [lo, hi] = this.range();
     const span = hi - lo || 1;
-    const cur = this.scrubT ?? v.currentTime;
+    const cur = this.scrubT ?? this.connectState?.()?.position ?? v.currentTime;
     let buf = cur;
     for (let i = 0; i < v.buffered.length; i++) if (v.buffered.start(i) <= cur + 0.5 && v.buffered.end(i) > buf) buf = v.buffered.end(i);
     const segs = this.chapters.length ? this.chapters : [{ start: lo, end: hi }];
@@ -896,7 +937,9 @@ export class Player {
   }
   setIcons() {
     const v = this.video;
-    const playIc = this.ended ? "replay" : v.paused ? "play" : "pause";
+    const remote = this.connectState?.();
+    const paused = remote ? !remote.playing : v.paused;
+    const playIc = this.ended && !remote ? "replay" : paused ? "play" : "pause";
     this.q(".b-play").innerHTML = icon(playIc);
     if (this._playIc !== playIc) {
       const c = this.q(".c-play");
@@ -904,7 +947,7 @@ export class Player {
       if (this._playIc) { c.classList.remove("pop"); void c.offsetWidth; c.classList.add("pop"); }
       this._playIc = playIc;
     }
-    this.q(".b-play").title = this.ended ? $t("다시 보기") : v.paused ? $t("재생 (k)") : $t("일시중지 (k)");
+    this.q(".b-play").title = playIc === "replay" ? $t("다시 보기") : paused ? $t("재생 (k)") : $t("일시중지 (k)");
     this.q(".b-mute").innerHTML = icon(v.muted || v.volume === 0 ? "mute" : v.volume < 0.5 ? "vollow" : "vol");
     const sl = this.q(".ytp-volbar input");
     sl.value = v.muted ? 0 : v.volume;
@@ -915,10 +958,10 @@ export class Player {
     this.q(".b-fs").innerHTML = icon(fs ? "fsx" : "fs");
     this.q(".b-theater").innerHTML = icon(this.mode === "theater" ? "theaterx" : "theater");
     this.root.classList.toggle("fs", fs);
-    this.q(".b-next").style.display = this.next ? "" : "none";
-    this.q(".c-next").style.visibility = this.next ? "" : "hidden";
-    this.q(".b-prev").style.display = this.hasPrev ? "" : "none";
-    this.q(".c-prev").style.visibility = this.hasPrev ? "" : "hidden";
+    this.q(".b-next").style.display = (remote?.hasNext || this.next) ? "" : "none";
+    this.q(".c-next").style.visibility = (remote?.hasNext || this.next) ? "" : "hidden";
+    this.q(".b-prev").style.display = (remote || this.hasPrev) ? "" : "none";
+    this.q(".c-prev").style.visibility = (remote || this.hasPrev) ? "" : "hidden";
   }
 
   // ------------------------------------------------------------ controls
@@ -995,7 +1038,7 @@ export class Player {
     r.addEventListener("click", (e) => {
       if (swallow) { swallow = false; return; }
       if (this.mode === "mini") return;
-      if (e.target.closest(".ytp-bottom,.ytp-menu,.ytp-ctx,.ytp-end,.ytp-err,.ytp-center button,.ytp-skipbtn,.ytp-top")) return;
+      if (e.target.closest(".ytp-bottom,.ytp-menu,.ytp-ctx,.ytp-end,.ytp-err,.ytp-center button,.ytp-skipbtn,.ytp-top,.w-panel")) return;
       if (this.menuOpen || this.ctxOpen) { this.closeMenu(); this.closeCtx(); return; }
       if (this.autoMuted) { this.unmute(); return; }
       if (this.mode === "shorts") { this.toggle(); return; }
@@ -1384,13 +1427,15 @@ export class Player {
       if (this.live) {
         this.q(".ytp-livebadge").classList.toggle("edge", hi - v.currentTime < 30);
       } else {
-        this.q(".t-cur").textContent = fmtTime(this.scrubT ?? v.currentTime);
+        this.q(".t-cur").textContent = fmtTime(this.scrubT ?? this.connectState?.()?.position ?? v.currentTime);
         this.q(".t-dur").textContent = fmtTime(hi);
       }
-      const ch = this.chapters.find((c) => v.currentTime >= c.start && v.currentTime < c.end);
+      const position = this.connectState?.()?.position ?? v.currentTime;
+      const ch = this.chapters.find((c) => position >= c.start && position < c.end);
       const cb = this.q(".ytp-chap");
       const txt = ch ? `• ${ch.title}` : "";
       if (cb.dataset.t !== txt) { cb.dataset.t = txt; cb.innerHTML = txt ? `${esc(txt)} ${icon("right")}` : ""; }
+      if (this.connectState?.()) return;
       this.sponsorCheck();
       if (this.sleepAt > 0 && Date.now() > this.sleepAt) { this.sleepAt = 0; v.pause(); toast($t("수면 타이머: 재생을 멈췄어요")); }
       this.on.tick?.(v.currentTime);
@@ -1493,13 +1538,13 @@ export class Player {
     });
     const ms = navigator.mediaSession;
     const set = (a, f) => { try { ms.setActionHandler(a, f); } catch { } };
-    set("play", () => this.play());
-    set("pause", () => this.video.pause());
+    set("play", () => { if (!this.connectCommand?.("play")) this.play(); });
+    set("pause", () => { if (!this.connectCommand?.("pause")) this.video.pause(); });
     set("seekbackward", (d) => this.seek(-(d.seekOffset || 10), true));
     set("seekforward", (d) => this.seek(d.seekOffset || 10, true));
     set("seekto", (d) => this.seek(d.seekTime));
-    set("nexttrack", this.next ? () => this.on.next?.() : null);
-    set("previoustrack", this.hasPrev ? () => this.on.prev?.() : null);
+    set("nexttrack", this.connectState?.() || this.next ? () => this.on.next?.() : null);
+    set("previoustrack", this.connectState?.() || this.hasPrev ? () => this.on.prev?.() : null);
   }
 
   // ------------------------------------------------------------ keyboard shortcuts (same as YouTube)

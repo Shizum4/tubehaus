@@ -1,3 +1,4 @@
+import { updateTabs, livePage, reelsPage, communityPage } from "./integrations.js";
 // Entry point: header (search, notifications, account), side menu, routes, global shortcuts
 import { $, $$, esc, icon, api, lib, settings, local, toast, thumb, normVideo, ago, modeReady, PUBLIC, siteName, pickName, LINKS, GUEST, toGate, dropCache, ACCENTS } from "./util.js";
 import { dialog } from "./core.js";
@@ -34,6 +35,9 @@ routes.push(
   [/^\/(channel\/UC[\w-]{22}|@[^/]+|c\/[^/]+|user\/[^/]+)(\/(videos|streams|playlists|community|search|featured))?\/?$/, P.channel, { name: "channel" }],
   [/^\/playlist$/, P.playlist, { name: "playlist" }],
   [/^\/feed\/subscriptions$/, P.subscriptions, { name: "subs" }],
+  [/^\/feed\/live$/, livePage, { name: "live" }],
+  [/^\/feed\/reels$/, reelsPage, { name: "reels" }],
+  [/^\/feed\/community$/, communityPage, { name: "community" }],
   [/^\/feed\/history$/, P.history, { name: "history" }],
   [/^\/feed\/(you|library)$/, P.you, { name: "you" }],
   [/^\/feed\/playlists$/, P.playlists, { name: "playlists" }],
@@ -220,6 +224,12 @@ const applyHidden = () => {
   document.documentElement.classList.toggle("no-subs", !!settings.hideSubscriptions);
   document.documentElement.classList.toggle("no-notifications", !!settings.hideNotifications);
 };
+modeReady.then(updateTabs);
+addEventListener("settings", (e) => {
+  if (["tabOrder", "hideMusic", "hideSubscriptions", "twitchEnabled", "instagramEnabled", "communityEnabled"].includes(e.detail)) {
+    modeReady.then(updateTabs);
+  }
+});
 applyHidden();
 addEventListener("settings", (e) => { if (["hideMusic", "hideLogo", "hideSubscriptions", "hideNotifications"].includes(e.detail)) applyHidden(); });
 // its own file: it needs regular expressions older TV browsers don't have, and those just go without it
