@@ -216,7 +216,7 @@ fun App(app: AppState) {
                     LaunchedEffect(settings.audioDevice) { app.player.setAudioDevice(settings.audioDevice) }
                     if (app.updateDialogOpen) app.update?.let { UpdateDialog(app, it) }
                     if (app.queueOpen) QueueDialog(app)
-                    if (app.chaptersOpen) ChaptersSheet(app) { app.chaptersOpen = false }
+                    if (app.chaptersOpen && !app.fullscreen) ChaptersSheet(app) { app.chaptersOpen = false }
                     if (app.casting.picking) CastDialog(app)
                     app.whatsNew?.let { WhatsNewDialog(app, it) }
                     app.reminder?.let { ReminderDialog(app, it) }
@@ -247,14 +247,10 @@ private data class Tab(val screen: Screen, val label: String, val on: ImageVecto
  * Subscriptions moved to the tabs at the top (TopTabs); the side menu of tablets, desktops and TVs keeps all four.
  */
 @Composable
-private fun tabs(app: AppState, phone: Boolean): List<Tab> {
-    return listOfNotNull(
-        if (app.store.settings.value.homeOff && !phone) null else Tab(Screen.Home, tr("Home"), Sym.Home.fill, Sym.Home.outline),
-        if (app.noShorts) null else Tab(Screen.Shorts, tr("Shorts"), Sym.Bolt.fill, Sym.Bolt.outline),
-        if (app.store.settings.value.hideSubscriptions) null else Tab(Screen.Subs, tr("Subscriptions"), Sym.Subscriptions.fill, Sym.Subscriptions.outline),
-        if (app.store.settings.value.hideMusicTab) null else Tab(Screen.Music, tr("Music"), Sym.Music.fill, Sym.Music.outline),
-        Tab(Screen.Library, tr("Library"), Sym.VideoLibrary.fill, Sym.VideoLibrary.outline),
-    )
+private fun tabs(app: AppState): List<Tab> {
+    val settings by app.store.settings.state.collectAsState()
+    return orderedTabs(settings).filter { it.enabled(settings) && (!settings.kids || !it.provider) }
+        .map { Tab(it.screen, tr(it.label), it.icon.fill, it.icon.outline) }
 }
 
 @Composable
@@ -345,7 +341,7 @@ private fun Shell(app: AppState) {
                         // the desktop goes back with the mouse's side buttons and Alt+arrows, no buttons here
                     },
                 ) {
-                    for (t in tabs(app, phone = false)) {
+                    for (t in tabs(app)) {
                         val sel = t.screen.lit(root)
                         NavigationRailItem(
                             selected = sel, onClick = { app.go(t.screen) },
@@ -407,6 +403,9 @@ private fun Shell(app: AppState) {
                     when (cur) {
                         Screen.Home -> HomeScreen(app)
                         Screen.Shorts -> ShortsScreen(app)
+                        Screen.Instagram -> InstagramScreen(app)
+                        Screen.Live -> TwitchScreen(app)
+                        Screen.Community -> CommunityScreen(app)
                         Screen.Subs -> SubsScreen(app)
                         Screen.Notifications -> NotificationsScreen(app)
                         Screen.Library -> LibraryScreen(app)
@@ -477,7 +476,7 @@ private fun PhoneBar(app: AppState, root: Screen?) {
             }.height(58.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            for (t in tabs(app, phone = true)) {
+            for (t in tabs(app)) {
                 val sel = t.screen.lit(root) || (t.screen == Screen.Home && root == Screen.Subs)
                 // pressed as in YouTube's app: a grey circle swells behind the icon, which dips and
                 // springs back when let go
@@ -497,7 +496,7 @@ private fun PhoneBar(app: AppState, root: Screen?) {
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
                 ) {
                     Box(
-                        Modifier.size(width = 56.dp, height = 30.dp).drawBehind {
+                        Modifier.widthIn(max = 56.dp).fillMaxWidth().height(30.dp).drawBehind {
                             if (shade > 0f) drawRoundRect(ink.copy(alpha = shade), cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.height / 2))
                             if (pill > 0.01f) {
                                 val p = pill.coerceAtMost(1.15f)
@@ -538,10 +537,15 @@ private fun FullscreenWatch(app: AppState) {
         val token = app.playback.details?.commentsToken?.takeIf { !app.store.settings.value.hideComments }
         val canSide = maxWidth > 600.dp && token != null
         val panel = minOf(400.dp, maxWidth * 0.35f)
+        val chapterWidth = minOf(400.dp, maxOf(280.dp, maxWidth * 0.38f), maxWidth * 0.68f)
         CompositionLocalProvider(LocalSideComments provides canSide) {
             Row(Modifier.fillMaxSize()) {
                 VideoArea(app, Modifier.weight(1f).fillMaxHeight(), fullscreen = true)
-                if (canSide && app.fsComments) {
+                if (app.chaptersOpen) {
+                    Surface(Modifier.width(chapterWidth).fillMaxHeight(), color = MaterialTheme.colorScheme.background) {
+                        ChaptersPanel(app) { app.chaptersOpen = false }
+                    }
+                } else if (canSide && app.fsComments) {
                     Surface(Modifier.width(panel).fillMaxHeight(), color = MaterialTheme.colorScheme.background) {
                         CommentsPanel(app, token!!) { app.fsComments = false }
                     }

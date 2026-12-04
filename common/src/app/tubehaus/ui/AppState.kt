@@ -23,6 +23,9 @@ import kotlinx.coroutines.launch
 sealed interface Screen {
     data object Home : Screen
     data object Shorts : Screen
+    data object Instagram : Screen
+    data object Live : Screen
+    data object Community : Screen
     data object Subs : Screen
     data object Notifications : Screen
     data object Library : Screen
@@ -57,7 +60,7 @@ sealed interface Screen {
 }
 
 /** the screens a tab opens: going to one starts over from it (Music and Live are tabs at the top on phones) */
-val TABS = listOf(Screen.Home, Screen.Shorts, Screen.Subs, Screen.Library, Screen.Music) + TOP_TOPICS.map { Screen.Topic(it) }
+val TABS = listOf(Screen.Home, Screen.Shorts, Screen.Subs, Screen.Library, Screen.Music, Screen.Instagram, Screen.Live, Screen.Community) + TOP_TOPICS.map { Screen.Topic(it) }
 
 /** [parent]: the app's first window, when this is another one (a video opened with a middle click) */
 class AppState(val platform: Platform, val store: Store, private val parent: AppState? = null) {
@@ -188,6 +191,8 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
     val near by lazy { NearbyHub(this) }
     /** the player in use: this device's own, or a TV's while casting */
     val player by lazy { SwitchPlayer(platform.player, scope) }
+    /** Hikari Connect: the shared playback session with the other screens on this server */
+    val connect by lazy { HikariConnect(this) }
     val casting by lazy { Casting(this) }
     val playback = Playback(this)
     /** videos saved to watch without internet */
@@ -254,6 +259,7 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
             for (h in backHooks.toList().asReversed()) if (h()) return true
             tvBack?.let { if (it()) return true }
         }
+        if (chaptersOpen) { chaptersOpen = false; return true }
         if (playerLocked) { playerLocked = false; return true }
         if (fullscreen) { setFull(false); return true }
         if (stack.size > 1) { lastMove = -1; ahead.add(stack.removeAt(stack.size - 1)); return true }
@@ -290,7 +296,12 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
         // a middle click: in a window of its own
         if (NewWindow.next && !v.short) { NewWindow.next = false; if (platform.newWindow(v, queue)) return }
         if (v.short) return
-        playback.open(v, queue.filterNot { it.short }, title = title, all = all?.filterNot { it.short })
+        val upcoming = queue.filterNot { it.short }
+        if (connect.open(v, upcoming.ifEmpty { if (playback.ownQueue) playback.queue else emptyList() }, null)) {
+            playback.video?.let { go(Screen.Watch(it.id)) }
+            return
+        }
+        playback.open(v, upcoming, title = title, all = all?.filterNot { it.short })
         go(Screen.Watch(v.id))
     }
 

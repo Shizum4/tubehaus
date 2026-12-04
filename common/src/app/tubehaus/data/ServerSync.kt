@@ -103,6 +103,9 @@ class ServerSync(
     internal suspend fun connectRequest(path: String, body: JsonObject? = null, settings: Settings = store.settings.value) =
         libraryRequest("cast/$path", body, settings)
 
+    internal suspend fun providerRequest(path: String, body: JsonObject? = null) =
+        libraryRequest(path, body, store.settings.value)
+
     internal suspend fun youtubeAccountSettings(importLikes: Boolean = false) = libraryRequest(
         "youtube-account",
         if (importLikes) buildJsonObject { put("action", "pull") } else null,

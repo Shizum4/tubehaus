@@ -244,6 +244,10 @@ data class Settings(
     /** nearby devices (ui/Nearby.kt): on, this device's id and name, the devices allowed to steer it */
     val nearby: Boolean = false,
     val connectReceive: Boolean = false,
+    val tabOrder: List<String> = emptyList(),
+    val twitchEnabled: Boolean = false,
+    val instagramEnabled: Boolean = false,
+    val communityEnabled: Boolean = false,
     val nearId: String = "",
     val nearName: String = "",
     val nearAllowed: List<String> = emptyList(),

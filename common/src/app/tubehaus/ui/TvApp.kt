@@ -187,6 +187,9 @@ fun TvApp(app: AppState) {
                         Screen.Library -> TvLibrary(app)
                         is Screen.Search -> SearchScreen(app, cur.query)
                         Screen.Shorts -> ShortsScreen(app)
+                        Screen.Instagram -> InstagramScreen(app)
+                        Screen.Live -> TwitchScreen(app)
+                        Screen.Community -> CommunityScreen(app)
                         Screen.Settings -> TvPage(tr("Settings")) { SettingsScreen(app) }
                         Screen.Learned -> TvPage(null) { LearnedScreen(app) }
                         Screen.ManageSubs -> TvPage(null) { ManageSubsScreen(app) }

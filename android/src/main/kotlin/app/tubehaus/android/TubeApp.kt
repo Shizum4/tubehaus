@@ -13,6 +13,16 @@ import android.content.res.Configuration
 import android.content.pm.PackageManager
 import android.os.Handler
 import android.os.Looper
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.PlayerView
 import androidx.core.content.FileProvider
 import okhttp3.Request
 import app.tubehaus.engine.Net
@@ -148,6 +158,37 @@ class AndroidPlatform(private val app: Application) : Platform {
     var appOnScreen = true
         set(v) { field = v; if (playerLazy.isInitialized()) androidPlayer.onScreen(v) }
     override val player: VideoPlayer get() = androidPlayer
+
+    @Composable
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    override fun providerVideo(url: String, modifier: Modifier, live: Boolean, onError: () -> Unit) {
+        val reel = remember(url) { ExoPlayer.Builder(app).build() }
+        DisposableEffect(reel) {
+            val listener = object : Player.Listener {
+                override fun onPlayerError(error: PlaybackException) = onError()
+            }
+            reel.addListener(listener)
+            val media = MediaItem.Builder().setUri(url)
+            if (live) media.setMimeType(androidx.media3.common.MimeTypes.APPLICATION_M3U8)
+            reel.setMediaItem(media.build())
+            reel.repeatMode = if (live) Player.REPEAT_MODE_OFF else Player.REPEAT_MODE_ONE
+            reel.prepare()
+            reel.play()
+            onDispose { reel.release() }
+        }
+        AndroidView(
+            modifier = modifier,
+            factory = { context ->
+                object : PlayerView(context) {
+                    override fun onWindowVisibilityChanged(visibility: Int) {
+                        super.onWindowVisibilityChanged(visibility)
+                        if (visibility != VISIBLE) player?.pause()
+                    }
+                }
+            },
+            update = { it.player = reel },
+        )
+    }
 
     /** lets multicast packets in while looking for Cast devices (Android drops them otherwise) */
     private val multicastLock by lazy {

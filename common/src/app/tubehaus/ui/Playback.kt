@@ -26,6 +26,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.isActive
 
 /**
  * What is playing: loads a video's streams and its watch page, resumes where you left off,
@@ -227,11 +228,19 @@ class Playback(private val app: AppState) {
 
     /** the video's chapters: YouTube's, or the ones written in its description */
     val chapters: List<Chapter>
-        get() = details?.chapters?.takeIf { it.isNotEmpty() } ?: stream?.let { s ->
-            if (chapterCache.first != s.id) chapterCache = s.id to chaptersIn(s.description)
-            chapterCache.second
-        }.orEmpty().ifEmpty { autoChapters.takeIf { it.first == video?.id && store.settings.value.smart }?.second ?: emptyList() }
-    private var chapterCache: Pair<String, List<Chapter>> = "" to emptyList()
+        get() {
+            val current = video ?: return emptyList()
+            if (current.live) return emptyList()
+            val source = stream?.takeIf { it.id == current.id }
+            val length = (source?.lengthSec?.takeIf { it > 0 } ?: current.lengthSec) * 1000L
+            return details?.chapters.orEmpty().ifEmpty { descriptionChapters }
+                .ifEmpty { autoChapters.takeIf { it.first == current.id && store.settings.value.smart }?.second.orEmpty() }
+                .takeUnless { chapters ->
+                    chapters.any { it.startMs < 0 || (length > 0 && it.startMs >= length) } ||
+                        chapters.zipWithNext().any { (a, b) -> a.startMs >= b.startMs }
+                }.orEmpty()
+        }
+    private var descriptionChapters by mutableStateOf<List<Chapter>>(emptyList())
 
     /** the pictures the seek bar shows while dragging */
     val storyboard: Storyboard?
@@ -259,7 +268,7 @@ class Playback(private val app: AppState) {
             var lastSave = 0L
             player.state.collectLatest { s ->
                 val v = video ?: return@collectLatest
-                if (s.videoId != v.id) return@collectLatest
+                if (app.connect.following || s.videoId != v.id) return@collectLatest
                 if (s.positionMs > watchedMs) watchedMs = s.positionMs
                 if (!prefetched && s.durationMs > 0 && s.positionMs > s.durationMs - 20_000 && !store.settings.value.calm) {
                     prefetched = true
@@ -279,6 +288,7 @@ class Playback(private val app: AppState) {
     }
 
     fun open(v: Video, newQueue: List<Video> = emptyList(), startSec: Long? = null, title: String? = null, all: List<Video>? = null) {
+        if (app.connect.open(v, newQueue.ifEmpty { if (ownQueue) queue else emptyList() }, startSec)) return
         val current = video
         if (!music && current != null && current.id != v.id) {
             previousVideos.addLast(PreviousVideo(current, ownQueue && queue.any { it.id == v.id }))
@@ -297,7 +307,35 @@ class Playback(private val app: AppState) {
         else if (title != null || replaced || round.none { it.id == v.id } || round.size < 2) listTitle = ""
     }
 
-    private fun openVideo(v: Video, newQueue: List<Video>, startSec: Long?, asSong: Boolean) {
+    internal fun openShared(v: Video, upcoming: List<Video>, startSec: Long, autoplay: Boolean) {
+        if (video?.id == v.id && stream != null) {
+            queue = upcoming
+            round = listOf(v) + upcoming
+            app.player.local.seekTo(startSec * 1000)
+            if (autoplay) app.player.local.play() else app.player.local.pause()
+        } else {
+            ownQueue = false
+            openVideo(v, upcoming, startSec, asSong = false, autoplay = autoplay)
+        }
+    }
+
+    private var coverOnlyVideo = false
+
+    internal fun showRemote(v: Video, upcoming: List<Video>) {
+        if (video?.id == v.id && coverOnlyVideo) {
+            if (queue.map { it.id } != upcoming.map { it.id }) {
+                queue = upcoming
+                round = listOf(v) + upcoming
+            }
+            return
+        }
+        app.player.local.stop()
+        ownQueue = false
+        openVideo(v, upcoming, null, asSong = false, coverOnly = true)
+    }
+
+    private fun openVideo(v: Video, newQueue: List<Video>, startSec: Long?, asSong: Boolean, autoplay: Boolean = true, coverOnly: Boolean = false) {
+        coverOnlyVideo = coverOnly
         if (upNextJob?.isActive == true && upNext?.id != v.id) cancelUpNext()
         upNext = null
         if (video?.id != v.id) removeIfWatched(video)
@@ -321,10 +359,12 @@ class Playback(private val app: AppState) {
             mine -> if (round.none { it.id == v.id }) round = listOf(v) + queue else round = round + queue.filter { q -> round.none { it.id == q.id } }
             round.none { it.id == v.id } -> { round = emptyList(); loopList = false }
         }
+        app.chaptersOpen = false
+        descriptionChapters = emptyList()
         stream = null
         details = null
         error = null; errorAge = false
-        loading = true
+        loading = !coverOnly
         watchedMs = 0
         prefetched = false
         learned = false
@@ -336,7 +376,7 @@ class Playback(private val app: AppState) {
             val online = app.platform.online.value
             launch {
                 app.platform.online.first { it }
-                if (store.settings.value.sponsor) launch {
+                if (!coverOnly && store.settings.value.sponsor) launch {
                     val s = SponsorBlock.segments(v.id, store.settings.value.sponsorCats)
                     if (video?.id == v.id) segments = s
                 }
@@ -352,12 +392,13 @@ class Playback(private val app: AppState) {
                                 channelId = cur.channelId.ifEmpty { d.channelId },
                             )
                         }
-                        Learn.rememberRelated(store, v.id, d.related.filterIsInstance<Video>())
+                        if (!coverOnly) Learn.rememberRelated(store, v.id, d.related.filterIsInstance<Video>())
                     }
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
                 } catch (_: Exception) {}
             }
+            if (coverOnly) return@launch
             try {
                 // a saved copy plays from the device, also without internet
                 val s = app.offline.stream(v.id) ?: if (online) Streams.get(app.scope, v.id)
@@ -371,6 +412,7 @@ class Playback(private val app: AppState) {
                     return@launch
                 }
                 stream = s
+                if (s.client != "VISIONOS") descriptionChapters = chaptersIn(s.description)
                 // the player response knows the exact title, channel and length
                 video = v.copy(
                     title = s.title.ifEmpty { v.title }, author = s.author.ifEmpty { v.author },
@@ -378,7 +420,9 @@ class Playback(private val app: AppState) {
                     views = if (s.views > 0) s.views else v.views, live = s.live,
                 )
                 // songs start from the top; a video where you left it
-                start(s, startSec ?: if (asSong) null else store.position(v.id))
+                start(s, startSec ?: if (asSong) null else store.position(v.id), autoplay && !app.connect.following)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: YtError) {
                 errorAge = e.kind == YtError.Kind.AGE
                 error = when (e.kind) {
@@ -389,7 +433,7 @@ class Playback(private val app: AppState) {
             } catch (e: Exception) {
                 error = e.message ?: e.toString()
             } finally {
-                loading = false
+                if (kotlinx.coroutines.currentCoroutineContext().isActive) loading = false
             }
         }
     }
@@ -537,6 +581,8 @@ class Playback(private val app: AppState) {
         finishCurrent()
         job?.cancel()
         player.stop()
+        app.chaptersOpen = false
+        descriptionChapters = emptyList()
         video = null; stream = null; details = null; error = null; errorAge = false; queue = emptyList(); ownQueue = false
         previousVideos.clear()
         round = emptyList(); loopList = false
@@ -545,6 +591,7 @@ class Playback(private val app: AppState) {
     }
 
     fun skipNext() {
+        if (app.connect.control("next")) return
         if (music) { if (songAt + 1 < songs.size) playSongAt(songAt + 1) else if (repeat == 1 && songs.isNotEmpty()) playSongAt(0); return }
         val n = next ?: return
         goNext(n)
@@ -610,6 +657,7 @@ class Playback(private val app: AppState) {
     }
 
     fun previous() {
+        if (app.connect.control("previous")) return
         if (music) {
             // A song more than a few seconds in starts over, otherwise play the one before it.
             if (player.state.value.positionMs > 4000 || songAt == 0) player.seekTo(0) else playSongAt(songAt - 1)

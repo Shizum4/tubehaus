@@ -105,6 +105,7 @@ fun SubsScreen(app: AppState) {
         Column(Modifier.fillMaxWidth().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(tr("Channels you subscribe to show up here. Subscriptions are kept on this device - no account needed."),
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
+            SavedTwitchSubscriptions(app)
             Button(onClick = { importFile(app) }, modifier = Modifier.padding(top = 16.dp)) { Text(tr("Import subscriptions")) }
             Text(tr("From YouTube (Google Takeout), NewPipe, FreeTube, Invidious, TubeHaus or any OPML file"),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
@@ -114,6 +115,7 @@ fun SubsScreen(app: AppState) {
     // feed switched off: just the channels, each opens its own page
     if (app.store.settings.value.subsFeedOff) {
         LazyColumn(Modifier.fillMaxSize()) {
+            item { SavedTwitchSubscriptions(app) }
             item {
                 Text(tr("The subscription feed is off. Open a channel to see its videos."), style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(16.dp))
@@ -152,6 +154,7 @@ fun SubsScreen(app: AppState) {
                     }
                     TextButton(onClick = { app.go(Screen.SubsDirectory) }) { Text(tr("See all")) }
                 }
+                SavedTwitchSubscriptions(app)
                 SearchField(query, { query = it }, tr("Search this feed"), Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
                 LazyRow(contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     items(lib.subs.entries.filter { it.key in shown }.sortedByDescending { it.value.at }.toList(), key = { it.key }) { (cid, s) ->

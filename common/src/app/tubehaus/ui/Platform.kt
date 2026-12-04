@@ -53,6 +53,11 @@ interface Platform {
     fun openTextFile(done: (String?) -> Unit)
     /** lets the user pick one file or several; calls [done] with each one's name and text (none when cancelled) */
     fun openTextFiles(done: (List<Pair<String, String>>) -> Unit) = openTextFile { t -> done(if (t == null) emptyList() else listOf("" to t)) }
+    @Composable
+    fun providerVideo(url: String, modifier: Modifier, live: Boolean = false, onError: () -> Unit) {
+        androidx.compose.material3.Text("Playback is unavailable on this platform.", modifier)
+    }
+
     fun setFullscreen(on: Boolean)
     /**
      * Downloads [url] (an app update) and opens the system installer; false when this platform

@@ -77,15 +77,32 @@ class SwitchPlayer(val local: VideoPlayer, scope: CoroutineScope) : VideoPlayer 
     private val out = MutableStateFlow(local.state.value)
     override val state: StateFlow<PlayerState> = out
 
+    /** Hikari Connect: what another screen plays, while this one only mirrors it (null: play here) */
+    var mirror: (() -> PlayerState?)? = null
+        set(value) {
+            field = value
+            refreshMirror()
+        }
+
+    fun refreshMirror() { out.value = mirror?.invoke() ?: target.value.state.value }
+    /** Hikari Connect: a normal control on a mirroring screen goes to the screen playing (true: handled) */
+    var control: ((String, Long) -> Boolean)? = null
+
     init {
-        scope.launch { target.collectLatest { p -> p.state.collect { out.value = it } } }
+        scope.launch { target.collectLatest { p -> p.state.collect { s -> if (mirror?.invoke() == null) out.value = s } } }
+        scope.launch {
+            while (true) {
+                mirror?.invoke()?.let { out.value = it }
+                kotlinx.coroutines.delay(500)
+            }
+        }
     }
 
     private val p get() = target.value
     override fun load(s: Stream, o: PlayOptions) = p.load(s, o)
-    override fun play() = p.play()
-    override fun pause() = p.pause()
-    override fun seekTo(ms: Long) = p.seekTo(ms)
+    override fun play() { if (control?.invoke("play", 0) == true) return; p.play() }
+    override fun pause() { if (control?.invoke("pause", 0) == true) return; p.pause() }
+    override fun seekTo(ms: Long) { if (control?.invoke("seek", ms) == true) return; p.seekTo(ms) }
     override fun setSpeed(x: Float) = p.setSpeed(x)
     override fun setHeight(h: Int) = p.setHeight(h)
     override fun setCaptions(c: Caption?, translateTo: String?) = p.setCaptions(c, translateTo)

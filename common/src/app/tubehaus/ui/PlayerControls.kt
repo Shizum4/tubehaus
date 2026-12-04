@@ -132,7 +132,10 @@ import kotlinx.coroutines.delay
 @Composable
 fun VideoArea(app: AppState, modifier: Modifier = Modifier, fullscreen: Boolean = false, sideGestures: Boolean = false, controls: Boolean = true) {
     Box(modifier.background(Color.Black)) {
-        app.player.View(Modifier.fillMaxSize())
+        if (app.connect.following) {
+            app.playback.video?.let { Img(it.thumbHigh, Modifier.fillMaxSize(), crop = false) }
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.30f)))
+        } else app.player.View(Modifier.fillMaxSize())
         if (controls) Controls(app, fullscreen, sideGestures)
     }
 }
@@ -167,7 +170,7 @@ fun playerKey(app: AppState, key: Key, shift: Boolean = false): Boolean {
     }
     if (shift) when (key) {
         // YouTube's: Shift+N the next video, Shift+P the one before, < and > the speed
-        Key.N -> { if (app.playback.next != null || app.playback.music) app.playback.skipNext() else return false; return true }
+        Key.N -> { if ((app.connect.following || app.playback.next != null) || app.playback.music) app.playback.skipNext() else return false; return true }
         Key.P -> { app.playback.previous(); return true }
         Key.Comma -> { speedStep(-1); return true }
         Key.Period -> { speedStep(1); return true }
@@ -200,7 +203,7 @@ fun playerKey(app: AppState, key: Key, shift: Boolean = false): Boolean {
         Key.MediaPause -> player.pause()
         Key.MediaFastForward -> seekBy(10)
         Key.MediaRewind -> seekBy(-10)
-        Key.MediaNext -> if (app.playback.next != null) app.playback.skipNext() else return false
+        Key.MediaNext -> if ((app.connect.following || app.playback.next != null)) app.playback.skipNext() else return false
         else -> return false
     }
     return true
@@ -301,7 +304,7 @@ private fun Controls(app: AppState, fullscreen: Boolean, sideGestures: Boolean) 
         when (key) {
             Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> when {
                 !fullscreen -> app.setFull(true)
-                st.ended -> if (app.playback.next != null) app.playback.skipNext() else { player.seekTo(0); player.play() }
+                st.ended -> if ((app.connect.following || app.playback.next != null)) app.playback.skipNext() else { player.seekTo(0); player.play() }
                 else -> toggle()
             }
             Key.DirectionLeft, Key.DirectionRight -> {
@@ -681,7 +684,7 @@ private fun TouchOverlay(
                 }
                 poke()
             }
-            SkipButton(Sym.SkipNext.fill, tr("Next"), enabled = app.playback.next != null) { app.playback.skipNext() }
+            SkipButton(Sym.SkipNext.fill, tr("Next"), enabled = (app.connect.following || app.playback.next != null)) { app.playback.skipNext() }
         }
         // bottom: time, full screen, seek bar
         Column(
@@ -888,7 +891,7 @@ private fun MouseOverlay(
         if (st.ended) {
             Row(Modifier.align(Alignment.Center), horizontalArrangement = Arrangement.spacedBy(28.dp), verticalAlignment = Alignment.CenterVertically) {
                 PlayButton(st) { player.seekTo(0); player.play() }
-                if (app.playback.next != null) SkipButton(Sym.SkipNext.fill, tr("Next")) { app.playback.skipNext() }
+                if ((app.connect.following || app.playback.next != null)) SkipButton(Sym.SkipNext.fill, tr("Next")) { app.playback.skipNext() }
             }
         }
         // bottom: seek bar, then the buttons
@@ -904,7 +907,7 @@ private fun MouseOverlay(
                     playFocus?.let { Modifier.focusRequester(it) } ?: Modifier) {
                     if (st.ended) { player.seekTo(0); player.play() } else if (st.playing) player.pause() else player.play()
                 }
-                if (app.playback.next != null) Bar(Sym.SkipNext.fill, tr("Next")) { app.playback.skipNext() }
+                if ((app.connect.following || app.playback.next != null)) Bar(Sym.SkipNext.fill, tr("Next")) { app.playback.skipNext() }
                 if (player.hasVolume) Volume(app, st)
                 Spacer(Modifier.width(8.dp))
                 TimeText(app, st, dragging) { player.seekTo(st.durationMs) }
@@ -975,14 +978,25 @@ private fun TimeText(app: AppState, st: PlayerState, dragging: Float?, toLive: (
 /** every chapter with its picture and time; the one playing is marked, a press jumps there */
 @Composable
 internal fun ChaptersSheet(app: AppState, onClose: () -> Unit) {
+    ModalBottomSheet(onDismissRequest = onClose) {
+        ChaptersPanel(app, onClose)
+    }
+}
+
+@Composable
+internal fun ChaptersPanel(app: AppState, onClose: () -> Unit) {
     val player = app.player
     val pos = player.state.collectAsState().value.positionMs
     val chapters = app.playback.chapters
     val now = chapters.lastOrNull { it.startMs <= pos }
-    ModalBottomSheet(onDismissRequest = onClose) {
-        Text(tr("Chapters"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
-        LazyColumn(Modifier.fillMaxWidth()) {
-            items(chapters) { c ->
+    Column {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(tr("Chapters"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f).padding(start = 16.dp))
+            IconButton(onClick = onClose) { Icon(Sym.Close.fill, tr("Close")) }
+        }
+        LazyColumn(Modifier.fillMaxWidth(), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 16.dp)) {
+            items(chapters, key = { it.startMs }) { c ->
                 Row(
                     Modifier.fillMaxWidth().clickable { player.seekTo(c.startMs); onClose() }
                         .background(if (c == now) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent)
@@ -997,7 +1011,6 @@ internal fun ChaptersSheet(app: AppState, onClose: () -> Unit) {
                 }
             }
         }
-        Spacer(Modifier.height(24.dp))
     }
 }
 

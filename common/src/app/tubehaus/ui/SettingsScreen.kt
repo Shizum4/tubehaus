@@ -111,6 +111,7 @@ private class Cat(val key: String, val icon: Symbol, val title: String, val sub:
 
 private fun cats(app: AppState) = listOfNotNull(
     Cat("display", Sym.Palette, "Display & theme", "Theme, text size, tabs"),
+    Cat("navigation", Sym.VideoLibrary, "Navigation", "Choose and reorder tabs"),
     Cat("language", Sym.Language, "Language & region", "The app's language, the region of videos"),
     Cat("player", Sym.PlayCircle, "Player & playback", "Speed, autoplay, captions, background play"),
     Cat("quality", Sym.HighQuality, "Quality", "Resolution, mobile data, video codec"),
@@ -128,13 +129,13 @@ private fun cats(app: AppState) = listOfNotNull(
 fun catTitleOf(key: String) = catTitle(key)
 
 private fun catIcon(key: String): Symbol = when (key) {
-    "display" -> Sym.Palette; "language" -> Sym.Language; "player" -> Sym.PlayCircle; "quality" -> Sym.HighQuality
+    "navigation" -> Sym.VideoLibrary; "display" -> Sym.Palette; "language" -> Sym.Language; "player" -> Sym.PlayCircle; "quality" -> Sym.HighQuality
     "music" -> Sym.Music; "downloads" -> Sym.Download; "focus" -> Sym.Feed; "integrations" -> Sym.Extension; "wellbeing" -> Sym.Wellbeing
     "data" -> Sym.Database; "connect" -> Sym.Cast; "account" -> Sym.Person; else -> Sym.Info
 }
 
 private fun catTitle(key: String): String = when (key) {
-    "display" -> tr("Display & theme"); "language" -> tr("Language & region"); "player" -> tr("Player & playback")
+    "navigation" -> "Navigation"; "display" -> tr("Display & theme"); "language" -> tr("Language & region"); "player" -> tr("Player & playback")
     "quality" -> tr("Quality"); "music" -> tr("Music"); "downloads" -> tr("Downloads"); "focus" -> tr("Feeds & focus"); "integrations" -> tr("Integrations")
     "wellbeing" -> tr("Wellbeing"); "data" -> tr("Your data"); "connect" -> "Hikari Connect"; "account" -> "YouTube account"; "about" -> tr("About"); else -> tr("Settings")
 }
@@ -257,7 +258,7 @@ private fun SettingsMenu(app: AppState) {
     var q by remember { mutableStateOf("") }
     val all = remember { cats(app) }
     val sections = listOf(
-        tr("General") to listOf("display", "language", "focus", "wellbeing"),
+        tr("General") to listOf("display", "navigation", "language", "focus", "wellbeing"),
         tr("Video and audio preferences") to listOf("player", "quality", "music", "downloads", "integrations"),
         tr("Your data and about") to listOf("connect", "data", "account", "about"),
     )
@@ -427,6 +428,9 @@ private fun SettingsRows(
     LazyColumn(modifier, state = list, contentPadding = PaddingValues(bottom = 24.dp)) {
         head()
         val r = Rows(this, cat, q, app.platform.tv, top, starts)
+        r.row("navigation", "Tabs Home Library Shorts Live Community Subscriptions Music order visibility") {
+            NavigationSettings(s, ::set)
+        }
         // ------------------------------------------------------------------ display
         run {
             val themes = listOf("0" to "System", "1" to tr("Light"), "2" to tr("Dark"), "3" to "AMOLED")
@@ -488,9 +492,6 @@ private fun SettingsRows(
                 listOf("next" to tr("Up next"), "comments" to tr("Comments"))) { c -> set { it.copy(sideTab = c) } }
         }
         // things some people would rather not see (#57)
-        r.row("display", tr("Music tab") + " music tabs") {
-            Toggle(tr("Music tab"), tr("Music in the tabs"), !s.hideMusicTab) { b -> set { it.copy(hideMusicTab = !b) } }
-        }
         r.row("display", tr("Logo in the top bar") + " logo") {
             Toggle(tr("Logo in the top bar"), tr("The TubeHaus name and house at the top"), !s.hideLogo) { b -> set { it.copy(hideLogo = !b) } }
         }
@@ -640,7 +641,6 @@ private fun SettingsRows(
         }
         // ------------------------------------------------------------------ focus
         r.row("focus", "Hide notifications") { Toggle("Hide notifications", "Hide the notifications button", s.hideNotifications) { hidden -> set { it.copy(hideNotifications = hidden) } } }
-        r.row("focus", "Hide Subscriptions tab") { Toggle("Hide Subscriptions tab", "Hide Subscriptions in navigation", s.hideSubscriptions) { hidden -> set { it.copy(hideSubscriptions = hidden) } } }
         r.row("focus", tr("Calm mode") + tr("No view counts, no Shorts, nothing plays by itself")) { Toggle(tr("Calm mode"), tr("No view counts, no Shorts, nothing plays by itself"), s.calm) { b -> set { it.copy(calm = b) } } }
         r.row("focus", tr("Hide thumbnails")) { Toggle(tr("Hide thumbnails"), tr("Titles only, no pictures to click on"), s.hideThumbs) { b -> set { it.copy(hideThumbs = b) } } }
         r.row("focus", tr("Hide comments")) { Toggle(tr("Hide comments"), tr("No comments under videos"), s.hideComments) { b -> set { it.copy(hideComments = b) } } }
@@ -803,7 +803,7 @@ private fun SettingsRows(
         if (q.isNotEmpty() && r.count == 0) item { Empty(tr("No setting matches \"{q}\"").replace("{q}", q)) }
     }
     when (dialog) {
-        "connect" -> HikariConnectDialog(app, app.playback.video) { dialog = null }
+        "connect" -> HikariConnectDialog(app) { dialog = null }
         "kids" -> KidsSetupDialog(app) { dialog = null }
         "region" -> {
             var code by remember { mutableStateOf(s.region) }

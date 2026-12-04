@@ -238,6 +238,7 @@ object YouTube {
             throw YtError(reason, kind)
         }
         val vd = d.at("videoDetails")
+        if (vd.at("videoId").str?.let { it != id } == true) throw YtError("YouTube returned a different video", YtError.Kind.OTHER)
         val sd = d.at("streamingData")
         val formats = sd.at("adaptiveFormats").arr.mapIndexedNotNull { i, f -> format(f, unlocked(i)) }.filter { !it.drc }
         val hls = sd.at("hlsManifestUrl").str
@@ -325,7 +326,11 @@ object YouTube {
     // ------------------------------------------------------------------ watch page
     suspend fun details(id: String): Details {
         val d = InnerTube.call("next", mapOf("videoId" to id))
+        if (d.at("currentVideoEndpoint.watchEndpoint.videoId").str?.let { it != id } == true) {
+            throw YtError("YouTube returned a different video", YtError.Kind.OTHER)
+        }
         val watch = d.at("contents.twoColumnWatchNextResults")
+        val secondary = watch?.findFirst("videoSecondaryInfoRenderer")
         val primary = watch?.findFirst("videoPrimaryInfoRenderer")
         val owner = watch?.findFirst("videoOwnerRenderer")
         val like = watch?.findFirst("segmentedLikeDislikeButtonViewModel")
@@ -358,7 +363,7 @@ object YouTube {
                 .firstOrNull { (it.at("key").str ?: "").contains("CHAPTERS") }?.at("value.chapters").arr.mapNotNull { c ->
                     val r = c.at("chapterRenderer") ?: return@mapNotNull null
                     Chapter(r.at("title").text ?: "", r.at("timeRangeStartMillis").long ?: return@mapNotNull null, bestImage(r.at("thumbnail")))
-                },
+                }.ifEmpty { chaptersIn(secondary.at("attributedDescription").text ?: secondary.at("description").text.orEmpty()) },
             heat = heatOf(d),
         )
     }

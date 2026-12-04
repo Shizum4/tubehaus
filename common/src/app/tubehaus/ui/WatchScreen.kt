@@ -320,6 +320,7 @@ private fun PlayerBox(
     ) {
         val v = pb.video
         when {
+            app.connect.following && v != null -> VideoArea(app, Modifier.fillMaxSize(), sideGestures = sideGestures, controls = controls)
             pb.error != null -> Column(Modifier.align(Alignment.Center).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(pb.error!!, color = Color.White, textAlign = TextAlign.Center)
                 if (pb.errorAge) Button(onClick = { app.platform.openExternal("https://www.youtube.com/watch?v=" + (v?.id ?: "")) },
@@ -333,7 +334,7 @@ private fun PlayerBox(
             else -> VideoArea(app, Modifier.fillMaxSize(), sideGestures = sideGestures, controls = controls)
         }
         // while loading there are no controls yet: keep a way back
-        if (controls && (pb.error != null || pb.loading || st.videoId != v?.id)) {
+        if (controls && !app.connect.following && (pb.error != null || pb.loading || st.videoId != v?.id)) {
             IconButton(onClick = { app.back() }, modifier = Modifier.align(Alignment.TopStart)) {
                 Icon(Sym.ArrowBack.fill, tr("Back"), tint = Color.White)
             }
@@ -628,7 +629,7 @@ private fun Actions(app: AppState, v: Video, has: (String) -> Boolean, phone: Bo
                             text = { Text(tr("Transcript")) }, leadingIcon = { Icon(Sym.Transcript.outline, null) },
                             onClick = { more = false; pb.transcriptAsked = true },
                         )
-                        if (pb.next != null && has("next")) DropdownMenuItem(
+                        if ((app.connect.following || pb.next != null) && has("next")) DropdownMenuItem(
                             text = { Text(tr("Next")) }, leadingIcon = { Icon(Sym.SkipNext.outline, null) },
                             onClick = { more = false; pb.skipNext() },
                         )
@@ -646,11 +647,11 @@ private fun Actions(app: AppState, v: Video, has: (String) -> Boolean, phone: Bo
             if (has("share")) item { Chip(Sym.Share.outline, tr("Share")) { app.share(v.title, "https://youtu.be/${v.id}") } }
             if (canDownload) item { DownloadChip(app, v) }
             if (hasTranscript) item { Chip(Sym.Transcript.outline, tr("Transcript")) { pb.transcriptAsked = true } }
-            if (pb.next != null && has("next")) item { Chip(Sym.SkipNext.outline, tr("Next")) { pb.skipNext() } }
+            if ((app.connect.following || pb.next != null) && has("next")) item { Chip(Sym.SkipNext.outline, tr("Next")) { pb.skipNext() } }
         }
     }
     if (pick) PlaylistPicker(v, app) { pick = false }
-    if (connect) HikariConnectDialog(app, v) { connect = false }
+    if (connect) HikariConnectDialog(app) { connect = false }
 }
 
 /** Download → the percentage while it saves → Downloaded (it plays without internet) */
@@ -782,8 +783,10 @@ private fun LazyListScope.related(app: AppState, local: List<Video>?, big: Boole
         return
     }
     val pb = app.playback
-    val queue = pb.queue
-    if (queue.isNotEmpty() && !listed(app)) {
+    val queue = pb.queue.takeUnless { listed(app) }.orEmpty()
+    val recommendations = pb.details?.related
+    val relatedVideos = recommendations.orEmpty().filterIsInstance<Video>().associateBy { it.id }
+    if (queue.isNotEmpty()) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 SectionTitle(tr("Up next"), Modifier.weight(1f))
@@ -805,11 +808,24 @@ private fun LazyListScope.related(app: AppState, local: List<Video>?, big: Boole
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(Modifier.weight(1f)) {
-                    VideoRow(v, app, extra = listOfNotNull(
+                    val recommendation = relatedVideos[v.id]
+                    var shown by remember(v, recommendation) { mutableStateOf(if (v.title.isBlank()) recommendation ?: v else v) }
+                    val online by app.platform.online.collectAsState()
+                    LaunchedEffect(v.id, recommendation, online) {
+                        if (shown.title.isNotBlank() || !online) return@LaunchedEffect
+                        try {
+                            val d = Infos.get(app.scope, v.id)
+                            shown = v.copy(title = d.title, author = d.author, channelId = d.channelId,
+                                viewsText = d.viewsText, publishedText = d.publishedText, avatar = d.avatar)
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
+                        } catch (_: Exception) { }
+                    }
+                    VideoRow(shown, app, extra = listOfNotNull(
                         (tr("Move up") to { pb.moveInQueue(v, at - 1) }).takeIf { at > 0 },
                         (tr("Move down") to { pb.moveInQueue(v, at + 1) }).takeIf { at < queue.lastIndex },
                         tr("Remove from queue") to { pb.unqueue(v) },
-                    ), thumbWidth = minOf(thumb, 168.dp)) { pb.open(v, queue.dropWhile { it.id != v.id }.drop(1)); app.stack[app.stack.size - 1] = Screen.Watch(v.id) }
+                    ), thumbWidth = minOf(thumb, 168.dp)) { pb.open(shown, queue.drop(at + 1)); if (!app.connect.following) app.stack[app.stack.size - 1] = Screen.Watch(v.id) }
                 }
                 if (queue.size > 1) Icon(Sym.DragHandle.outline, tr("Move up") + " / " + tr("Move down"), tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(44.dp).padding(10.dp).pointerInput(v.id, at, queue.size) {
@@ -822,8 +838,9 @@ private fun LazyListScope.related(app: AppState, local: List<Video>?, big: Boole
         }
     }
     if (app.store.settings.value.hideRelated) return
-    val d = pb.details ?: run { items(4) { BoneVideo(big, thumb) }; return }
-    items(d.related.filter { !(app.noShorts && it is Video && it.short) }, key = { "r" + it.id }) {
+    val related = recommendations ?: run { items(4) { BoneVideo(big, thumb) }; return }
+    val queuedIds = queue.mapTo(HashSet()) { it.id }
+    items(related.filterNot { it is Video && (it.id in queuedIds || (app.noShorts && it.short)) }.distinctBy { it.id }, key = { "r" + it.id }) {
         when (it) {
             is Video -> if (big) VideoCard(it, app) else VideoRow(it, app, thumbWidth = thumb)
             is Playlist -> if (big) PlaylistCard(it, app) else PlaylistRow(it, app)
