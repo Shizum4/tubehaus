@@ -1623,14 +1623,19 @@ def _groups(raw):
 
 
 GROUP_DIR = env("HT_GROUP_DIR", os.path.expanduser("~/Videos/Hikari"))
-group_dl = {"proc": None, "name": "", "done": 0, "total": 0, "failed": 0}
+group_dl = {"proc": None, "name": "", "done": 0, "total": 0, "failed": 0, "full": False}
 group_dl_lock = threading.Lock()
 
 
 def group_dl_state():
     proc = group_dl["proc"]
     return {"running": bool(proc and proc.poll() is None), "name": group_dl["name"], "done": group_dl["done"],
-            "total": group_dl["total"], "failed": group_dl["failed"], "dir": GROUP_DIR}
+            "total": group_dl["total"], "failed": group_dl["failed"], "full": group_dl["full"], "dir": GROUP_DIR}
+
+
+def group_dir_full():
+    disk = os.statvfs(GROUP_DIR)
+    return disk.f_bavail * disk.f_frsize < 10e9
 
 
 def group_dl_args(name, mode, d, items, now):
@@ -1647,7 +1652,7 @@ def group_dl_args(name, mode, d, items, now):
     if not urls:
         return []
     folder = re.sub(r'[\\/:*?"<>|%\x00-\x1f]+', " ", name).strip(" .") or "Group"
-    args = [YTDLP, "--ignore-errors", "--no-progress", "--newline", "--windows-filenames",
+    args = [YTDLP, "--ignore-errors", "--progress-delta", "5", "--newline", "--windows-filenames",
             "-f", "bv*[height<=?1080]+ba/b[height<=?1080]", "--match-filter", "!is_live",
             "--download-archive", os.path.join(GROUP_DIR, folder, ".downloaded"),
             "-o", os.path.join(GROUP_DIR, folder, "%(channel)s", "%(title).150B [%(id)s].%(ext)s")]
@@ -1658,6 +1663,9 @@ def group_dl_args(name, mode, d, items, now):
 
 def _group_dl_watch(proc):
     for line in proc.stdout:
+        if not group_dl["full"] and group_dir_full():
+            group_dl["full"] = True
+            proc.terminate()
         item = re.match(r"\[download\] Downloading item (\d+) of (\d+)", line)
         if item:
             group_dl["done"], group_dl["total"] = int(item.group(1)), int(item.group(2))
@@ -1684,13 +1692,13 @@ def group_dl_post(b):
         if not args:
             return 404, {"error": "No videos to download in this group"}
         os.makedirs(GROUP_DIR, exist_ok=True)
-        if os.statvfs(GROUP_DIR).f_bavail * os.statvfs(GROUP_DIR).f_frsize < 10e9:
+        if group_dir_full():
             return 507, {"error": "Not enough disk space on the server"}
         try:
             proc = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
         except OSError:
             return 502, {"error": "yt-dlp is not installed on this PC"}
-        group_dl.update(proc=proc, name=name, done=0, total=0, failed=0)
+        group_dl.update(proc=proc, name=name, done=0, total=0, failed=0, full=False)
         threading.Thread(target=_group_dl_watch, args=(proc,), daemon=True).start()
     return 200, group_dl_state()
 

@@ -584,7 +584,7 @@ export async function subscriptions(page, m, alive) {
       if (!alive()) return clearInterval(poll);
       const s = await api("/api/p/yt/groups/download", { quiet: true }).catch(() => null);
       const out = $(".gstat", page);
-      if (s && out) out.textContent = s.running ? `${s.name}: ${s.done} of ${s.total || "?"}` : s.name ? `${s.name} finished${s.failed ? `, ${s.failed} failed` : ""}` : "";
+      if (s && out) out.textContent = s.running ? `${s.name}: ${s.done} of ${s.total || "?"}` : s.name ? s.full ? `${s.name} stopped, less than 10 GB left on this PC` : `${s.name} finished${s.failed ? `, ${s.failed} failed` : ""}` : "";
     }, 3000);
     pageCleanup.push(() => clearInterval(poll));
   }
