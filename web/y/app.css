@@ -1864,3 +1864,10 @@ html:not(.tv) .grow .gic { background: none; width: 26px; height: 26px; color: v
 .ytp.connect-cover video { visibility: hidden; }
 .provider-twitch-cover { padding: 0; background: none; flex: 0 1 180px; }
 .provider-twitch-cover img { width: 100%; display: block; aspect-ratio: 16 / 9; border-radius: 8px; }
+
+.gbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; }
+.gbar > a, .gbar > h3 { flex: 1; min-width: 160px; margin: 0; }
+.gfind { width: 100%; margin: 8px 0; }
+.gpick { max-height: 50vh; overflow: auto; }
+.gpick label { display: flex; gap: 10px; padding: 6px 0; }
+.gpick label[hidden] { display: none; }

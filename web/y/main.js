@@ -399,12 +399,14 @@ async function refreshLibrary() {
     paintProfile();
     const historyChanged = before.historyRevision && before.historyRevision !== after.historyRevision;
     const subscriptionsChanged = JSON.stringify(before.subs) !== JSON.stringify(after.subs);
+    const groupsChanged = JSON.stringify(before.groups) !== JSON.stringify(after.groups);
+    if (groupsChanged) dropCache("/yt/feed");
     const listsChanged = ["wl", "likes", "playlists"].some((key) => JSON.stringify(before[key]) !== JSON.stringify(after[key]));
     if (historyChanged) { dropCache("/yt/hist"); dropCache("/yt/pos"); }
     if (subscriptionsChanged) dropCache("/yt/feed");
     const route = state.route;
     if ((historyChanged && ["history", "you"].includes(route)) ||
-        (subscriptionsChanged && ["subs", "channels"].includes(route)) ||
+        ((subscriptionsChanged || groupsChanged) && ["subs", "channels"].includes(route)) ||
         (listsChanged && ["you", "playlist", "playlists"].includes(route))) pendingPageRefresh = location.href;
     if (pendingPageRefresh === location.href && !document.activeElement?.matches("input, select, textarea") &&
         !$("#popup").classList.contains("show") && !$("#modal").classList.contains("show")) {

@@ -1,4 +1,4 @@
-import { $, $$, el, esc, icon, api, lib, settings, local, toast, fmtTime, fmtViews, ago, thumb, normVideo, pickThumb, localUrl, safeHtml, linkify, dropCache, PUBLIC, GUEST, localLibrary, IPHONE, IPAD, siteName, KEEP, kept, modeReady, SERVER_SETTINGS, ACCENTS } from "./util.js";
+import { $, $$, el, esc, icon, api, lib, settings, local, toast, fmtTime, fmtViews, ago, thumb, normVideo, pickThumb, localUrl, safeHtml, linkify, dropCache, PUBLIC, GUEST, localLibrary, IPHONE, IPAD, siteName, KEEP, kept, modeReady, SERVER_SETTINGS, ACCENTS, copy } from "./util.js";
 import { state, card, metaLine, chAvatar, channelCard, playlistCard, norm, remember, known, fillProgress, infinite, avatar, subBtn, isSub, navigate, popup, mi, videoMenu, dialog, loadLib, setList, pageCleanup, renderGuideSubs } from "./core.js";
 import { SB_CATS } from "./player.js";
 import { $t, LANG, LANGS, LOCALE, REGION, fmtShort, langLabel } from "./i18n.js";
@@ -503,19 +503,97 @@ export async function playlist(page, m, alive) {
   });
 }
 
+const groups = () => state.lib.groups || [];
+const groupText = (list) => list.map((g) => [`# ${g.name}`, ...g.channels.filter((id) => state.lib.subs[id])
+  .map((id) => `${state.lib.subs[id].name} - https://www.youtube.com/channel/${id}`)].join("\n")).join("\n\n");
+
+async function saveGroups(next) {
+  try {
+    state.lib.groups = (await lib("groups", { method: "POST", body: { groups: next } })).groups;
+    dropCache("/yt/feed");
+    return true;
+  } catch (ex) { toast(ex.message); return false; }
+}
+
+async function groupDownload(body) {
+  try {
+    const r = await api("/api/p/yt/groups/download", { method: "POST", body });
+    if (body.stop) return toast("Download stopped");
+    toast(`Downloading to ${r.dir}`);
+  } catch (ex) { toast(ex.message); }
+}
+
+function groupMembers(name, done) {
+  const picked = new Set(groups().find((g) => g.name === name)?.channels || []);
+  const subs = Object.entries(state.lib.subs).sort((a, b) => a[1].name.localeCompare(b[1].name, LANG));
+  const d = dialog(`<h3>${esc(name)}</h3><input class="gfind" placeholder="Find a channel" aria-label="Find a channel">
+    <div class="gpick">${subs.map(([id, s]) => `<label><input type="checkbox" value="${esc(id)}"${picked.has(id) ? " checked" : ""}><span>${esc(s.name)}</span></label>`).join("")}</div>
+    <div class="gbar"><button class="pill ghost" data-close>Cancel</button><button class="pill gsave">Save</button></div>`);
+  $(".gfind", d.box).oninput = (e) => {
+    const q = e.target.value.trim().toLowerCase();
+    for (const row of $$(".gpick label", d.box)) row.hidden = !row.textContent.toLowerCase().includes(q);
+  };
+  $(".gsave", d.box).onclick = async () => {
+    const channels = $$(".gpick input:checked", d.box).map((x) => x.value);
+    if (await saveGroups(groups().map((g) => (g.name === name ? { name, channels } : g)))) { d.close(); done(); }
+  };
+}
+
+function groupsSection(box, redraw) {
+  box.innerHTML = `<div class="gbar"><h3>Groups</h3><button class="pill ghost gnew">New group</button>${groups().length ? '<button class="pill ghost gshare">Copy all</button>' : ""}</div>
+    ${groups().map((g, i) => `<div class="gbar" data-i="${i}"><a href="/feed/subscriptions?g=${encodeURIComponent(g.name)}" data-nav>${esc(g.name)} (${g.channels.filter((id) => state.lib.subs[id]).length})</a>
+      <button class="pill ghost gedit">Channels</button><button class="pill ghost gname">Rename</button><button class="pill ghost gcopy">Copy</button><button class="pill ghost gdel">Delete</button></div>`).join("")}`;
+  const taken = (n) => groups().some((g) => g.name === n);
+  $(".gnew", box).onclick = async () => {
+    const name = (prompt("Group name") || "").trim().slice(0, 60);
+    if (name && !taken(name) && await saveGroups([...groups(), { name, channels: [] }])) groupMembers(name, redraw);
+  };
+  if ($(".gshare", box)) $(".gshare", box).onclick = () => copy(groupText(groups()));
+  for (const row of $$("[data-i]", box)) {
+    const g = groups()[+row.dataset.i];
+    $(".gedit", row).onclick = () => groupMembers(g.name, redraw);
+    $(".gcopy", row).onclick = () => copy(groupText([g]));
+    $(".gname", row).onclick = async () => {
+      const name = (prompt("New name", g.name) || "").trim().slice(0, 60);
+      if (name && !taken(name) && await saveGroups(groups().map((x) => (x === g ? { ...g, name } : x)))) redraw();
+    };
+    $(".gdel", row).onclick = async () => {
+      if (confirm(`Delete the group "${g.name}"? The channels stay subscribed.`) && await saveGroups(groups().filter((x) => x !== g))) redraw();
+    };
+  }
+}
+
 export async function subscriptions(page, m, alive) {
   await state.libReady;
-  const subs = Object.entries(state.lib.subs);
+  const group = groups().find((g) => g.name === new URLSearchParams(location.search).get("g"));
+  const subs = Object.entries(state.lib.subs).filter(([id]) => !group || group.channels.includes(id));
+  const chip = (name, label) => `<a href="/feed/subscriptions${name ? "?g=" + encodeURIComponent(name) : ""}" data-nav class="${(group?.name || "") === name ? "on" : ""}">${esc(label)}</a>`;
   page.innerHTML = `<div class="feedhead"><h2>${$t("최신순")}</h2><a class="pill ghost" href="/feed/channels" data-nav>${$t("관리")}</a></div>
+    ${groups().length ? `<div class="ctabs">${chip("", "All")}${groups().map((g) => chip(g.name, g.name)).join("")}</div>` : ""}
+    ${group && !PUBLIC ? '<div class="gbar"><button class="pill ghost gdl" data-mode="new">Download new</button><button class="pill ghost gdl" data-mode="all">Download all</button><button class="pill ghost gstop">Stop</button><span class="sub gstat" role="status"></span></div>' : ""}
     <div class="sub-strip">${subs.slice(0, 30).map(([id, s]) => `<a href="/channel/${esc(id)}" data-nav>${avatar(s.thumb, "md")}<span>${esc(s.name)}</span></a>`).join("")}</div>
     ${settings.twitchEnabled && !PUBLIC ? '<div class="twitch-subscriptions"></div>' : ""}
     <div class="shorts-shelf" hidden></div>${grid()}`;
+  for (const b of $$(".gdl", page)) b.onclick = () => {
+    if (b.dataset.mode === "new" || confirm(`Download every video of every channel in "${group.name}"? This can use a lot of storage.`))
+      groupDownload({ name: group.name, mode: b.dataset.mode });
+  };
+  if ($(".gstop", page)) {
+    $(".gstop", page).onclick = () => groupDownload({ stop: true });
+    const poll = setInterval(async () => {
+      if (!alive()) return clearInterval(poll);
+      const s = await api("/api/p/yt/groups/download", { quiet: true }).catch(() => null);
+      const out = $(".gstat", page);
+      if (s && out) out.textContent = s.running ? `${s.name}: ${s.done} of ${s.total || "?"}` : s.name ? `${s.name} finished${s.failed ? `, ${s.failed} failed` : ""}` : "";
+    }, 3000);
+    pageCleanup.push(() => clearInterval(poll));
+  }
   const twitch = $(".twitch-subscriptions", page);
   if (twitch) savedTwitchLinks(twitch);
   const box = $(".vgrid", page);
   if (!subs.length) { box.outerHTML = empty("subs", $t("구독한 채널이 없어요"), `<a class="pill" href="/feed/channels" data-nav>${$t("구독 가져오기")}</a>`); return; }
   box.innerHTML = skel();
-  const f = await lib("feed", { ttl: 60000 });
+  const f = await lib(group && !PUBLIC ? "feed?g=" + encodeURIComponent(group.name) : "feed", { ttl: 60000 });
   if (!alive()) return;
   box.innerHTML = "";
   const all = feedNorm(f.items);
@@ -545,7 +623,9 @@ export async function channelsMgr(page) {
       <form class="addch"><input placeholder="${$t("채널 주소나 @핸들 (예: @MBCNEWS11)")}"><button class="pill">${$t("추가")}</button></form></div>
       ${PUBLIC ? `<p class="sub pub-note">${GUEST ? $t("로그인하지 않았어요. 구독과 기록은 이 브라우저에만 저장돼요. 로그인하면 계정에 저장돼서 다른 기기에서도 이어져요.") + ` <a href="/login?r=${encodeURIComponent(location.pathname + location.search)}">${$t("로그인")}</a>` : $t("공개 서버예요. 구독과 기록은 이 브라우저에만 저장되고 서버에는 남지 않아요. 브라우저 데이터를 지우면 사라지니 가끔 내보내기로 백업해 두세요.")}</p>` : ""}
       <p class="sub imp-hint">${$t("구글 Takeout (구독 CSV, 시청 기록), Invidious, NewPipe, FreeTube, OPML, TubeHaus 백업 파일을 가져올 수 있어요")}</p>
+      <div class="groups"></div>
       <div class="chlist">${subs.map(([id, s]) => `<div class="chrow"><a href="/channel/${esc(id)}" data-nav>${avatar(s.thumb, "md")}<span>${esc(s.name)}</span></a>${subBtn(id, s.name, s.thumb)}</div>`).join("") || `<p class='sub'>${$t("아직 없어요")}</p>`}</div></div>`;
+    if (!PUBLIC) groupsSection($(".groups", page), draw);
     $(".file", page).onclick = () => $(".impfile", page).click();
     $(".impfile", page).onchange = async (e) => { if (await importFiles(e.target.files)) draw(); };
     $(".exp", page).onclick = exportDialog;

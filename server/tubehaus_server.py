@@ -1846,6 +1846,9 @@ def ytlib_query(path, qs):
         subs = d["subs"]
         if time.time() - yt_feed["updated"] > 900 and not yt_feed["running"]:
             threading.Thread(target=yt_feed_refresh, daemon=True).start()
+        if qs.get("g"):
+            group = next((g for g in d.get("groups") or [] if g["name"] == qs["g"]), None)
+            subs = {c for c in group["channels"] if c in subs} if group else set()
         items = [e for cid, es in list(yt_feed["items"].items()) if cid in subs for e in es]
         items.sort(key=lambda e: e["published"], reverse=True)
         return {"items": items[:400], "updated": yt_feed["updated"],
