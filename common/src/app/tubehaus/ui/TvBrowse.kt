@@ -69,12 +69,12 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
-/*
- * The TV's pages: rows of large pictures that slide under the remote, the chosen one grown a
- * little with a white frame; on Home the chosen video also fills the top of the screen.
- */
 
-/** a list that slides so the chosen card stays first (rows) or the chosen row stays at the top */
+
+
+
+
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun TvPinned(lead: Dp = 0.dp, content: @Composable () -> Unit) {
@@ -82,10 +82,6 @@ internal fun TvPinned(lead: Dp = 0.dp, content: @Composable () -> Unit) {
     CompositionLocalProvider(LocalBringIntoViewSpec provides remember(px) { TvScroll(px, 0f, pin = true) }, content = content)
 }
 
-/**
- * A video on the TV: the picture, the title under it and the channel and age. Chosen with the
- * remote it grows a little inside a white frame; holding OK opens its menu.
- */
 @Composable
 internal fun TvCard(
     v: Video, app: AppState, modifier: Modifier = Modifier, queue: List<Video> = emptyList(),
@@ -110,7 +106,6 @@ internal fun TvCard(
             if (app.store.settings.value.hideThumbs) Box(Modifier.fillMaxSize().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
                 Text(v.badge(), color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else Thumb(v, app, Modifier.fillMaxSize(), rounded = 12)
-            // the ⋮ menu, opened by holding OK; it has no button of its own on a TV
             Box(Modifier.align(Alignment.BottomEnd).size(0.dp)) { VideoMenu(v, app, openState = menu) }
         }
         Text(
@@ -126,7 +121,7 @@ internal fun TvCard(
     }
 }
 
-/** a "see all" tile at the end of a row, the size of a card's picture */
+
 @Composable
 private fun TvMoreTile(label: String, width: Dp, onClick: () -> Unit) {
     val src = remember { MutableInteractionSource() }
@@ -143,7 +138,7 @@ private fun TvMoreTile(label: String, width: Dp, onClick: () -> Unit) {
 
 private val CARD = 214.dp
 
-/** a titled row of cards */
+
 @Composable
 internal fun TvShelf(
     title: String, items: List<Video>, app: AppState, modifier: Modifier = Modifier,
@@ -153,7 +148,6 @@ internal fun TvShelf(
     if (items.isEmpty()) return
     Column(modifier.fillMaxWidth()) {
         Text(title, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = TV_EDGE, bottom = 12.dp))
-        // the focused card sits where the row's title starts, the first one too
         TvPinned(lead = TV_EDGE) {
             LazyRow(
                 Modifier.fillMaxWidth(),
@@ -174,18 +168,18 @@ internal fun TvShelf(
 
 internal val TV_EDGE = 40.dp
 
-/** what Home showed last, kept while you watch so coming back finds the same rows */
+
 private object TvHomeCache {
     val rec = mutableStateListOf<Video>()
     val topics = mutableStateListOf<Pair<String, List<Video>>>()
     var at = 0L
 }
 
-/**
- * Home on a TV, as the big-screen apps lay it out: the chosen video large at the top (its picture
- * across the screen, title, channel, and Watch), and under it rows: continue watching, recommended,
- * the newest from subscriptions, and topics.
- */
+
+
+
+
+
 @Composable
 fun TvHome(app: AppState) {
     val settings by app.store.settings.state.collectAsState()
@@ -218,7 +212,6 @@ fun TvHome(app: AppState) {
     LaunchedEffect(Unit) {
         if (TvHomeCache.rec.isEmpty() || Sys.nowMs() - TvHomeCache.at > 30 * 60_000) load()
     }
-    // the subscription feed, as the Subscriptions page keeps it
     var subsFeed by remember { mutableStateOf(app.feed.cached().filter { it.channelId in lib.subs }) }
     LaunchedEffect(lib.subs.size) {
         if (lib.subs.isNotEmpty() && !settings.subsFeedOff) runCatching { subsFeed = app.feed.all(false) }
@@ -242,7 +235,6 @@ fun TvHome(app: AppState) {
         if (rec.size > 32) add(Triple(tr("More to watch"), rec.drop(32), null))
     }
     var hero by remember { mutableStateOf<Video?>(null) }
-    // the picture behind follows the focus once it rests (a quick run along a row doesn't load each one)
     var rested by remember { mutableStateOf<Video?>(null) }
     LaunchedEffect(hero) { kotlinx.coroutines.delay(if (app.platform.weak) 450 else 200); rested = hero }
     val shown = rested ?: shelves.firstOrNull()?.second?.firstOrNull()
@@ -259,11 +251,9 @@ fun TvHome(app: AppState) {
     val first = remember { FocusRequester() }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val heroH = maxHeight * 0.48f
-        // the chosen video's picture, large behind the top of the page
         if (shown != null) Crossfade(shown.id, Modifier.align(Alignment.TopEnd).fillMaxWidth(0.72f).height(maxHeight * 0.66f), animationSpec = tween(if (weak) 0 else Motion.LONG)) { id ->
             Box(Modifier.fillMaxSize()) {
                 AsyncImage("https://i.ytimg.com/vi/$id/hqdefault.jpg", null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                // the 1280x720 one only where memory allows: on a small stick each is 3.7 MB decoded
                 if (!weak) AsyncImage("https://i.ytimg.com/vi/$id/maxresdefault.jpg", null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             }
         }
@@ -273,12 +263,10 @@ fun TvHome(app: AppState) {
         Box(Modifier.align(Alignment.TopEnd).fillMaxWidth(0.72f).height(maxHeight * 0.66f)
             .background(Brush.verticalGradient(0.45f to Color.Transparent, 1f to bg)))
         Column(Modifier.fillMaxSize()) {
-            // the chosen video's details
             Box(Modifier.fillMaxWidth().height(heroH)) {
                 if (shown != null) TvHeroText(app, shown, Modifier.align(Alignment.BottomStart).padding(start = TV_EDGE, bottom = 18.dp).widthIn(max = 520.dp))
                 TvSearchPill(app, Modifier.align(Alignment.TopStart).padding(start = TV_EDGE, top = 22.dp))
             }
-            // a row comes up to the top with its title still showing
             TvPinned(lead = 44.dp) {
                 LazyColumn(
                     Modifier.fillMaxWidth().weight(1f),
@@ -294,11 +282,10 @@ fun TvHome(app: AppState) {
             }
         }
     }
-    // the remote starts on the first card
     LaunchedEffect(shelves.isNotEmpty()) { kotlinx.coroutines.delay(120); runCatching { first.requestFocus() } }
 }
 
-/** the big title over Home's picture: channel, title, views and age, length */
+
 @Composable
 private fun TvHeroText(app: AppState, v: Video, modifier: Modifier) {
     Column(modifier) {
@@ -317,7 +304,7 @@ private fun TvHeroText(app: AppState, v: Video, modifier: Modifier) {
     }
 }
 
-/** the search box at the top of Home: a pill the remote can choose; it opens the search page */
+
 @Composable
 private fun TvSearchPill(app: AppState, modifier: Modifier) {
     val src = remember { MutableInteractionSource() }
@@ -334,10 +321,10 @@ private fun TvSearchPill(app: AppState, modifier: Modifier) {
     }
 }
 
-/**
- * Subscriptions on a TV: the channels in a row of circles at the top, the newest videos in a
- * grid of cards below.
- */
+
+
+
+
 @Composable
 fun TvSubs(app: AppState) {
     val lib by app.store.lib.state.collectAsState()
@@ -348,7 +335,6 @@ fun TvSubs(app: AppState) {
         loading = true
         try { items = app.feed.all(false) } catch (_: Exception) {} finally { loading = false }
     }
-    // the channels that posted last first, as YouTube's row
     val last = remember(items) { items.groupBy { it.channelId }.mapValues { (_, l) -> l.maxOf { it.publishedAt } } }
     val chans = remember(lib.subs, last) { lib.subs.entries.sortedByDescending { last[it.key] ?: it.value.at }.toList() }
     val feed = items.filter { (!it.short || !app.noShorts) && it.channelId in lib.subs }
@@ -390,7 +376,7 @@ private fun TvChannelBubble(name: String, pic: String, icon: Symbol? = null, onC
     }
 }
 
-/** Library on a TV: a row for each list (history, watch later, liked, your playlists) */
+
 @Composable
 fun TvLibrary(app: AppState) {
     val lib by app.store.lib.state.collectAsState()

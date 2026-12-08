@@ -29,25 +29,15 @@ import java.io.File
 import java.io.FileOutputStream
 import kotlin.coroutines.coroutineContext
 
-// The downloader, Java's way (Android and the desktop): files and ranged requests through OkHttp.
-// iOS plays HLS and has no downloads; its Offline is in common/ios.
 
-/** the same format, pointing at the file: the players play it exactly as they play YouTube's */
 fun SavedFile.format(f: File) = Format(
     itag = itag, url = f.toURI().toString(), mime = mime, codecs = codecs, width = width, height = height, fps = fps,
     bitrate = bitrate, contentLength = size, initRange = init?.let { it[0]..it[1] }, indexRange = index?.let { it[0]..it[1] },
     sampleRate = sampleRate, channels = channels,
 )
 
-/**
- * Videos saved on this device to watch without internet. The video and the audio are kept as
- * YouTube serves them (two files with their index), so no conversion is needed: Android's player
- * reads them through the same DASH description it uses online, the desktop's mpv opens them directly.
- */
 class Offline(private val app: AppState) {
-    /** the app's own folder: the list of saved videos always stays here */
     private val home = File(app.platform.dataDir.toString(), "offline")
-    /** where the videos' files are: the folder picked in Downloads, or the app's own */
     private val dir: File get() = app.store.settings.value.offlineDir.ifEmpty { null }?.let(::File) ?: home
     private val io = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val index = JsonFile(File(home, "index.json").toOkioPath(), OfflineIndex.serializer(), OfflineIndex(), io)
@@ -59,10 +49,6 @@ class Offline(private val app: AppState) {
     val tasks: StateFlow<List<DownloadTask>> get() = journal.state
     val folder: String get() = dir.absolutePath
 
-    /**
-     * Moves the saved videos to [path] and keeps new ones there. Waits for no download: false
-     * while one is under way, or when the folder can't be written; then nothing has moved.
-     */
     suspend fun moveTo(path: String): Boolean = withContext(Dispatchers.IO) {
         if (journal.value.any { it.state in activeStates }) return@withContext false
         val from = dir
@@ -71,14 +57,12 @@ class Offline(private val app: AppState) {
         if (!to.isDirectory && !to.mkdirs() || !to.canWrite()) return@withContext false
         val moved = ArrayList<String>()
         fun move(a: File, b: File): Boolean { b.parentFile?.mkdirs(); return a.renameTo(b) || runCatching { a.copyTo(b, overwrite = true) }.isSuccess && a.delete() }
-        // every file of every saved video (one flat file each, plus its captions)
         val names = index.value.items.values.flatMap { listOfNotNull(it.video.file, it.audio.file, it.caption?.file) }.distinct()
         for (name in names) {
             val a = File(from, name)
             if (!a.exists()) continue
             if (move(a, File(to, name))) moved += name
             else {
-                // put back what already went, so every video still plays from where the list says
                 File(to, name).delete()
                 for (m in moved) move(File(to, m), File(from, m))
                 return@withContext false
@@ -90,11 +74,8 @@ class Offline(private val app: AppState) {
     }
     val saved: StateFlow<OfflineIndex> get() = index.state
 
-    /** downloads under way: video id → done 0..1 */
     val progress = mutableStateMapOf<String, Float>()
-    /** the quality question is open for this video */
     var asking by mutableStateOf<Video?>(null)
-    /** the download dialog can offer the audio tracks and captions */
     val pickTracks = true
 
     private val jobs = HashMap<String, Job>()
@@ -116,14 +97,8 @@ class Offline(private val app: AppState) {
 
     private val videoExt = setOf("mp4", "mkv", "webm", "m4v", "mov", "avi", "3gp", "ts")
     private val unsafe = Regex("[\\/:*?\"<>|\\p{Cntrl}]")
-    /** "Title [id]": the name of a saved video's file in the folder (the id lets it be found again) */
     private fun fileBase(title: String, id: String) = (unsafe.replace(title, "_").trim().take(100).ifEmpty { id }) + " [$id]"
 
-    /**
-     * Looks at the folder: a video whose file was deleted by hand is no longer "downloaded", videos saved
-     * the old way (a folder each) are put flat into the folder, and video files that were put there by
-     * hand show up as saved videos too.
-     */
     fun refresh() {
         io.launch {
             runCatching { reconcile() }
@@ -178,7 +153,6 @@ class Offline(private val app: AppState) {
         index.flushNow()
     }
 
-    /** videos opened from outside (a file manager's "Open with"): played from where they are, not saved */
     private val opened = HashMap<String, Stream>()
 
     fun playLocal(uri: String, title: String): Video {
@@ -191,7 +165,6 @@ class Offline(private val app: AppState) {
         return Video(id, title)
     }
 
-    /** a saved video as a stream for the player; null when it isn't saved (or its files are gone) */
     fun stream(id: String): Stream? {
         opened[id]?.let { return it }
         val s = index.value.items[id] ?: return null
@@ -200,7 +173,6 @@ class Offline(private val app: AppState) {
         if (!vf.isFile || !af.isFile) return null
         val caps = s.caption?.let { c -> File(dir, c.file).takeIf { it.isFile }?.let { listOf(Caption(c.lang, c.name, it.toURI().toString(), false)) } }
             ?: emptyList()
-        // one file with the picture and the sound (every download since 1.8.1): the players open it as it is
         if (s.video.file == s.audio.file) return Stream(
             id = s.id, title = s.title, author = s.author, channelId = s.channelId, lengthSec = s.lengthSec, views = 0,
             description = "", keywords = emptyList(), live = false, hls = vf.toURI().toString(),
@@ -288,7 +260,6 @@ class Offline(private val app: AppState) {
         journal.update { items -> items.filterNot { it.state == DownloadState.DONE || it.state == DownloadState.CANCELLED } }
     }
 
-    /** the picture and the sound put together into one file next to the downloads; [done] gets its path, or null */
     fun export(id: String, done: (String?) -> Unit) {
         val s = index.value.items[id] ?: return done(null)
         io.launch {
@@ -304,7 +275,6 @@ class Offline(private val app: AppState) {
 
     fun remove(id: String) = removeAll(listOf(id))
 
-    /** takes videos off the device: their files, and their lines in the list of downloads */
     fun removeAll(ids: Collection<String>) {
         val set = ids.toSet()
         val gone = index.value.items.filterKeys { it in set }.values
@@ -314,24 +284,20 @@ class Offline(private val app: AppState) {
         io.launch {
             for (s in gone) {
                 for (f in listOfNotNull(s.video.file, s.audio.file, s.caption?.file).distinct()) File(dir, f).delete()
-                // the old layout: a folder for the video
                 if ('/' in s.video.file) File(dir, s.id).deleteRecursively()
             }
             for (id in set) File(dir, ".$id").deleteRecursively()
         }
     }
 
-    /** puts the downloads that failed, were cancelled or are stuck in the queue again; [ids] only those, null: all of them */
     fun retryAll(ids: Collection<String>? = null) {
         val want = journal.value.filter { it.state != DownloadState.DONE && (ids == null || it.video.id in ids) }
         app.scope.launch {
-            // one that is running is stopped first, then it starts again from the top
             for (t in want) jobs[t.video.id]?.cancelAndJoin()
             enqueue(want.map { it.copy(state = DownloadState.QUEUED, error = "") })
         }
     }
 
-    // ------------------------------------------------------------------ downloading
 
     private suspend fun download(v: Video, maxHeight: Int, track: String?, caption: Caption?): SavedVideo {
         val owner = app.store.people.value.current
@@ -345,7 +311,6 @@ class Offline(private val app: AppState) {
         val tmp = ".${v.id}"
         val folder = File(dir, tmp).apply { deleteRecursively(); mkdirs() }
         val base = fileBase(s.title.ifEmpty { v.title }, v.id)
-        // the captions, cleaned as the player shows them; without them the video is still saved
         val cap = caption?.let { want ->
             runCatching {
                 val c = s.captions.firstOrNull { it.lang == want.lang && it.name == want.name } ?: want
@@ -364,7 +329,6 @@ class Offline(private val app: AppState) {
         before = vSize
         val aSize = fetch(audio, File(dir, aName), ::source) { got -> report(v.id, (before + got).toFloat() / total) }
         if (!folder.isDirectory) error("folder gone")
-        // always one file: the picture and the sound put together, the two parts removed
         val oneName = "$base.${ext(video)}"
         Mux.join(File(dir, vName), File(dir, aName), File(dir, oneName))
         folder.deleteRecursively()
@@ -386,11 +350,6 @@ class Offline(private val app: AppState) {
         app.scope.launch { if (id in progress) progress[id] = f.coerceIn(0f, 1f) }
     }
 
-    /**
-     * Downloads one stream file in 10 MB pieces (one long request is slowed down by YouTube).
-     * When the link expires or is refused part way, a fresh one is asked for and it carries on
-     * where it stopped. Returns the size.
-     */
     private suspend fun fetch(f: Format, out: File, source: suspend () -> Stream, progress: (Long) -> Unit): Long {
         val part = File(out.path + ".part")
         part.delete()
@@ -426,7 +385,6 @@ class Offline(private val app: AppState) {
                     }
                 }
                 have += got
-                // a whole file in one answer, or nothing more to come: done
                 if (code == 200 || got == 0L) break
             }
         }
@@ -446,7 +404,6 @@ class Offline(private val app: AppState) {
     companion object {
         private const val CHUNK = 10L shl 20
 
-        /** the highest height up to [maxHeight]; at that height H.264 first (plays everywhere), then VP9, AV1 */
         fun pickVideo(list: List<Format>, maxHeight: Int): Format? {
             val usable = list.filter { it.indexRange != null && it.height > 0 }
             val fit = usable.filter { it.height <= maxHeight }.ifEmpty { usable.sortedBy { it.height }.take(1) }
@@ -456,10 +413,6 @@ class Offline(private val app: AppState) {
                 .sortedWith(compareBy<Format>({ rank[it.codecFamily] ?: 3 }, { -it.fps }, { -it.bitrate })).firstOrNull()
         }
 
-        /**
-         * the original-language audio (or the [track] asked for: a dub, audio description), in the
-         * container that goes with the video (AAC with MP4, Opus with WebM)
-         */
         fun pickAudio(list: List<Format>, video: Format, track: String? = null): Format? {
             val usable = list.filter { it.indexRange != null && !it.drc }
             val main = usable.filter { track != null && it.audioTrack == track }

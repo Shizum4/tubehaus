@@ -96,7 +96,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.sp
 
-/** the parts under a video that Settings → Focus can hide one by one */
 val UNDER_PARTS = listOf(
     "title" to "Title", "views" to "View count", "date" to "Upload date", "channel" to "Channel",
     "subscribers" to "Subscriber count", "subscribe" to "Subscribe button", "likes" to "Like and dislike",
@@ -106,7 +105,6 @@ val UNDER_PARTS = listOf(
 
 const val VERSION = "2.1.0"
 
-/** Settings' categories, as cards on its first page: key, icon, title, what is inside */
 private class Cat(val key: String, val icon: Symbol, val title: String, val sub: String)
 
 private fun cats(app: AppState) = listOfNotNull(
@@ -140,11 +138,6 @@ private fun catTitle(key: String): String = when (key) {
     "wellbeing" -> tr("Wellbeing"); "data" -> tr("Your data"); "connect" -> "Hikari Connect"; "account" -> "YouTube account"; "about" -> tr("About"); else -> tr("Settings")
 }
 
-/**
- * Settings' first page. Phones, tablets and computers: as the web app 1.0 draws it, every category as
- * a rounded card on one page and a menu that jumps to them ([SettingsHome]). A TV: a search box over
- * every setting and the categories as cards, each opening a page of its own.
- */
 @Composable
 fun SettingsScreen(app: AppState) {
     if (app.store.settings.state.collectAsState().value.kids) { KidsLock(app); return }
@@ -178,7 +171,6 @@ private fun TvSettingsScreen(app: AppState) {
     }
 }
 
-/** One category of Settings: on a TV a page of its own, elsewhere the settings scrolled to it */
 @Composable
 fun SettingsPageScreen(app: AppState, key: String) {
     if (app.store.settings.state.collectAsState().value.kids) { KidsLock(app); return }
@@ -190,18 +182,11 @@ fun SettingsPageScreen(app: AppState, key: String) {
     }
 }
 
-/**
- * The web app 1.0's settings: wide screens have the title, the search box and the categories on the
- * left and the cards on the right; phones and narrow windows have the title and the search box on
- * top, then the categories as pills that stay at the top while the cards scroll under them. The
- * category the list is at is lit; a tap scrolls to its card. [start]: the category to open at.
- */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun SettingsHome(app: AppState, start: String?) {
     var q by remember { mutableStateOf("") }
     val list = rememberLazyListState()
-    // where each category's card starts in the list (filled while the list is built)
     val starts = remember { HashMap<String, Int>() }
     var jump by remember { mutableStateOf(start) }
     val all = remember { cats(app) }
@@ -209,7 +194,6 @@ private fun SettingsHome(app: AppState, start: String?) {
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         val wide = !LocalCompact.current && maxWidth >= 860.dp
         val top = if (wide) 0 else 3
-        // the pills cover the top of the list on a phone
         val navPx = with(LocalDensity.current) { (if (wide) 0.dp else 52.dp).roundToPx() }
         val at by remember(wide) {
             derivedStateOf {
@@ -252,7 +236,6 @@ private fun SettingsHome(app: AppState, start: String?) {
     }
 }
 
-/** Settings' first page as YouTube's: the categories listed under headings, each opening a page of its own; the search box finds single settings */
 @Composable
 private fun SettingsMenu(app: AppState) {
     var q by remember { mutableStateOf("") }
@@ -288,7 +271,6 @@ private fun SettingsMenu(app: AppState) {
     }
 }
 
-/** the categories as pills in a row that scrolls sideways, the lit one kept in view */
 @Composable
 private fun NavPills(all: List<Cat>, at: String, go: (String) -> Unit) {
     val row = rememberScrollState()
@@ -304,7 +286,6 @@ private fun NavPills(all: List<Cat>, at: String, go: (String) -> Unit) {
     }
 }
 
-/** one category in the menu: on the left of a wide screen a full-width row, on a phone a pill */
 @Composable
 private fun NavButton(k: Cat, on: Boolean, pill: Boolean, onClick: () -> Unit) {
     val c = MaterialTheme.colorScheme
@@ -341,19 +322,13 @@ private fun CatCard(icon: Symbol, title: String, sub: String, onClick: () -> Uni
     }
 }
 
-/** "1 h 25 min", "40 min" */
 fun minutesText(min: Long): String =
     if (min >= 60) tr("{h} h {m} min").replace("{h}", "${min / 60}").replace("{m}", "${min % 60}")
     else tr("{m} min").replace("{m}", "$min")
 
-/**
- * Adds the rows of one category ([cat]) or, while searching ([q]), the rows whose words match it,
- * under the name of their category.
- */
 private class Rows(val scope: LazyListScope, val cat: String?, val q: String, val tv: Boolean, private var n: Int, val starts: MutableMap<String, Int>?) {
     private var lastCat: String? = null
     var count = 0
-    /** the card being filled: how many pieces it has (read when they are drawn, after it is complete) */
     private class Card { var size = 0 }
     private var card = Card()
     private var afterHead = false
@@ -364,13 +339,11 @@ private class Rows(val scope: LazyListScope, val cat: String?, val q: String, va
         n++
         scope.item { Piece(tv, i == 0, i == k.size - 1, content) }
     }
-    /** a title above a group (Material 3's segmented lists): outside the cards, and the rows after it a group of their own */
     private fun head(content: @Composable () -> Unit) {
         n++
         scope.item { content() }
         card = Card(); afterHead = true
     }
-    /** every category shown (the settings page, or a search): each starts with its name */
     private fun enter(c: String) {
         if (cat != null || c == lastCat) return
         lastCat = c; card = Card(); starts?.put(c, n)
@@ -391,18 +364,12 @@ private class Rows(val scope: LazyListScope, val cat: String?, val q: String, va
     }
 }
 
-/**
- * One row of a group, as Material 3's segmented lists: each row its own rounded
- * piece, the group's outer corners large and the inner ones small, a 2 dp gap between them instead
- * of a line. A TV: the row alone.
- */
 @Composable
 private fun Piece(tv: Boolean, first: Boolean, last: Boolean, content: @Composable () -> Unit) {
     if (tv) { content(); return }
     Box(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) { content() }
 }
 
-/** a category's name at the top of its card, with its icon in a small rounded square */
 @Composable
 private fun CatHead(icon: Symbol, title: String) {
     Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -423,7 +390,6 @@ private fun SettingsRows(
     fun hLabel(h: Int) = if (h == 0) tr("Best available") else "${h}p"
     val android = app.platform.name == "android"
     val touch = app.platform.touch
-    // read once per page, for the sound output row
     val devices = remember { if (app.platform.player.hasVolume) app.platform.player.audioDevices() else emptyList() }
     LazyColumn(modifier, state = list, contentPadding = PaddingValues(bottom = 24.dp)) {
         head()
@@ -431,7 +397,6 @@ private fun SettingsRows(
         r.row("navigation", "Tabs Home Library Shorts Live Community Subscriptions Music order visibility") {
             NavigationSettings(s, ::set)
         }
-        // ------------------------------------------------------------------ display
         run {
             val themes = listOf("0" to "System", "1" to tr("Light"), "2" to tr("Dark"), "3" to "AMOLED")
             r.row("display", "Theme dark light black") {
@@ -491,16 +456,13 @@ private fun SettingsRows(
             Choice(tr("Beside the video"), tr(if (s.sideTab == "comments") "Comments" else "Up next"),
                 listOf("next" to tr("Up next"), "comments" to tr("Comments"))) { c -> set { it.copy(sideTab = c) } }
         }
-        // things some people would rather not see (#57)
         r.row("display", tr("Logo in the top bar") + " logo") {
             Toggle(tr("Logo in the top bar"), tr("The TubeHaus name and house at the top"), !s.hideLogo) { b -> set { it.copy(hideLogo = !b) } }
         }
-        // ------------------------------------------------------------------ language
         r.row("language", tr("Language") + " language") { Choice(tr("Language"), LANGS.firstOrNull { it.first == s.lang }?.second ?: "English", LANGS) { c -> set { it.copy(lang = c) } } }
         r.row("language", tr("Region") + " region country") {
             SItem(tr("Region"), s.region.ifEmpty { app.platform.deviceRegion() + " (" + tr("from this device") + ")" }) { dialog = "region" }
         }
-        // ------------------------------------------------------------------ player
         val speeds = listOf(0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)
         if (!app.platform.touch && !app.platform.tv) r.row("player", tr("Leaving the video page") + " mini player pip pause stop") {
             androidx.compose.foundation.layout.Column {
@@ -522,7 +484,6 @@ private fun SettingsRows(
             Toggle(tr("Tap the video to pause"), tr("A tap plays or pauses; the controls show with it"), s.tapToPause) { b -> set { it.copy(tapToPause = b) } }
         }
         r.row("player", tr("Captions") + " subtitles") { Toggle(tr("Captions"), tr("Turn captions on when a video has them"), s.captions) { b -> set { it.copy(captions = b) } } }
-        // the look of the captions, as in the web player's caption menu, plus where they sit (#54)
         r.row("player", tr("Caption size") + " subtitles captions text") {
             Choice(tr("Caption size"), "${s.captionSize}%", listOf(50, 75, 100, 150, 200).map { "$it" to "$it%" }) { c -> set { it.copy(captionSize = c.toInt()) } }
         }
@@ -533,7 +494,6 @@ private fun SettingsRows(
         r.row("player", tr("Caption position") + " subtitles captions") {
             Choice(tr("Caption position"), (capPos.getOrNull(s.captionPos) ?: capPos[0]).second, capPos) { c -> set { it.copy(captionPos = c.toInt()) } }
         }
-        // the player's touch gestures, one switch each (#57), and full screen when a phone turns sideways (#58)
         if (touch) r.row("player", tr("Double-tap to skip") + " gestures seek") {
             Toggle(tr("Double-tap to skip"), tr("Double-tap the left or right of the video to go back or forward 10 seconds"), s.doubleTapSeek) { b -> set { it.copy(doubleTapSeek = b) } }
         }
@@ -586,7 +546,6 @@ private fun SettingsRows(
                 if (android) " " + tr("(from the next start)") else "", s.longBuffer) { b -> set { it.copy(longBuffer = b) } }
         }
         if (app.platform.player.memoryLimit) r.row("player", tr("Memory for the video (MB)") + " memory buffer ram") {
-            // an exact number of MB (#87); 0 = automatic
             var text by remember { mutableStateOf(if (s.bufferMb > 0) s.bufferMb.toString() else "0") }
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
                 Text(tr("Memory for the video (MB)"), style = MaterialTheme.typography.bodyLarge)
@@ -599,11 +558,9 @@ private fun SettingsRows(
             }
         }
         if (devices.isNotEmpty()) r.row("player", tr("Sound output") + " audio speaker headphones") {
-            // the desktop: which speaker or headphones (#46)
             val opts = listOf("" to tr("System default")) + devices.filter { it.first != "auto" }.map { (n, d) -> n to d.ifEmpty { n } }
             Choice(tr("Sound output"), opts.firstOrNull { it.first == s.audioDevice }?.second ?: s.audioDevice, opts) { c -> set { it.copy(audioDevice = c) } }
         }
-        // ------------------------------------------------------------------ quality
         r.row("quality", tr("Quality") + " resolution") { Choice(tr("Quality"), hLabel(s.maxHeight), heights.map { "$it" to hLabel(it) }) { c -> set { it.copy(maxHeight = c.toInt()) } } }
         if (android) r.row("quality", tr("Quality on mobile data")) {
             Choice(tr("Quality on mobile data"), hLabel(s.maxHeightMobileData), heights.map { "$it" to hLabel(it) }) { c -> set { it.copy(maxHeightMobileData = c.toInt()) } }
@@ -615,7 +572,6 @@ private fun SettingsRows(
         r.row("quality", tr("Video codec") + " codec") {
             Note(tr("Automatic picks what this device decodes best. H.264 is the most compatible, VP9 and AV1 look better for the same data but need a newer device. A video without the codec plays in another."))
         }
-        // ------------------------------------------------------------------ music
         if (app.platform.player.canSound) {
             r.row("player", tr("Loudness matching") + " volume loudness normalize") {
                 Toggle(tr("Loudness matching"), tr("Uses the loudness YouTube gives for each video: loud videos and songs are turned down so everything plays at a similar level"), s.soundNorm) { b -> set { it.copy(soundNorm = b) } }
@@ -639,7 +595,6 @@ private fun SettingsRows(
                 app.store.music.update { it.copy(recent = emptyList(), searches = emptyList(), opened = emptyList()) }; app.toast(tr("Done"))
             }
         }
-        // ------------------------------------------------------------------ focus
         r.row("focus", "Hide notifications") { Toggle("Hide notifications", "Hide the notifications button", s.hideNotifications) { hidden -> set { it.copy(hideNotifications = hidden) } } }
         r.row("focus", tr("Calm mode") + tr("No view counts, no Shorts, nothing plays by itself")) { Toggle(tr("Calm mode"), tr("No view counts, no Shorts, nothing plays by itself"), s.calm) { b -> set { it.copy(calm = b) } } }
         r.row("focus", tr("Hide thumbnails")) { Toggle(tr("Hide thumbnails"), tr("Titles only, no pictures to click on"), s.hideThumbs) { b -> set { it.copy(hideThumbs = b) } } }
@@ -650,14 +605,12 @@ private fun SettingsRows(
         r.row("focus", tr("Turn off the subscription feed")) { Toggle(tr("Turn off the subscription feed"), tr("Subscriptions shows your channels, not their new videos"), s.subsFeedOff) { b -> set { it.copy(subsFeedOff = b) } } }
         r.row("focus", tr("Only my groups in Subscriptions")) { Toggle(tr("Only my groups in Subscriptions"), tr("With subscription groups: no \"All\" tab, just the groups"), s.subsHideAll) { b -> set { it.copy(subsHideAll = b) } } }
         r.row("focus", tr("Hide related videos")) { Toggle(tr("Hide related videos"), tr("Nothing suggested next to or under a video"), s.hideRelated) { b -> set { it.copy(hideRelated = b) } } }
-        // ------------------------------------------------------------------ downloads
         if (app.platform.canDownload) {
             if (app.platform.canPickFolder || app.platform.canChooseFolder) r.row("downloads", tr("Download folder") + " downloads") { DownloadFolder(app) }
             r.row("downloads", tr("Remove downloads once watched") + " delete") {
                 Toggle(tr("Remove downloads once watched"), tr("A downloaded video leaves this device when you watch it to the end. Keep one with More → Keep after watching."), s.removeWatched) { b -> set { it.copy(removeWatched = b) } }
             }
         }
-        // immersive mode: what is left under the video, down to just the player
         r.group("focus", tr("Immersive mode"))
         r.row("focus", tr("Under the video") + tr("Immersive mode")) {
             Column {
@@ -666,7 +619,6 @@ private fun SettingsRows(
                 Choice(tr("Under the video"), opts.getOrNull(s.underVideo)?.second ?: opts[0].second, opts) { c -> set { it.copy(underVideo = c.toInt()) } }
             }
         }
-        // with "everything": each part on its own (grey while "nothing" or "only the title" is chosen)
         for ((k, label) in UNDER_PARTS) r.row("focus", tr(label) + tr("Under the video")) {
             Box(Modifier.padding(start = 24.dp).alpha(if (s.underVideo == 0) 1f else 0.4f)) {
                 Toggle(tr(label), "", k !in s.hideUnder, enabled = s.underVideo == 0) { b ->
@@ -674,7 +626,6 @@ private fun SettingsRows(
                 }
             }
         }
-        // ------------------------------------------------------------------ integrations
         r.group("integrations", "SponsorBlock")
         if (app.platform.linkSettings) r.row("integrations", tr("Open YouTube links in TubeHaus") + " links youtube open") {
             SItem(tr("Open YouTube links in TubeHaus"), tr("Android asks for this once: under \"Open by default\", turn on the YouTube addresses")) { app.platform.openLinkSettings() }
@@ -693,7 +644,6 @@ private fun SettingsRows(
             }
         }
         r.group("integrations", tr("Titles and votes"))
-        // DeArrow: no clickbait; its thumbnails can be switched off on their own
         r.row("integrations", "DeArrow clickbait " + tr("Titles and thumbnails people chose instead of clickbait (dearrow.ajay.app). Only 4 characters of a hash are sent, not the video")) {
             Toggle("DeArrow", tr("Titles and thumbnails people chose instead of clickbait (dearrow.ajay.app). Only 4 characters of a hash are sent, not the video"), s.dearrow) { b -> set { it.copy(dearrow = b) } }
         }
@@ -705,7 +655,6 @@ private fun SettingsRows(
         r.row("integrations", tr("Show dislikes") + " Return YouTube Dislike") {
             Toggle(tr("Show dislikes"), tr("An estimate from Return YouTube Dislike (returnyoutubedislikeapi.com), which is sent the video's ID"), s.showDislikes) { b -> set { it.copy(showDislikes = b) } }
         }
-        // ------------------------------------------------------------------ wellbeing
         r.row("wellbeing", tr("Watch time") + " stats statistics recap") {
             val st by app.store.stats.state.collectAsState()
             val d = st.days[Sys.today()]
@@ -727,7 +676,6 @@ private fun SettingsRows(
         r.row("wellbeing", tr("Watch time")) {
             Note(tr("Watch time is counted on this device only and is never sent anywhere. Pausing watch history pauses it too."))
         }
-        // ------------------------------------------------------------------ data
         r.row("data", tr("Pause watch history") + " history") { Toggle(tr("Pause watch history"), tr("Videos you watch aren't added to history and don't shape recommendations"), s.historyOff) { b -> set { it.copy(historyOff = b) } } }
         r.row("data", tr("Don't learn from what I watch")) { Toggle(tr("Don't learn from what I watch"), tr("History stays, but nothing goes into what TubeHaus learned about you"), s.learnOff) { b -> set { it.copy(learnOff = b) } } }
         r.row("data", tr("What TubeHaus learned about you") + " taste recommendations") { SItem(tr("What TubeHaus learned about you"), tr("See and change what your recommendations are based on")) { app.go(Screen.Learned) } }
@@ -745,7 +693,7 @@ private fun SettingsRows(
                 if (s.server.isNotEmpty()) {
                     try { musicLink = app.sync.hubMusicLink().at("name").str.orEmpty() }
                     catch (cancelled: CancellationException) { throw cancelled }
-                    catch (_: Exception) { /* The PC may still be running an older Hikari server. */ }
+                    catch (_: Exception) {  }
                 }
             }
             SItem("Hikari Music sync", if (musicLink.isNotBlank()) "Linked to $musicLink" else
@@ -753,7 +701,6 @@ private fun SettingsRows(
                 if (s.server.isEmpty()) dialog = "server" else app.sync.refreshSoon()
             }
         }
-        // ------------------------------------------------------------------ about
         if (!app.platform.touch && !app.platform.tv) {
             r.group("about", tr("Keyboard shortcuts"))
             r.row("about", tr("Keyboard shortcuts") + " keys hotkeys") {
@@ -853,23 +800,17 @@ private fun SettingsRows(
     }
 }
 
-/** a grey explanation under a setting */
 @Composable
 private fun Note(text: String) {
     if (LocalPlatform.current.tv) {
         Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
         return
     }
-    // the web's .sx-note: a lighter box inside the card
     Text(text, fontSize = 13.sp, lineHeight = 19.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp).clip(RoundedCornerShape(14.dp))
             .background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(horizontal = 14.dp, vertical = 12.dp))
 }
 
-/**
- * Everyone who uses the app on this device, each with their own library, recommendations, settings
- * and TubeHaus server login. A tap switches; "Add a person" starts someone with an empty library.
- */
 @Composable
 private fun PeopleItems(app: AppState) {
     val p by app.store.people.state.collectAsState()
@@ -931,7 +872,6 @@ private fun YouTubeAccountItems(app: AppState, settings: Settings) {
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
-            // A home server using a shared library manages the account on its own PC.
         }
     }
     SItem("YouTube account", status) {
@@ -957,7 +897,6 @@ private fun YouTubeAccountItems(app: AppState, settings: Settings) {
     }
 }
 
-/** Not connected: one line that opens [ServerDialog]. Connected: where, how the last sync went, sync now, disconnect. */
 @Composable
 private fun ServerItems(app: AppState, open: () -> Unit) {
     val s by app.store.settings.state.collectAsState()
@@ -1000,7 +939,7 @@ private fun ServerDialog(app: AppState, close: () -> Unit) {
     var pass by remember { mutableStateOf(s.serverPass) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    var browser by remember { mutableStateOf<Pair<String, String>?>(null) }      // the page and its code, while waiting
+    var browser by remember { mutableStateOf<Pair<String, String>?>(null) }
     var job by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     AlertDialog(
         onDismissRequest = { if (!busy) close() },
@@ -1073,16 +1012,10 @@ private fun ServerDialog(app: AppState, close: () -> Unit) {
     )
 }
 
-/**
- * A password box that takes keys as typed: on the desktop the input method is off while it has
- * the focus (with a Korean one on, a letter only arrived with the next key), and phones show
- * their password keyboard, without suggestions.
- */
 @Composable
 private fun PasswordField(app: AppState, value: String, onChange: (String) -> Unit, modifier: Modifier) {
     var focused by remember { mutableStateOf(false) }
     LaunchedEffect(focused) {
-        // after the text field has started its own input, which turns the input method back on
         if (focused) { delay(80); app.platform.plainKeys(true) } else app.platform.plainKeys(false)
     }
     DisposableEffect(Unit) { onDispose { app.platform.plainKeys(false) } }
@@ -1097,7 +1030,6 @@ private fun Group(t: String) {
     else SectionLabel(t)
 }
 
-/** a setting's name in bold and what it does in grey under it (the web's .sx-tx) */
 @Composable
 private fun Words(title: String, sub: String, modifier: Modifier) {
     Column(modifier) {
@@ -1120,8 +1052,6 @@ private fun Toggle(title: String, sub: String, on: Boolean, enabled: Boolean = t
         .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Words(title, sub, Modifier.weight(1f).padding(end = 12.dp))
-        // a TV: an "off" switch has to read as a switch on dark and black themes (it nearly vanished);
-        // elsewhere the web's switch, teal when on, a white knob on a grey track when off
         Switch(on, null, enabled = enabled, colors = if (tv) SwitchDefaults.colors(
             uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
             uncheckedBorderColor = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1146,7 +1076,6 @@ private fun Choice(title: String, value: String, options: List<Pair<String, Stri
         Box { SItem(title, value) { open = true }; menu() }
         return
     }
-    // the web's .sx-sel: the name on the left, the value in a box on the right with a small arrow
     val c = MaterialTheme.colorScheme
     BoxWithConstraints(Modifier.fillMaxWidth()) {
     val phone = LocalCompact.current || maxWidth < 560.dp
@@ -1169,17 +1098,12 @@ private fun Choice(title: String, value: String, options: List<Pair<String, Stri
     }
 }
 
-/**
- * A choice of a few, as the web's .sx-seg: the options side by side in a grey groove, the chosen
- * one raised. A phone stacks it under the name, each option sharing the width. A TV: [Choice].
- */
 @Composable
 private fun Seg(title: String, sel: String, options: List<Pair<String, String>>, pick: (String) -> Unit) {
     if (LocalPlatform.current.tv) { Choice(title, options.firstOrNull { it.first == sel }?.second ?: options[0].second, options, pick); return }
     val c = MaterialTheme.colorScheme
     val dark = c.background.luminance() < 0.5f
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-    // stacked under the name when there is little room (a phone, a narrow window)
     val phone = LocalCompact.current || maxWidth < 560.dp
     val groove: @Composable (Modifier) -> Unit = { m ->
         Row(m.height(IntrinsicSize.Min).clip(RoundedCornerShape(14.dp)).background(c.onSurface.copy(alpha = 0.07f)).padding(4.dp),
@@ -1211,7 +1135,6 @@ private fun Seg(title: String, sel: String, options: List<Pair<String, String>>,
     }
 }
 
-/** Everything the recommenders learned, and a way to change or wipe it. */
 @Composable
 fun LearnedScreen(app: AppState) {
     val t by app.store.taste.state.collectAsState()

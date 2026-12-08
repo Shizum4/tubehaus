@@ -17,18 +17,12 @@ import androidx.core.content.ContextCompat
 import app.tubehaus.ui.CastDevice
 import app.tubehaus.ui.tr
 
-/**
- * Runs while a video plays on a TV: the TV fetches the video from this phone (CastServer), so
- * the app must keep running with the screen off, and the Wi-Fi must stay awake. A notification
- * says what it is doing, with a button to stop.
- */
 class CastService : Service() {
     companion object {
         private const val CHANNEL = "cast"
         private const val STOP = "app.tubehaus.CAST_STOP"
         private const val ID = 7
 
-        /** casting to [d] now; null: stopped */
         fun set(ctx: Context, d: CastDevice?) {
             val i = Intent(ctx, CastService::class.java)
             if (d == null) { runCatching { ctx.stopService(i) }; return }
@@ -72,7 +66,6 @@ class CastService : Service() {
             if (Build.VERSION.SDK_INT >= 29) startForeground(ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
             else startForeground(ID, n)
         } catch (_: Exception) {
-            // not allowed to run in the foreground just now: casting still works while the app is open
         }
         if (wifi == null) wifi = runCatching {
             @Suppress("DEPRECATION")

@@ -35,20 +35,15 @@ import kotlin.random.Random
 
 val storeJson = Json { ignoreUnknownKeys = true; encodeDefaults = false; explicitNulls = false }
 
-/** One JSON file kept in memory as a StateFlow and written back (atomically) shortly after each change. */
 @OptIn(FlowPreview::class)
 class JsonFile<T>(private val file: Path, private val ser: KSerializer<T>, private val empty: T, scope: CoroutineScope) {
-    // a getter, not a field: load() runs in the first initializer below, before fields after it are set
     private val fs: FileSystem get() = FileSystem.SYSTEM
-    // the debounced save (a background thread) and flushNow (the main one) may meet
     private val writing = SysLock()
     private val flow = MutableStateFlow(load() ?: empty)
     val state: StateFlow<T> get() = flow
     val value: T get() = flow.value
 
     init {
-        // Windows: an antivirus, the search indexer or a second copy of the app can hold the file for a moment.
-        // Try again a few times, and never let a save that fails take the app down (it did: issue #47)
         flow.drop(1).debounce(400).onEach { v ->
             for (i in 1..5) { if (trySave(v)) break; delay(300L * i) }
         }.launchIn(scope)
@@ -57,7 +52,6 @@ class JsonFile<T>(private val file: Path, private val ser: KSerializer<T>, priva
     private fun load(): T? = try {
         if (fs.exists(file)) storeJson.decodeFromString(ser, fs.read(file) { readUtf8() }) else null
     } catch (e: Exception) {
-        // keep the unreadable file for the user instead of overwriting it with nothing
         runCatching { fs.copy(file, (file.toString() + ".broken-" + Sys.nowMs()).toPath()) }
         null
     }
@@ -70,27 +64,23 @@ class JsonFile<T>(private val file: Path, private val ser: KSerializer<T>, priva
         try {
             fs.atomicMove(tmp, file)
         } catch (e: okio.IOException) {
-            // the swap was refused (the file is open elsewhere): write it in place, which Windows often still allows
             fs.write(file) { writeUtf8(text) }
             runCatching { fs.delete(tmp) }
         }
     }
 
-    /** false when the file couldn't be written this time (the next change, or the retry, writes it) */
     private fun trySave(v: T): Boolean = try { save(v); true } catch (e: Exception) { false }
 
     fun update(f: (T) -> T) = flow.update(f)
 
     fun flushNow() { trySave(flow.value) }
 
-    /** a copy of what's in it, written to [to] (another person's folder, see Store.switchPerson) */
     fun copyTo(to: Path) {
         val text = storeJson.encodeToString(ser, flow.value)
         to.parent?.let { fs.createDirectories(it) }
         fs.write(to) { writeUtf8(text) }
     }
 
-    /** what [from] holds (nothing there: empty) in place of what it held; saved to its own file shortly */
     fun takeFrom(from: Path) {
         flow.value = try {
             if (fs.exists(from)) storeJson.decodeFromString(ser, fs.read(from) { readUtf8() }) else empty
@@ -99,58 +89,40 @@ class JsonFile<T>(private val file: Path, private val ser: KSerializer<T>, priva
     }
 }
 
-/** The people who use the app on this device, each with a library, taste and settings of their own (a household on one TV) */
 @Serializable
 data class People(
-    /** who is using it now; "" is the first person, whose files have always been in the data folder itself */
     val current: String = "",
-    /** everyone, the first person included (as [firstName]) */
     val names: List<String> = emptyList(),
     val firstName: String = "",
-    /** person id -> their PIN, hashed (Store.pinHash); someone without one is picked with no question */
     val pins: Map<String, String> = emptyMap(),
-    /** phones and computers: ask who is watching when the app opens (a TV always asks) */
     val askOnOpen: Boolean = false,
 )
 
 private fun now() = Sys.nowMs() / 1000
 
-/** A change the TubeHaus server (ServerSync) hasn't taken yet: its endpoint and body; a newer one with the same [key] replaces it. */
 @Serializable
 data class SyncOp(val path: String, val body: JsonObject, val key: String = "")
 
 @Serializable
 data class HomeSnapshot(val profile: String = "", val videos: List<Video> = emptyList())
 
-/** The app's data: library, learned taste and settings, each in its own file. */
 class Store(dir: Path) {
     private val scope = CoroutineScope(SupervisorJob() + Sys.IO)
     val lib = JsonFile(dir / "library.json", Library.serializer(), Library(), scope)
     val taste = JsonFile(dir / "taste.json", Taste.serializer(), Taste(), scope)
     val settings = JsonFile(dir / "settings.json", Settings.serializer(), Settings(), scope)
-    /** the taste profiles not in use, by name ("" = the main one); the one in use is [taste] (see rec/Profiles) */
     val profiles = JsonFile(dir / "profiles.json", MapSerializer(String.serializer(), Taste.serializer()), emptyMap(), scope)
-    /** changes for the connected server, kept on disk until it has them */
     val queue = JsonFile(dir / "sync-queue.json", ListSerializer(SyncOp.serializer()), emptyList(), scope)
-    /** channel id -> its picture, for cards whose list came without one (see channelAvatar) */
     val avatars = JsonFile(dir / "avatars.json", MapSerializer(String.serializer(), String.serializer()), emptyMap(), scope)
-    /** watch time by day (Wellbeing, the recap) */
     val stats = JsonFile(dir / "stats.json", WatchStats.serializer(), WatchStats(), scope)
-    /** the music tab's recent songs, searches and pages */
     val music = JsonFile(dir / "music.json", MusicData.serializer(), MusicData(), scope)
     val homeSnapshot = JsonFile(dir / "home-feed.json", HomeSnapshot.serializer(), HomeSnapshot(), scope)
     val people = JsonFile(dir / "people.json", People.serializer(), People(), scope)
     private val base = dir
-    /** what each person has of their own; the channel pictures stay shared */
     private val own get() = listOf(lib to "library.json", taste to "taste.json", settings to "settings.json", profiles to "profiles.json",
         queue to "sync-queue.json", stats to "stats.json", music to "music.json", homeSnapshot to "home-feed.json")
     private fun folder(id: String) = base / "people" / id
 
-    /**
-     * Another person's things in place of this one's: whoever uses the app now is put away in
-     * people/<id>/, and [id]'s come out (nothing yet: an empty library and the usual settings).
-     * The files in the data folder are always the person using it, so nothing else needs to know.
-     */
     fun switchPerson(id: String) {
         val cur = people.value.current
         if (id == cur) return
@@ -159,13 +131,11 @@ class Store(dir: Path) {
         flush()
         for ((f, name) in own) f.copyTo(folder(cur.ifEmpty { "_first" }) / name)
         for ((f, name) in own) f.takeFrom(folder(id.ifEmpty { "_first" }) / name)
-        // a new person starts in the device's language and look, not the defaults
         if (fresh) settings.update { it.copy(lang = shared.first, region = shared.second, dark = shared.third) }
         people.update { it.copy(current = id) }
         flush(); people.flushNow()
     }
 
-    /** a new person (their library starts empty); returns their id */
     fun addPerson(name: String): String {
         val id = "p" + Sys.nowMs().toString(36)
         people.update { it.copy(names = (if (it.names.isEmpty()) listOf("") else it.names) + "$id:$name") }
@@ -175,14 +145,12 @@ class Store(dir: Path) {
 
     fun hasPin(id: String) = people.value.pins[id] != null
     fun pinOk(id: String, pin: String) = people.value.pins[id].let { it == null || it == pinHash(id, pin) }
-    /** a PIN for [id], or none ([pin] null) */
     fun setPin(id: String, pin: String?) {
         people.update { p -> p.copy(pins = if (pin == null) p.pins - id else p.pins + (id to pinHash(id, pin))) }
         people.flushNow()
     }
     private fun pinHash(id: String, pin: String) = app.tubehaus.engine.sha256("tubehaus-person:$id:$pin".encodeToByteArray()).hex()
 
-    /** someone else on this device leaves: their folder is deleted (never the one using it now) */
     fun removePerson(id: String) {
         if (id == people.value.current) return
         runCatching { FileSystem.SYSTEM.deleteRecursively(folder(id.ifEmpty { "_first" })) }
@@ -190,7 +158,6 @@ class Store(dir: Path) {
         people.flushNow()
     }
 
-    /** set by ServerSync: something was queued */
     var onQueued: (() -> Unit)? = null
     var onVideoLike: ((Video, Boolean) -> Boolean)? = null
 
@@ -200,12 +167,10 @@ class Store(dir: Path) {
     }
 
     companion object {
-        /** names are kept as "id:name" ("" for the first person) */
         fun personId(entry: String) = if (entry.isEmpty()) "" else entry.substringBefore(":")
         fun personName(entry: String) = entry.substringAfter(":", "")
     }
 
-    /** with a server connected: the same change for it (the endpoints the web version uses) */
     private fun push(path: String, key: String = "", body: JsonObjectBuilder.() -> Unit) {
         if (settings.value.server.isEmpty()) return
         val op = SyncOp(path, buildJsonObject(body), key)
@@ -228,8 +193,6 @@ class Store(dir: Path) {
 
     private fun JsonObjectBuilder.video(m: Meta) = put("video", storeJson.encodeToJsonElement(Meta.serializer(), m))
 
-    // ---------------------------------------------------------- watch time
-    /** [sec] more seconds of [v] played today; music counts by artist, videos by channel */
     fun addWatch(v: Video, sec: Long, music: Boolean, started: Boolean = false) {
         if (settings.value.historyOff || (sec <= 0 && !started)) return
         val day = Sys.today()
@@ -238,25 +201,21 @@ class Store(dir: Path) {
             val nd = if (music) d.copy(music = d.music + sec, art = if (v.author.isEmpty()) d.art else d.art + (v.author to (d.art[v.author] ?: 0) + sec))
             else d.copy(video = d.video + sec, ch = if (v.channelId.isEmpty()) d.ch else d.ch + (v.channelId to (d.ch[v.channelId] ?: 0) + sec))
             var days = s.days + (day to nd.copy(n = nd.n + if (started) 1 else 0))
-            // a year and a bit, so last year's month can still be compared
             if (days.size > 400) days = days.entries.sortedByDescending { it.key }.take(400).associate { it.key to it.value }
             val names = if (!music && v.channelId.isNotEmpty() && v.author.isNotEmpty() && s.names[v.channelId] != v.author) s.names + (v.channelId to v.author) else s.names
             s.copy(days = days, names = names)
         }
     }
 
-    // ---------------------------------------------------------- music
     fun rememberSong(m: SongMeta) {
         if (settings.value.historyOff) return
         music.update { it.copy(recent = (listOf(m) + it.recent.filter { r -> r.id != m.id }).take(200)) }
         push("/yt/mstate") { put("k", "recent"); put("item", songJson(m)) }
     }
 
-    // the music tab's lists on the server (the web's shape: an opened page's "sub", a search as {id})
     private fun songJson(m: SongMeta) = storeJson.encodeToJsonElement(SongMeta.serializer(), m)
     private fun cardJson(c: CardMeta) = buildJsonObject { put("id", c.id); put("title", c.title); put("sub", c.subtitle); put("art", c.art); put("kind", c.kind) }
 
-    /** the server's music lists (from ServerSync), in place of this device's */
     fun takeServerMusic(o: kotlinx.serialization.json.JsonObject) {
         fun arr(k: String) = (o[k] as? kotlinx.serialization.json.JsonArray).orEmpty().mapNotNull { it as? kotlinx.serialization.json.JsonObject }
         fun str(x: kotlinx.serialization.json.JsonObject, k: String) = (x[k] as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull.orEmpty()
@@ -268,7 +227,6 @@ class Store(dir: Path) {
         ) }
     }
 
-    /** this device's music lists, for the first sync with a server (it keeps its own first) */
     fun musicLists() = buildJsonObject {
         val m = music.value
         put("lists", buildJsonObject {
@@ -297,7 +255,6 @@ class Store(dir: Path) {
         push("/yt/mstate") { put("k", "likes"); if (on) put("item", songJson(m)) else put("drop", m.id) }
     }
 
-    // ---------------------------------------------------------- subscriptions
     fun isSubbed(cid: String) = cid in lib.value.subs
 
     fun subscribe(cid: String, name: String, thumb: String, on: Boolean) {
@@ -305,13 +262,11 @@ class Store(dir: Path) {
         push("/yt/sub", "sub:$cid") { put("id", cid); put("on", on); put("name", name); put("thumb", thumb) }
     }
 
-    /** fills in a channel's name and picture (imports often come without them); keeps the subscription date */
     fun updateSub(cid: String, name: String, thumb: String) = lib.update { l ->
         val s = l.subs[cid] ?: return@update l
         l.copy(subs = l.subs + (cid to s.copy(name = name.ifEmpty { s.name }, thumb = thumb.ifEmpty { s.thumb })))
     }
 
-    // ---------------------------------------------------------- subscription groups (this device only)
     fun newGroup(name: String) {
         val n = name.trim().take(60)
         if (n.isEmpty()) return
@@ -342,8 +297,6 @@ class Store(dir: Path) {
         for (cid in all) push("/yt/sub", "sub:$cid") { put("id", cid); put("on", false) }
     }
 
-    /** Gives a saved video that came in with only its id (an imported playlist or history) its title and
-     *  channel, wherever it is saved (#71). Only on this device; nothing is sent to the server. */
     fun fillMeta(id: String, title: String, author: String, authorId: String) {
         if (title.isEmpty()) return
         fun List<Meta>.fill() = map {
@@ -355,7 +308,6 @@ class Store(dir: Path) {
         }
     }
 
-    // ---------------------------------------------------------- history and resume points
     fun savePosition(v: Video, seconds: Long, length: Long) {
         if (settings.value.historyOff) return
         lib.update { l ->
@@ -375,7 +327,6 @@ class Store(dir: Path) {
     fun position(id: String): Long? = lib.value.pos[id]?.let { p ->
         val t = p.getOrNull(0) ?: 0
         val len = p.getOrNull(1) ?: 0
-        // finished (or nearly) means start again from the beginning
         if (t < 10 || (len > 0 && t > len - 15)) null else t
     }
 
@@ -387,12 +338,10 @@ class Store(dir: Path) {
     fun clearHistory() {
         lib.update { it.copy(hist = emptyList(), pos = emptyMap()) }
         push("/yt/hist/del") { put("all", true) }
-        // what was watched when goes too, and the music tab's recent songs
         stats.update { WatchStats() }
         music.update { it.copy(recent = emptyList(), searches = emptyList()) }
     }
 
-    // ---------------------------------------------------------- lists
     fun inList(list: String, id: String): Boolean = when (list) {
         "wl" -> lib.value.wl.any { it.id == id }
         "likes" -> lib.value.likes.any { it.id == id }
@@ -461,7 +410,6 @@ class Store(dir: Path) {
         push("/yt/pl/del") { put("id", id) }
     }
 
-    /** an older server chose another ID for a playlist made here: use its ID, here and in what's still queued */
     fun renamePlaylistId(mine: String, theirs: String) {
         lib.update { l -> l.playlists[mine]?.let { l.copy(playlists = l.playlists - mine + (theirs to it)) } ?: l }
         queue.update { q ->

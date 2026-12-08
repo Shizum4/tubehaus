@@ -14,15 +14,12 @@ import app.tubehaus.engine.YouTube
 import kotlinx.coroutines.runBlocking
 import okhttp3.Request
 
-/** `./gradlew :desktop:engineCheck` - runs every engine call against YouTube and prints what came back. */
 fun main() = runBlocking {
     app.tubehaus.engine.Remote.githubToken = System.getenv("TH_GITHUB_TOKEN")?.takeIf { it.isNotBlank() }
-    // TH_SOCKS=127.0.0.1:40000: every request through that SOCKS proxy (the daily CI check goes out through WARP)
     System.getenv("TH_SOCKS")?.split(':')?.let { (h, p) -> System.setProperty("socksProxyHost", h); System.setProperty("socksProxyPort", p) }
     val failed = ArrayList<String>()
     app.tubehaus.engine.InnerTube.identityFile = okio.Path.Companion.run { java.io.File(System.getProperty("java.io.tmpdir"), "tubehaus-check-identity.json").toOkioPath() }
     var fails = 0
-    // TH_ONLY=shorts: only the checks whose name has that in it
     val only = System.getenv("TH_ONLY")?.takeIf { it.isNotBlank() }
     suspend fun check(name: String, f: suspend () -> String) {
         if (only != null && only !in name) return
@@ -36,21 +33,18 @@ fun main() = runBlocking {
             println("FAIL %-14s %s".format(name, e))
         }
     }
-    // TH_SERVER=https://tube.example.com (TH_SERVER_USER, TH_SERVER_PASS): videos through that TubeHaus server instead
     System.getenv("TH_SERVER")?.let { server ->
         app.tubehaus.engine.ServerVideo.set(server, System.getenv("TH_SERVER_USER") ?: "", System.getenv("TH_SERVER_PASS") ?: "")
         fun first(url: String): String = Net.client.newCall(Request.Builder().url(url).header("Range", "bytes=0-999").build()).execute()
             .use { r -> require(r.code == 206) { "HTTP ${r.code} $url" }; "${r.body!!.bytes().size} B ${r.header("Content-Type")}" }
         check("server stream") {
             val s = YouTube.stream("jNQXAC9IVRw")
-            // kept on that server (#126): its one file
             if (s.client.startsWith("server-kept")) return@check "${s.title}: kept on the server, ${first(s.hls!!)}"
             require(s.client == "server") { "came from ${s.client}" }
             val v = s.video.maxBy { it.height }
             val a = s.audio.maxBy { it.bitrate }
             "${s.title} | ${s.author} ${s.lengthSec}s, ${s.video.size}v/${s.audio.size}a, top ${v.height}p ${v.codecs} (init ${v.initRange}); video ${first(v.url)}; audio ${first(a.url)}"
         }
-        // TH_SERVER_KEEP=<id>: that video kept on the server (#126), then played from its file
         System.getenv("TH_SERVER_KEEP")?.let { id ->
             check("server keep") {
                 app.tubehaus.engine.ServerVideo.keep(Video(id, ""), 144)
@@ -59,7 +53,6 @@ fun main() = runBlocking {
                 "${s.title}: ${first(s.hls!!)}"
             }
         }
-        // a video with dubs: one track per language, the original the default
         check("server dubs") {
             val s = YouTube.stream("0e3GPea1Tyg")
             val tracks = s.audio.distinctBy { it.audioTrack }
@@ -100,7 +93,6 @@ fun main() = runBlocking {
         val code = r.code; r.close()
         "${s.client}: ${s.title} | ${s.video.size} video ${s.audio.size} audio ${s.captions.size} captions | ${v.height}p ${v.codecs} -> HTTP $code | mpd ${Dash.manifest(s, listOf("vp9")).length}B"
     }
-    // a video with dubs: the original language must be the default track
     check("stream dubs") {
         val s = YouTube.stream("0e3GPea1Tyg")
         val tracks = s.audio.distinctBy { it.audioTrack }
@@ -117,7 +109,6 @@ fun main() = runBlocking {
     check("stream zoo") {
         val s = YouTube.stream("jNQXAC9IVRw")
         val a = s.audio.first()
-        // the far end of the file: a client YouTube cuts off a minute in answers 403 here
         val from = a.contentLength * 8 / 10
         val r = Net.client.newCall(Request.Builder().url(a.url).header("Range", "bytes=$from-${from + 65535}").build()).execute()
         val code = r.code; r.close()
@@ -160,13 +151,11 @@ fun main() = runBlocking {
         val c = YouTube.channel("UCuAXFkgsw1L7xaCfnd5JJOw")
         "${c.name} ${c.handle} ${c.subsText} ${c.videoCountText} avatar=${c.avatar.isNotEmpty()} banner=${c.banner.isNotEmpty()} items=${c.items.items.size} more=${c.items.next != null}"
     }
-    // the phone's top tabs (Music, Live) and More: YouTube's topic pages, one flat list each
     check("topics") {
         val n = app.tubehaus.ui.TOPICS.mapValues { (_, id) -> YouTube.channel(id, null as String?).items.items.size }
         require(n.getValue("Music") > 0 && n.getValue("Live") > 0) { n.toString() }
         n.entries.joinToString { "${it.key} ${it.value}" }
     }
-    // "Most replayed" from the watch page's answer, and DeArrow's choice for a video it is known to have
     check("most replayed") {
         val h = YouTube.details("dQw4w9WgXcQ").heat
         require(h.points.size >= 10) { "no heat" }
@@ -177,14 +166,12 @@ fun main() = runBlocking {
         val b = app.tubehaus.engine.DeArrow.brand("dQw4w9WgXcQ")
         "title=${b?.title} time=${b?.timeSec}"
     }
-    // Despacito: SponsorBlock has its non-music parts and a highlight
     check("sponsorblock") {
         val s = app.tubehaus.engine.SponsorBlock.segments("kJQP7kiw5Fk", listOf("sponsor"))
         require(s.isNotEmpty()) { "no segments" }
         s.joinToString { "${it.category} ${it.startMs / 1000}-${it.endMs / 1000}s" }
     }
     check("channel more") { YouTube.browseMore(YouTube.channel("UCuAXFkgsw1L7xaCfnd5JJOw").items.next!!).items.size.toString() + " items" }
-    // a members-only video on a channel's Videos tab is known by its badge (Dammit Jeff, a few pages down)
     check("members only") {
         var page = YouTube.channel("UCXOSur_wiS9TK0WUhJrYrlA").items
         val seen = ArrayList<app.tubehaus.engine.Video>()
@@ -197,14 +184,12 @@ fun main() = runBlocking {
         require(m.isNotEmpty()) { "none marked in ${seen.size} videos" }
         "${m.size} of ${seen.size} marked, e.g. '${m.first().title}'"
     }
-    // "...more" on a channel: description, links, joined date
     check("channel about") {
         val c = YouTube.channel("UCTlfC-3OQJ0be6YfTL_irOA")
         val a = YouTube.channelAbout(c.aboutToken ?: error("no token; preview '${c.description.take(30)}'"))
         require(a.links.isNotEmpty() && a.joinedText.isNotEmpty()) { "links ${a.links.size} joined '${a.joinedText}'" }
         "'${c.description.lineSequence().first()}' | ${a.description.length} chars, ${a.links.size} links (${a.links.first().title} -> ${a.links.first().url}) | ${a.url} ${a.country} | ${a.joinedText} | ${a.viewsText} | ${a.subsText} | ${a.videoCountText}"
     }
-    // a channel opens on Home as on YouTube: its own tabs, the featured video and its rows
     check("channel home") {
         val c = YouTube.channel("UCTlfC-3OQJ0be6YfTL_irOA", null as String?)
         require(c.tabs.isNotEmpty() && c.shelves.items.isNotEmpty()) { "tabs ${c.tabs.size} shelves ${c.shelves.items.size}" }
@@ -252,7 +237,6 @@ fun main() = runBlocking {
         "android ${a.version}, windows ${d.version}, ${a.notes.size} lines of notes"
     }
     check("client list") {
-        // the repository's clients.json, read the way an installed app reads its saved copy
         val f = java.io.File(System.getProperty("java.io.tmpdir"), "tubehaus-check-clients.json")
         f.writeText(java.io.File("../clients.json").readText())
         Remote.clientsFile = okio.Path.Companion.run { f.toOkioPath() }
@@ -262,7 +246,6 @@ fun main() = runBlocking {
         val s = YouTube.stream("dQw4w9WgXcQ")
         Clients.PLAYERS.joinToString { "${it.name} ${it.version} ${it.extra}" } + " -> stream via " + s.client
     }
-    // offline saving: what it picks, and a whole short video downloaded the way the app does it (10 MB ranges)
     check("offline pick") {
         val s = YouTube.stream("aqz-KE-bpKQ")
         val v = app.tubehaus.ui.Offline.pickVideo(s.video, 1080)!!
@@ -289,7 +272,6 @@ fun main() = runBlocking {
     }
     println(if (fails == 0) "\nall good" else "\n$fails failed")
     Net.client.dispatcher.executorService.shutdown()
-    // TH_REPORT=file: the failed checks, one per line, for the daily CI job to put in an issue
     System.getenv("TH_REPORT")?.let { java.io.File(it).writeText(failed.joinToString("\n")) }
     if (fails > 0) kotlin.system.exitProcess(1)
 }

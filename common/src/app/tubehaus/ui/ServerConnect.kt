@@ -19,10 +19,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import app.tubehaus.data.Settings
 
-/**
- * Hikari Connect, as one shared session: the screen that plays is the active one, the others mirror it
- * and their controls drive it. This runs app-wide, so a phone keeps controlling the PC from any page.
- */
 @Composable
 internal fun HikariConnectReceiver(app: AppState, settings: Settings) {
     LaunchedEffect(settings.server, settings.serverUser, settings.serverPass, settings.serverToken, settings.connectReceive, settings.kids) {

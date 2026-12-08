@@ -1,5 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- A user can pair a Hikari server on a private network over HTTP. -->
 <network-security-config>
     <base-config cleartextTrafficPermitted="true" />
 </network-security-config>

@@ -1,7 +1,3 @@
-# TubeHaus as a snap (packaging/snap) for the Ubuntu App Center, x86-64 and ARM64.
-# Each build is installed on the runner and libmpv's libraries are checked inside the snap.
-# Releases: the .snap files are attached, and sent to the Snap Store when the repository has the
-# SNAPCRAFT_STORE_CREDENTIALS secret (from `snapcraft export-login`).
 name: Snap
 
 on:

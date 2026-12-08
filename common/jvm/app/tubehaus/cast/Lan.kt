@@ -20,11 +20,6 @@ import java.net.NetworkInterface
 import java.net.SocketTimeoutException
 import kotlin.concurrent.thread
 
-/**
- * Nearby devices over the home network: each TubeHaus says hello (who it is, what it plays) by UDP
- * broadcast every few seconds on one port, and listens there for the others' hellos and for the
- * commands sent straight to it. Small JSON messages; nothing leaves the local network.
- */
 class Lan(private val awake: (Boolean) -> Unit = {}) : Nearby {
     companion object { const val PORT = 47615 }
 
@@ -62,7 +57,6 @@ class Lan(private val awake: (Boolean) -> Unit = {}) : Nearby {
                         }
                         seen[from] = NearDevice(from, m["name"] ?: from, m["kind"] ?: "", p.address.hostAddress ?: "", port, playing, System.currentTimeMillis())
                         publish()
-                        // a newcomer hears from us at once instead of at our next hello
                         if (fresh) hello(p.address, port)
                     }
                     "cmd" -> runCatching { message(from, m["name"] ?: from, m) }
@@ -118,7 +112,6 @@ class Lan(private val awake: (Boolean) -> Unit = {}) : Nearby {
 
     private fun publish() { list.value = seen.values.sortedBy { it.name } }
 
-    /** every IPv4 network's broadcast address, and the general one */
     private fun broadcasts(): List<InetAddress> {
         val out = LinkedHashSet<InetAddress>()
         runCatching {

@@ -35,18 +35,8 @@ import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 import java.io.IOException
 
-/** Google's Default Media Receiver: the player every Cast device has, no app of our own needed */
 private const val RECEIVER_APP = "CC1AD845"
 
-/**
- * Google Cast without Google's library (so no Play Services, and the same code on the desktop):
- * devices found with multicast DNS ([Mdns]), driven over the Cast v2 protocol ([CastChannel]),
- * playing streams this device hands on ([CastServer]).
- *
- * [awake] is told which device is being cast to (null: none any more), so Android can keep
- * running and keep the Wi-Fi up meanwhile; [multicast] brackets each search (Android must be
- * asked to let multicast packets in).
- */
 class GoogleCast(
     private val scope: CoroutineScope,
     private val awake: (CastDevice?) -> Unit = {},
@@ -89,7 +79,6 @@ class GoogleCast(
     }
 }
 
-/** What plays on one Cast device: the app's player controls drive it like the one on this device. */
 internal class CastPlayer(override val device: CastDevice, private val scope: CoroutineScope) : CastLink {
     private val st = MutableStateFlow(PlayerState())
     override val state: StateFlow<PlayerState> = st
@@ -104,7 +93,6 @@ internal class CastPlayer(override val device: CastDevice, private val scope: Co
     private var opts = PlayOptions()
     private var caption: Caption? = null
     private var translateTo: String? = null
-    /** the subtitle track sent with the video (it can be shown and hidden without loading again) */
     private var sentCaption: Caption? = null
     private var sentTranslate: String? = null
     private var height = 0
@@ -112,7 +100,6 @@ internal class CastPlayer(override val device: CastDevice, private val scope: Co
     private var loop = false
     private var loadJob: Job? = null
     private var poll: Job? = null
-    /** while a LOAD is on its way, statuses about what played before are ignored */
     @Volatile private var loading = false
 
     suspend fun open() {
@@ -123,7 +110,6 @@ internal class CastPlayer(override val device: CastDevice, private val scope: Co
         c.send(NS_CONNECTION, "receiver-0", json { put("type", "CONNECT") }, withId = false)
         val r = c.request(NS_RECEIVER, "receiver-0", json { put("type", "LAUNCH"); put("appId", RECEIVER_APP) }, 20_000)
         if (!takeApp(r)) {
-            // some devices answer the launch before the player is up: ask again
             delay(1500)
             if (!takeApp(c.request(NS_RECEIVER, "receiver-0", json { put("type", "GET_STATUS") }))) throw IOException("the device didn't start its player")
         }
@@ -138,7 +124,6 @@ internal class CastPlayer(override val device: CastDevice, private val scope: Co
         }
     }
 
-    /** our player app in a receiver status: remember where to talk to it; false when it isn't running */
     private fun takeApp(r: JsonObject): Boolean {
         val s = r.obj("status") ?: return false
         s.obj("volume")?.let { v -> st.value = st.value.copy(volume = v.num("level")?.toFloat() ?: st.value.volume, muted = (v["muted"] as? JsonPrimitive)?.content == "true") }
@@ -154,7 +139,6 @@ internal class CastPlayer(override val device: CastDevice, private val scope: Co
             NS_RECEIVER -> if (m.str("type") == "RECEIVER_STATUS") {
                 val had = session
                 if (!takeApp(m) && had != null && transport != null && !left) {
-                    // the TV went back to its home screen, or another phone started something else
                     lost.value = "The device stopped playing"
                 }
             }
@@ -170,7 +154,6 @@ internal class CastPlayer(override val device: CastDevice, private val scope: Co
         st.value = st.value.copy(buffering = false, playing = false, error = tr("The TV couldn't play this video"))
     }
 
-    /** a MEDIA_STATUS of what plays now */
     private fun status(m: JsonObject) {
         val id = m.num("mediaSessionId")?.toInt()
         if (loading) return
@@ -197,7 +180,6 @@ internal class CastPlayer(override val device: CastDevice, private val scope: Co
         )
     }
 
-    // ------------------------------------------------------------------ VideoPlayer
 
     override fun load(s: Stream, o: PlayOptions) {
         val sameVideo = stream?.id == s.id
@@ -220,17 +202,12 @@ internal class CastPlayer(override val device: CastDevice, private val scope: Co
         send(o.startMs, o.autoplay)
     }
 
-    /** what the TV's player takes: H.264 (every Cast device has it), VP9 only for a video without it */
     private fun castable(v: List<Format>): List<Format> {
         val ok = v.filter { it.indexRange != null }
         val family = if (ok.any { it.codecFamily == "h264" }) "h264" else "vp9"
         return ok.filter { it.codecFamily == family }
     }
 
-    /**
-     * A saved copy the TV can't take (VP9 above 1080p, Opus sound: what a 4K download is) goes as
-     * the same video from YouTube instead; the copy keeps playing on this device as before.
-     */
     private suspend fun forTv(s: Stream): Stream {
         val saved = (s.video + s.audio).any { it.url.startsWith("file:") }
         if (!saved || s.live) return s
@@ -249,7 +226,6 @@ internal class CastPlayer(override val device: CastDevice, private val scope: Co
         return online
     }
 
-    /** (re)loads the current video on the TV at [startMs] */
     private fun send(startMs: Long, autoplay: Boolean) {
         val s0 = stream ?: return
         val t = transport ?: return
@@ -365,7 +341,6 @@ internal class CastPlayer(override val device: CastDevice, private val scope: Co
         caption = c
         this.translateTo = translateTo
         st.value = st.value.copy(captions = c, captionsTranslated = translateTo.takeIf { c != null })
-        // off, or back on with the track that went with the video: just show or hide it
         if (c == null || (c == sentCaption && translateTo == sentTranslate)) {
             cmd("EDIT_TRACKS_INFO") { putJsonArray("activeTrackIds") { if (c != null) add(1) } }
             return
@@ -381,7 +356,6 @@ internal class CastPlayer(override val device: CastDevice, private val scope: Co
         again()
     }
 
-    /** the same video loaded again where it is (another quality, subtitle track or language) */
     private fun again() {
         val s = st.value
         if (stream == null) return
@@ -419,7 +393,6 @@ internal class CastPlayer(override val device: CastDevice, private val scope: Co
         poll?.cancel()
         loadJob?.cancel()
         val c = ch ?: return
-        // the TV leaves the video and goes back to its own screen
         session?.let { sid -> c.send(NS_RECEIVER, "receiver-0", json { put("type", "STOP"); put("sessionId", sid) }) }
         transport?.let { t -> c.send(NS_CONNECTION, t, json { put("type", "CLOSE") }, withId = false) }
         c.send(NS_CONNECTION, "receiver-0", json { put("type", "CLOSE") }, withId = false)

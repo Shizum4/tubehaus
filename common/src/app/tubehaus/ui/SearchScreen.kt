@@ -62,18 +62,14 @@ fun SearchScreen(app: AppState, initial: String) {
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     val scope = rememberCoroutineScope()
-    // read as state, so switching list/grid or moving the box redraws at once
     val prefs by app.store.settings.state.collectAsState()
 
     fun submit(q: String) {
         val t = q.trim()
         if (t.isEmpty()) return
         suggestions = emptyList()
-        // the box lets go of the keyboard before this screen is replaced: on the iPhone and iPad the keyboard
-        // otherwise stays tied to the old box, and nothing typed from the second search on arrived
         keyboard?.hide()
         focusManager.clearFocus(force = true)
-        // a pasted link opens what it points to
         if (t.startsWith("http") || t.startsWith("@") || t.contains("youtu")) {
             scope.launch {
                 val r = runCatching { YouTube.resolve(t) }.getOrNull()
@@ -88,7 +84,6 @@ fun SearchScreen(app: AppState, initial: String) {
         }
         query = t
         app.stack[app.stack.size - 1] = Screen.Search(t)
-        // what you search for is a light signal for Home (not with history off)
         if (!app.store.settings.value.historyOff) Learn.searched(app.store, t)
         if (!app.store.settings.value.historyOff) app.store.settings.update { s ->
             s.copy(recentSearches = (listOf(t) + s.recentSearches.filter { !it.equals(t, true) }).take(30))
@@ -108,7 +103,6 @@ fun SearchScreen(app: AppState, initial: String) {
     fun SearchBox(modifier: Modifier = Modifier) {
         Row(modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { app.back() }) { Icon(Sym.ArrowBack.fill, tr("Back")) }
-            // a round, filled field (Material 3's search bar), not a boxed outline
             SearchField(text, { text = it; if (it.isEmpty()) runCatching { focus.requestFocus() } }, tr("Search YouTube"),
                 Modifier.weight(1f).padding(end = 8.dp).focusRequester(focus), onSearch = { submit(text) })
         }
@@ -117,9 +111,7 @@ fun SearchScreen(app: AppState, initial: String) {
     val bottom = prefs.searchAtBottom && app.platform.touch
     Column(Modifier.fillMaxSize()) {
         if (!bottom) SearchBox()
-        // the suggestions or the results; with the box at the bottom it sits under them
         Column(Modifier.weight(1f).fillMaxWidth()) {
-        // recent searches: all of them in an empty box, the ones that match above the suggestions while typing
         val recent = prefs.recentSearches.filter { text.isBlank() || (it.startsWith(text.trim(), true) && !it.equals(text.trim(), true)) }
             .take(if (text.isBlank()) 30 else 3)
         val typing = text.isNotBlank() && text != query
@@ -152,7 +144,6 @@ fun SearchScreen(app: AppState, initial: String) {
         val grid = prefs.searchGrid
         Row(verticalAlignment = Alignment.CenterVertically) {
             LazyRow(Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                // the kind of result, then the rest of YouTube's filters in a panel
                 item {
                     val n = filter.count + refine.count
                     Chip(n > 0, onClick = { filters = true }, label = tr("Filters") + if (n > 0) " ($n)" else "")
@@ -161,7 +152,6 @@ fun SearchScreen(app: AppState, initial: String) {
                     Chip(filter.type == t, onClick = { filter = filter.copy(type = t) }, label = tr(label))
                 }
             }
-            // phones always show one card per row; wider screens can pick a list or a grid
             if (!compact && !app.platform.tv) IconButton(onClick = { app.store.settings.update { it.copy(searchGrid = !grid) } }) {
                 if (grid) Icon(Sym.ViewList.outline, tr("Show as a list"))
                 else Icon(Sym.GridView.outline, tr("Show as a grid"))
@@ -170,7 +160,6 @@ fun SearchScreen(app: AppState, initial: String) {
         if (filters) SearchFilters(filter, { filter = it }, refine, { refine = it }) { filters = false }
         val pager = rememberPager(query to filter, { YouTube.search(query, filter) }, { YouTube.searchMore(it) })
         val loaded = pager.items.filter { !(app.noShorts && it is Video && it.short) }
-        // refined: only within what is loaded, so more is loaded on request, not on reaching the end
         val shown = if (refine.active) refine.apply(loaded, Sys.nowMs() / 1000) else loaded
         when {
             pager.items.isEmpty() && pager.loading -> Skeleton(rows = !compact && !grid && !app.platform.tv, wide = true)
@@ -198,10 +187,6 @@ fun SearchScreen(app: AppState, initial: String) {
     }
 }
 
-/**
- * YouTube's Filters panel: upload date, length, features and the order of the results; and what
- * YouTube doesn't offer, done here on the loaded results: fewest views, oldest first, a view range.
- */
 @Composable
 private fun SearchFilters(o: SearchOptions, set: (SearchOptions) -> Unit, r: SearchRefine, setR: (SearchRefine) -> Unit, close: () -> Unit) {
     ModalBottomSheet(onDismissRequest = close) {
@@ -216,8 +201,6 @@ private fun SearchFilters(o: SearchOptions, set: (SearchOptions) -> Unit, r: Sea
             group("Upload date", listOf(0 to "Any time", 1 to "Last hour", 2 to "Today", 3 to "This week", 4 to "This month", 5 to "This year"), o.date) { set(o.copy(date = it)) }
             group("Duration", listOf(0 to "Any length", 1 to "Under 4 minutes", 3 to "4 - 20 minutes", 2 to "Over 20 minutes"), o.duration) { set(o.copy(duration = it)) }
             group("Features", listOf(0 to "Any", 1 to "Live"), if (o.live) 1 else 0) { set(o.copy(live = it == 1)) }
-            // the last two are done here: a "most viewed" list turned around would never reach the little-watched videos,
-            // so YouTube is asked by relevance
             group("Sort by", listOf(0 to "Relevance", 2 to "Upload date", 3 to "View count", 1 to "Rating", 11 to "Fewest views", 12 to "Oldest first"),
                 if (r.sort != 0) 10 + r.sort else o.sort) {
                 if (it > 10) { setR(r.copy(sort = it - 10)); set(o.copy(sort = 0)) } else { setR(r.copy(sort = 0)); set(o.copy(sort = it)) }

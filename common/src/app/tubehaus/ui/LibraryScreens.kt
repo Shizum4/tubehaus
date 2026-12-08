@@ -79,7 +79,6 @@ fun NotificationsScreen(app: AppState) {
     })
 }
 
-// ---------------------------------------------------------------- subscriptions
 @Composable
 fun SubsScreen(app: AppState) {
     val lib by app.store.lib.state.collectAsState()
@@ -92,13 +91,11 @@ fun SubsScreen(app: AppState) {
     }
     val online by app.platform.online.collectAsState()
     LaunchedEffect(lib.subs.keys, online) { if (online && !app.store.settings.value.subsFeedOff) load(false) }
-    // groups: one tab each; "All" first unless it's switched off
     val set by app.store.settings.state.collectAsState()
     val hideAll = set.subsHideAll && lib.groups.isNotEmpty()
     val group = lib.groups.firstOrNull { it.name == set.subsGroup } ?: if (hideAll) lib.groups.first() else null
     val shown: Set<String> = group?.channels?.filter { it in lib.subs }?.toSet() ?: lib.subs.keys
     val tabs: @Composable () -> Unit = { GroupTabs(app, lib.groups, group?.name, hideAll) }
-    // typed words narrow the feed as you type (title or channel)
     var query by remember { mutableStateOf("") }
     val words = query.lowercase().split(' ').filter { it.isNotBlank() }
     if (lib.subs.isEmpty()) {
@@ -112,7 +109,6 @@ fun SubsScreen(app: AppState) {
         }
         return
     }
-    // feed switched off: just the channels, each opens its own page
     if (app.store.settings.value.subsFeedOff) {
         LazyColumn(Modifier.fillMaxSize()) {
             item { SavedTwitchSubscriptions(app) }
@@ -138,7 +134,6 @@ fun SubsScreen(app: AppState) {
         return
     }
     val base = items.filter { (!it.short || !app.noShorts) && it.channelId in shown }
-    // a group: its own short feed (unwatched, the last 7 days, every channel's newest first, at most 20)
     val feed = if (group != null) groupFeed(base, lib.hist.mapTo(HashSet()) { it.id }, app.store.settings.value.groupDays) else base
     ItemGrid(
         feed.filter { v -> words.all { w -> w in v.title.lowercase() || w in v.author.lowercase() } }, app, loading = loading,
@@ -146,7 +141,6 @@ fun SubsScreen(app: AppState) {
         header = {
             Column {
                 if (lib.groups.isNotEmpty()) tabs()
-                // above the search, where they're seen at once
                 Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     PillButton(tr("Manage"), Sym.Settings.outline, height = 36.dp) { app.go(Screen.ManageSubs) }
                     PillButton(tr("Refresh"), Sym.Replay.outline, height = 36.dp, modifier = Modifier.padding(start = 8.dp)) {
@@ -196,11 +190,6 @@ internal fun SubscriptionDirectory(app: AppState) {
     }
 }
 
-/**
- * A group's feed (asked for by PocketTube users): one video per channel, its newest, when it came
- * out in the last 7 days and you haven't watched it yet; members-only videos left out. So it ends
- * after a screen or so instead of scrolling on, and a busy channel can't fill it.
- */
 private fun groupFeed(items: List<Video>, watched: Set<String>, days: Int): List<Video> {
     val since = Sys.nowMs() / 1000 - days.coerceAtLeast(1) * 86400L
     return items.filter { !it.members }.distinctBy { it.id }.groupBy { it.channelId }.values
@@ -209,7 +198,6 @@ private fun groupFeed(items: List<Video>, watched: Set<String>, days: Int): List
         .sortedByDescending { it.publishedAt }
 }
 
-/** The groups as tabs above the subscriptions: All (unless switched off), then each group. */
 @Composable
 private fun GroupTabs(app: AppState, groups: List<SubGroup>, selected: String?, hideAll: Boolean) {
     fun pick(name: String) = app.store.settings.update { it.copy(subsGroup = name) }
@@ -221,21 +209,19 @@ private fun GroupTabs(app: AppState, groups: List<SubGroup>, selected: String?, 
     }
 }
 
-/** Every subscribed channel, to remove one or all of them, and the groups they are sorted into. */
 @Composable
 fun ManageSubsScreen(app: AppState) {
     val lib by app.store.lib.state.collectAsState()
     var confirm by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { app.fillSubInfo() }
     val all = lib.subs.entries.sortedBy { it.value.name.lowercase() }.toList()
-    // the channel list narrows as you type, to find the ones to put in a group
     var query by remember { mutableStateOf("") }
     val subs = if (query.isBlank()) all else all.filter { (cid, s) -> s.name.ifEmpty { cid }.contains(query.trim(), ignoreCase = true) }
     val set by app.store.settings.state.collectAsState()
     var newGroup by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf<String?>(null) }
     var deleting by remember { mutableStateOf<String?>(null) }
-    var sorting by remember { mutableStateOf<String?>(null) }    // the channel whose groups are being picked
+    var sorting by remember { mutableStateOf<String?>(null) }
     LazyColumn(Modifier.fillMaxSize()) {
         item {
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -257,7 +243,6 @@ fun ManageSubsScreen(app: AppState) {
                 IconButton(onClick = { deleting = g.name }) { Icon(Sym.Close.outline, tr("Delete")) }
             }
         }
-        // the same switch as in Settings, here where the groups are made
         if (lib.groups.isNotEmpty()) item {
             Row(Modifier.fillMaxWidth().clickable { app.store.settings.update { it.copy(subsHideAll = !set.subsHideAll) } }.padding(horizontal = 16.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically) {
@@ -323,7 +308,6 @@ fun ManageSubsScreen(app: AppState) {
     )
 }
 
-// ---------------------------------------------------------------- library
 @Composable
 fun LibraryScreen(app: AppState) {
     val lib by app.store.lib.state.collectAsState()
@@ -333,7 +317,6 @@ fun LibraryScreen(app: AppState) {
     fun videos(n: Int) = tr("{n} videos").replace("{n}", "$n")
     val items = saved.items.values.sortedByDescending { it.at }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
-        // like YouTube's You tab: three shelves that slide sideways, the arrow opens the whole list
         item {
             ShelfTitle(tr("History"), onMore = { app.go(Screen.History) })
             if (lib.hist.isEmpty()) Text(tr("Videos you watch show up here"), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp))
@@ -382,7 +365,6 @@ fun LibraryScreen(app: AppState) {
     if (newPl) NameDialog(tr("New playlist"), "", { newPl = false }) { app.store.newPlaylist(it, null) }
 }
 
-/** a video of a Library shelf: the picture, the title and the channel; a long press opens its menu */
 @Composable
 private fun ShelfVideo(v: Video, app: AppState, extra: List<Pair<String, () -> Unit>>) {
     val menu = remember { mutableStateOf(false) }
@@ -396,7 +378,6 @@ private fun ShelfVideo(v: Video, app: AppState, extra: List<Pair<String, () -> U
     }
 }
 
-/** a list of the Playlists shelf: the first video's picture (or the icon), its name and how many videos it holds */
 @Composable
 private fun ShelfList(app: AppState, icon: ImageVector, title: String, items: List<Meta>, sub: String, onClick: () -> Unit) {
     val c = MaterialTheme.colorScheme
@@ -411,7 +392,6 @@ private fun ShelfList(app: AppState, icon: ImageVector, title: String, items: Li
     }
 }
 
-/** every list kept on this device, for the arrow of the Playlists shelf */
 @Composable
 fun PlaylistsScreen(app: AppState) {
     val lib by app.store.lib.state.collectAsState()
@@ -441,11 +421,8 @@ private fun LibRow(icon: ImageVector, label: String, count: String, onClick: () 
     }
 }
 
-/** Videos saved with only their id (a playlist or history imported from Google Takeout, Invidious and the
- *  like) have no title or channel to show (#71): look those up once the list is open, a few at a time. */
 @Composable
 private fun FillMissingTitles(app: AppState, list: String, items: List<Meta>) {
-    // again when the list changes (a sync from your server brings items after the list is open)
     val missing = items.filter { it.title.isEmpty() }.map { it.id }.distinct().take(200)
     LaunchedEffect(list, missing) {
         for (part in missing.chunked(4)) coroutineScope {
@@ -458,7 +435,6 @@ private fun FillMissingTitles(app: AppState, list: String, items: List<Meta>) {
     }
 }
 
-/** title and channel name from YouTube's oEmbed (a small public JSON), when the watch page gives none */
 private suspend fun oembed(id: String): Pair<String, String>? = try {
     val j = kotlinx.serialization.json.Json.parseToJsonElement(
         app.tubehaus.engine.Net.get("https://www.youtube.com/oembed?format=json&url=https%3A%2F%2Fwww.youtube.com%2Fwatch%3Fv%3D$id"),
@@ -501,7 +477,6 @@ fun HistoryScreen(app: AppState) {
     )
 }
 
-/** Watch later, liked videos or one of your playlists. */
 @Composable
 fun LocalListScreen(app: AppState, key: String) {
     val lib by app.store.lib.state.collectAsState()
@@ -557,7 +532,6 @@ fun LocalListScreen(app: AppState, key: String) {
     )
 }
 
-/** Ticks the groups a channel is in; a new group can be made right here. */
 @Composable
 private fun GroupPicker(app: AppState, cid: String, dismiss: () -> Unit) {
     val lib by app.store.lib.state.collectAsState()
@@ -599,7 +573,6 @@ fun NameDialog(title: String, initial: String, dismiss: () -> Unit, ok: (String)
     )
 }
 
-/** Save to playlist: tick the playlists the video should be in, or make a new one. */
 @Composable
 fun PlaylistPicker(v: Video, app: AppState, dismiss: () -> Unit) {
     val lib by app.store.lib.state.collectAsState()
@@ -631,10 +604,6 @@ private fun PlaylistChoice(title: String, saved: Boolean, onChange: (Boolean) ->
     }
 }
 
-/**
- * Asks for files (several at once: Takeout gives one CSV per playlist) and merges whatever is in
- * them into the library.
- */
 fun importFile(app: AppState, done: (Boolean) -> Unit = {}) {
     app.platform.openTextFiles { files ->
         if (files.isEmpty()) return@openTextFiles done(false)
@@ -642,7 +611,6 @@ fun importFile(app: AppState, done: (Boolean) -> Unit = {}) {
         val formats = LinkedHashSet<String>()
         var profile = false
         for ((name, text) in files) {
-            // a taste profile someone exported lands next to the other profiles
             if (importProfile(app, text) != null) { profile = true; continue }
             val p = Transfer.parse(text, name)
             if (p.format == null || p.empty) continue

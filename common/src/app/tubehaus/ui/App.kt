@@ -119,7 +119,6 @@ import coil3.compose.setSingletonImageLoaderFactory
 import coil3.disk.DiskCache
 import coil3.request.crossfade
 
-/** true on a phone-sized touch screen: the bottom bar, edge-to-edge cards; false on tablets and desktops */
 val LocalCompact = compositionLocalOf { true }
 
 @Composable
@@ -134,7 +133,6 @@ fun App(app: AppState) {
         ImageLoader.Builder(ctx)
             .components { Sys.imageNetwork(this) }
             .diskCache { DiskCache.Builder().directory(app.platform.cacheDir / "images").maxSizeBytes(150L shl 20).build() }
-            // a small TV stick: a smaller picture memory and no fades, so scrolling a row doesn't stall
             .memoryCache { coil3.memory.MemoryCache.Builder().maxSizePercent(ctx, if (app.platform.weak) 0.12 else 0.25).build() }
             .crossfade(!app.platform.weak)
             .build()
@@ -144,7 +142,6 @@ fun App(app: AppState) {
             val bg = MaterialTheme.colorScheme.background
             LaunchedEffect(bg) { app.platform.titleBar(bg) }
             val tv = app.platform.tv
-            // every haptic in the app goes through here: off by the setting, else the platform's own motor
             val host = androidx.compose.ui.platform.LocalHapticFeedback.current
             val hapticsOn by androidx.compose.runtime.rememberUpdatedState(settings.haptics && !tv)
             val haptic = remember(host) {
@@ -158,18 +155,14 @@ fun App(app: AppState) {
             CompositionLocalProvider(
                 LocalPlatform provides app.platform,
                 androidx.compose.ui.platform.LocalHapticFeedback provides haptic,
-                // TV: buttons, tabs and menu rows the remote has selected glow teal, clearly enough for the sofa
                 LocalRippleConfiguration provides if (tv) RippleConfiguration(Teal, RippleAlpha(0.16f, 0.34f, 0.08f, 0.2f)) else LocalRippleConfiguration.current,
             ) {
                 Surface(
                     Modifier.fillMaxSize().let { if (tv) it.onPreviewKeyEvent { e -> tvKey(app, e) } else it },
                     color = MaterialTheme.colorScheme.background,
                 ) {
-                    // phones get the phone layout; tablets and the desktop the wide one
                     BoxWithConstraints(Modifier.fillMaxSize()) {
                         val d = LocalDensity.current
-                        // iPhone: full screen when turned sideways while a video plays, out of it upright (#58);
-                        // Android phones do the same in MainActivity
                         if (app.platform.name == "ios") {
                             val landscape = maxWidth > maxHeight
                             val phone = minOf(maxWidth, maxHeight) < 600.dp
@@ -189,9 +182,7 @@ fun App(app: AppState) {
                                 app.pip -> Box(Modifier.fillMaxSize().background(Color.Black)) {
                                     app.player.View(Modifier.fillMaxSize())
                                 }
-                                // a TV: its own big-screen layout and player
                                 tv -> TvApp(app)
-                                // a phone or computer the household shares: "Who's watching?" when it opens
                                 !app.whoAsked && app.store.people.value.askOnOpen && app.store.people.value.names.size > 1 -> WhoIsWatching(app, app.store.people.value)
                                 app.fullscreen && app.current is Screen.Watch -> FullscreenWatch(app)
                                 else -> Shell(app)
@@ -203,8 +194,6 @@ fun App(app: AppState) {
                         app.fillSubInfo()
                         app.sync.refreshSoon()
                         app.whatsNewAfterUpdate()
-                        // at start, and every hour for a window left open (Android also asks each time
-                        // the app comes back to the front: MainActivity.onStart)
                         while (true) { app.checkForUpdates(); kotlinx.coroutines.delay(3_600_000) }
                     }
                     HikariConnectReceiver(app, settings)
@@ -228,7 +217,6 @@ fun App(app: AppState) {
     }
 }
 
-/** TV remote keys for every screen: the search key, and Shorts (up and down change the Short, OK pauses) */
 private fun tvKey(app: AppState, e: KeyEvent): Boolean {
     if (e.type != KeyEventType.KeyDown) return false
     if (e.key == Key.Search) { app.go(Screen.Search()); return true }
@@ -242,10 +230,6 @@ private fun tvKey(app: AppState, e: KeyEvent): Boolean {
 
 private data class Tab(val screen: Screen, val label: String, val on: ImageVector, val off: ImageVector)
 
-/**
- * The tabs: on a phone, as in YouTube's app now, the bottom bar is Home, Shorts and Library, and
- * Subscriptions moved to the tabs at the top (TopTabs); the side menu of tablets, desktops and TVs keeps all four.
- */
 @Composable
 private fun tabs(app: AppState): List<Tab> {
     val settings by app.store.settings.state.collectAsState()
@@ -258,7 +242,6 @@ private fun Shell(app: AppState) {
     val now = app.current
     val compact = LocalCompact.current
     val root = app.stack.firstOrNull()
-    // leaving the video page: as set, the mini player, or paused, or stopped
     val wasWatch = remember { mutableStateOf(false) }
     LaunchedEffect(now) {
         val w = now is Screen.Watch
@@ -268,15 +251,11 @@ private fun Shell(app: AppState) {
         }
         wasWatch.value = w
     }
-    // phones: the video page is a sheet over the page it was opened from, which stays put under it
-    // and is what the rest of the shell lays out (WatchSheet)
     val sheet = compact && app.platform.touch && !app.platform.tv && app.playback.video != null && app.playback.song == null
     val cur = if (sheet && now is Screen.Watch) app.stack.lastOrNull { it !is Screen.Watch } ?: Screen.Home else now
     var barPx by remember { mutableStateOf(0) }
     val showTop = cur !is Screen.Watch && cur !is Screen.Shorts && cur !is Screen.Search && cur !is Screen.NowPlaying
-    // the desktop: while you browse, the video keeps playing in a small window at the bottom right
     val floating = !app.platform.touch && !app.platform.tv
-    // dragged with the mouse: how far from that corner it was moved, kept inside the window
     var floatAt by remember { mutableStateOf(Offset.Zero) }
     var floatArea by remember { mutableStateOf(IntSize.Zero) }
     val floatMargin = with(LocalDensity.current) { 32.dp.toPx() }
@@ -285,14 +264,10 @@ private fun Shell(app: AppState) {
         val maxY = (floatArea.height - card.height - floatMargin).coerceAtLeast(0f)
         floatAt = Offset((floatAt.x + d.x).coerceIn(-maxX, 0f), (floatAt.y + d.y).coerceIn(-maxY, 0f))
     }
-    // touch screens: the tabs (bottom on phones, the side rail on tablets) and the top bar slide away
-    // while scrolling down and come back scrolling up
     val autoHide = app.platform.touch && app.store.settings.state.collectAsState().value.autoHideNav
     var navShown by remember { mutableStateOf(true) }
-    // the side menu folded away: a small menu button brings it back (in the top bar, or above the video)
     val railCollapsed = !compact && app.store.settings.state.collectAsState().value.railCollapsed
     val unfold = { app.store.settings.update { it.copy(railCollapsed = false) } }
-    // a computer: the menu button sits left of the logo in the top bar, as on YouTube's website
     val deskBar = !compact && !app.platform.touch && !app.platform.tv
     val fold = { app.store.settings.update { it.copy(railCollapsed = true) } }
     val navScroll = remember {
@@ -305,7 +280,6 @@ private fun Shell(app: AppState) {
     }
     LaunchedEffect(now) {
         navShown = true
-        // Shorts has its own player; a video playing in the background stops
         if (now is Screen.Shorts) app.playback.close()
     }
     Box(Modifier.fillMaxSize()) {
@@ -313,8 +287,6 @@ private fun Shell(app: AppState) {
         topBar = { if (showTop) AnimatedVisibility(navShown || !autoHide, enter = expandVertically(), exit = shrinkVertically()) { TopBar(app, if (railCollapsed) unfold else if (deskBar) fold else null, page = cur, depth = if (sheet) app.stack.count { it !is Screen.Watch } else app.stack.size) } },
         bottomBar = {
             Column(Modifier.onSizeChanged { barPx = it.height }) {
-                // the mini player rises from the bottom edge and sinks back into it (phones, tablets, TVs;
-                // the desktop has a floating one with the picture, below)
                 AnimatedVisibility(
                     app.playback.video != null && cur !is Screen.Watch && cur !is Screen.Shorts && cur !is Screen.NowPlaying && !floating && !sheet,
                     enter = slideInVertically(tween(Motion.MEDIUM, easing = Motion.emphasizedIn)) { it } + fadeIn(tween(Motion.SHORT)),
@@ -330,7 +302,6 @@ private fun Shell(app: AppState) {
         snackbarHost = { SnackbarHost(app.snackbar) },
     ) { pad ->
         Row(Modifier.fillMaxSize().padding(pad).let { if (autoHide) it.nestedScroll(navScroll) else it }) {
-            // tablets: the side rail steps aside while watching, so the video gets the room
             if (!compact && !(cur is Screen.Watch && app.platform.touch) && !railCollapsed) AnimatedVisibility(navShown || !autoHide, enter = expandHorizontally(), exit = shrinkHorizontally()) {
                 NavigationRail(
                     containerColor = MaterialTheme.colorScheme.background,
@@ -338,7 +309,6 @@ private fun Shell(app: AppState) {
                         if (!(deskBar && showTop)) IconButton(onClick = { app.store.settings.update { it.copy(railCollapsed = true) } }) {
                             Icon(Sym.MenuOpen.fill, tr("Fold the menu"))
                         }
-                        // the desktop goes back with the mouse's side buttons and Alt+arrows, no buttons here
                     },
                 ) {
                     for (t in tabs(app)) {
@@ -346,7 +316,6 @@ private fun Shell(app: AppState) {
                         NavigationRailItem(
                             selected = sel, onClick = { app.go(t.screen) },
                             icon = { Icon(if (sel) t.on else t.off, null) },
-                            // as on the web: small labels, the open page bold, its filled icon in a soft teal pill
                             label = { Text(t.label, fontSize = 11.sp, maxLines = 1,
                                 fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium) },
                             colors = NavigationRailItemDefaults.colors(
@@ -356,19 +325,16 @@ private fun Shell(app: AppState) {
                             ),
                         )
                     }
-                    // below a line, smaller: back to the last video, and the settings
                     HorizontalDivider(Modifier.width(40.dp).padding(vertical = 10.dp), color = MaterialTheme.colorScheme.outline)
                     val last = app.playback.video ?: app.store.lib.state.collectAsState().value.hist.firstOrNull()?.video()
                     if (last != null) SmallRailItem(Sym.History.outline, tr("Resume"), cur is Screen.Watch) {
                         if (app.playback.video?.id == last.id) app.go(Screen.Watch(last.id)) else app.watch(last)
                     }
                     SmallRailItem(Sym.Settings.outline, tr("Settings"), cur == Screen.Settings) { app.go(Screen.Settings) }
-                    // the video page has no top bar, so search sits here too
                     if (!showTop) SmallRailItem(Sym.Search.outline, tr("Search"), cur is Screen.Search) { app.go(Screen.Search()) }
                 }
             }
             Column(Modifier.weight(1f).fillMaxHeight()) {
-              // the watch page has no top bar: the folded menu's button sits in a slim row above the video
               if (railCollapsed && cur is Screen.Watch && !app.platform.touch) {
                   IconButton(onClick = unfold, modifier = Modifier.padding(start = 4.dp).size(36.dp)) { Icon(Sym.Menu.fill, tr("Menu")) }
               }
@@ -376,9 +342,6 @@ private fun Shell(app: AppState) {
                 NearbyAsk(app)
                 AutoSaveRunner(app)
                 key(cur) {
-                  // a new page fades in: going forward it slides in from the right, going back from the
-                  // left, a tab settles from a touch smaller (not the watch page or Shorts: a video
-                  // surface shouldn't be see-through or moving while it starts)
                   val move = remember { app.lastMove }
                   val motion = app.store.settings.value.motion
                   val skip = motion == "reduced" || cur is Screen.Watch || cur is Screen.Shorts
@@ -393,10 +356,8 @@ private fun Shell(app: AppState) {
                       val rest = 1f - shown.value
                       alpha = shown.value
                       when (move) {
-                          // the music player rises from the mini player, as a sheet
                           1 -> if (cur is Screen.NowPlaying) translationY = rest * 72.dp.toPx() else translationX = rest * 40.dp.toPx()
                           -1 -> translationX = -rest * 24.dp.toPx()
-                          // a tab: the page rises in a little, as on the web
                           else -> translationY = rest * 10.dp.toPx()
                       }
                   }) { key(app.reload.value) {
@@ -431,7 +392,6 @@ private fun Shell(app: AppState) {
                     } }
                   }
                 }
-                // the plain one: inside a Box that sits in a Column, the Column version would be picked
                 androidx.compose.animation.AnimatedVisibility(
                     floating && app.playback.video != null && cur !is Screen.Watch && cur !is Screen.Shorts && cur !is Screen.NowPlaying,
                     modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp).offset { IntOffset(floatAt.x.roundToInt(), floatAt.y.roundToInt()) },
@@ -446,26 +406,18 @@ private fun Shell(app: AppState) {
     }
 }
 
-/** whether this tab is the open one: Home also for the pages of the top tabs that sit under it (Music, Live; Subscriptions on phones) */
 private fun Screen.lit(root: Screen?): Boolean = when {
     root == null -> false
     this == Screen.Home -> root == Screen.Home || (root is Screen.Topic && root.key in TOP_TOPICS)
     else -> root == this
 }
 
-/**
- * The phone's bottom bar as the web app 1.0 draws it: no line on top, the icons and small labels close
- * together, the open one filled in a soft teal pill that pops in. Subscriptions lights Home, as it is one
- * of Home's top tabs here.
- */
 @Composable
 private fun PhoneBar(app: AppState, root: Screen?) {
     val c = MaterialTheme.colorScheme
-    // the cards and glass looks: the bar floats, a rounded pill a little above the bottom edge
     val look = LocalLook.current
     val pillShape = RoundedCornerShape(30.dp)
     Column(Modifier.fillMaxWidth().background(c.background).windowInsetsPadding(NavigationBarDefaults.windowInsets)) {
-        // the 1.5 design: flat along the bottom with a hairline on top, as YouTube's
         if (look == 3) HorizontalDivider(color = c.outline, thickness = 0.5.dp)
         val soft = accentSoft
         Row(
@@ -478,8 +430,6 @@ private fun PhoneBar(app: AppState, root: Screen?) {
         ) {
             for (t in tabs(app)) {
                 val sel = t.screen.lit(root) || (t.screen == Screen.Home && root == Screen.Subs)
-                // pressed as in YouTube's app: a grey circle swells behind the icon, which dips and
-                // springs back when let go
                 val touch = remember { MutableInteractionSource() }
                 val pressed by touch.collectIsPressedAsState()
                 val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
@@ -487,7 +437,6 @@ private fun PhoneBar(app: AppState, root: Screen?) {
                     if (pressed) tween(Motion.SHORT) else spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow))
                 val shade by animateFloatAsState(if (pressed) 0.12f else 0f, tween(if (pressed) 90 else Motion.LONG))
                 val ink = c.onSurface
-                // the pill behind the open tab grows in with a little spring (the web's navPop)
                 val pill by animateFloatAsState(if (sel) 1f else 0f,
                     if (sel) spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMediumLow) else tween(Motion.SHORT))
                 Column(
@@ -518,7 +467,6 @@ private fun PhoneBar(app: AppState, root: Screen?) {
     }
 }
 
-/** A quieter item at the bottom of the side menu (Resume, Settings): a smaller icon and label */
 @Composable
 private fun SmallRailItem(icon: ImageVector, label: String, selected: Boolean, onClick: () -> Unit) {
     Column(
@@ -530,7 +478,6 @@ private fun SmallRailItem(icon: ImageVector, label: String, selected: Boolean, o
     }
 }
 
-/** Full screen; on a wide screen the comments can open beside the video (the button at the top right). */
 @Composable
 private fun FullscreenWatch(app: AppState) {
     BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
@@ -555,16 +502,13 @@ private fun FullscreenWatch(app: AppState) {
     }
 }
 
-/** true when full screen can show the comments beside the video (a wide screen, a video with comments) */
 val LocalSideComments = compositionLocalOf { false }
 
-/** Hikari’s light mark, also used by the desktop website. */
 @Composable
 fun HouseMark(modifier: Modifier = Modifier) {
     val house = remember { PathParser().parsePathString("M256 82 302 210 440 256 302 302 256 428 210 302 72 256 210 210Z").toPath() }
     val door = remember { PathParser().parsePathString("M256 225a31 31 0 1 0 0 62 31 31 0 1 0 0 -62Z").toPath() }
     Canvas(modifier) {
-        // the house spans x 72..440, y 82..428 of the 512 grid
         val s = minOf(size.width / 368f, size.height / 346f)
         withTransform({
             translate((size.width - 368f * s) / 2f, (size.height - 346f * s) / 2f)
@@ -587,8 +531,6 @@ fun Logo(modifier: Modifier = Modifier) {
 }
 
 @Composable
-// page, depth: the page shown and how deep it is, without the watch sheet over it (so the bar under
-// the sheet is already what it will be when the video folds away)
 private fun TopBar(app: AppState, onMenu: (() -> Unit)? = null, page: Screen = app.current, depth: Int = app.stack.size) {
     Column {
         Row(Modifier.fillMaxWidth().height(52.dp).padding(start = 14.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -598,7 +540,6 @@ private fun TopBar(app: AppState, onMenu: (() -> Unit)? = null, page: Screen = a
             }
             val phoneChannel = LocalCompact.current && page is Screen.Channel
             if (!phoneChannel && !app.store.settings.value.hideLogo) Logo(Modifier.clickable { app.go(Screen.Home) })
-            // a computer: a search box in the middle of the bar, as on YouTube's website (a click opens search)
             if (!LocalCompact.current && !app.platform.touch && !app.platform.tv) {
                 val c = MaterialTheme.colorScheme
                 Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
@@ -620,15 +561,12 @@ private fun TopBar(app: AppState, onMenu: (() -> Unit)? = null, page: Screen = a
             }
             ViewerProfileButton(app)
         }
-        // every device: Home, Subscriptions, Music, Live and More under the logo, on those pages themselves
         if (depth == 1 && page.underHome() && app.platform.online.collectAsState().value) TopTabs(app)
     }
 }
 
-/** A newer version is out: get it now, later, or never for this one. */
 @Composable
 private fun UpdateDialog(app: AppState, r: app.tubehaus.engine.Remote.Release) {
-    // the download in the app (Android): null before it starts, then 0..1
     var got by remember { mutableStateOf<Float?>(null) }
     var failed by remember { mutableStateOf(false) }
     AlertDialog(
@@ -639,7 +577,6 @@ private fun UpdateDialog(app: AppState, r: app.tubehaus.engine.Remote.Release) {
                 Text(tr("You have {v}.").replace("{v}", app.platform.appVersion) + " " + tr(r.download?.let { "Download it and install it over this one; your library stays." } ?: "Pick the file for your system on the release page."))
                 if (r.notes.isNotEmpty()) {
                     Text(tr("What's new"), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 14.dp, bottom = 6.dp))
-                    // focusable: a TV remote can reach the notes and scroll them
                     Column(Modifier.heightIn(max = 300.dp).verticalScroll(rememberScrollState()).focusable()) { NoteLines(r.notes) }
                 }
                 got?.let { p ->
@@ -667,15 +604,12 @@ private fun UpdateDialog(app: AppState, r: app.tubehaus.engine.Remote.Release) {
     )
 }
 
-/** The bar above the tabs while a video plays and you look at something else. */
-/** The desktop's mini player: the playing video, small, over the page; a click goes back to it. */
 @Composable
 private fun FloatingPlayer(app: AppState, move: (Offset, IntSize) -> Unit) {
     val v = app.playback.video ?: return
     val st by app.player.state.collectAsState()
     var size by remember { mutableStateOf(IntSize.Zero) }
     Surface(
-        // drag it anywhere by the picture or the title; a click (no drag) still opens the video
         Modifier.width(360.dp).onSizeChanged { size = it }
             .pointerInput(Unit) { detectDragGestures { change, d -> change.consume(); move(d, size) } },
         shape = RoundedCornerShape(12.dp),
@@ -710,7 +644,6 @@ private fun FloatingPlayer(app: AppState, move: (Offset, IntSize) -> Unit) {
     }
 }
 
-/** Settings → Wellbeing: time for a break, or today's amount reached */
 @Composable
 private fun ReminderDialog(app: AppState, msg: String) {
     AlertDialog(
@@ -728,8 +661,6 @@ private fun MiniPlayer(app: AppState) {
     val v = app.playback.video ?: return
     val song = app.playback.song
     val st by app.player.state.collectAsState()
-    // as YouTube's: swipe it up to open the video, sideways to close it (a song: to the next or the last
-    // one); it follows the finger and fades as it goes, and let go early it slides back
     val scope = rememberCoroutineScope()
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     val slide = remember(v.id) { Animatable(0f) }
@@ -753,7 +684,6 @@ private fun MiniPlayer(app: AppState) {
                                 val dir = if (slide.value > 0) 1f else -1f
                                 haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.GestureThresholdActivate)
                                 slide.animateTo(dir * wide, tween(Motion.SHORT, easing = Motion.emphasizedOut))
-                                // a song: sideways is the next or the last one, as in YouTube Music
                                 if (app.playback.song != null) {
                                     if (dir < 0) app.playback.skipNext() else app.playback.previous()
                                     slide.snapTo(-dir * wide * 0.5f)
@@ -770,7 +700,6 @@ private fun MiniPlayer(app: AppState) {
                 },
             )
         }
-        // a card floating over the tabs, as the video's mini player
         .padding(start = 8.dp, end = 8.dp, bottom = 6.dp)
         .shadow(6.dp, RoundedCornerShape(14.dp))
         .clip(RoundedCornerShape(14.dp))
@@ -780,7 +709,6 @@ private fun MiniPlayer(app: AppState) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (song != null) SongCover(song, Modifier.padding(8.dp).size(44.dp).clip(RoundedCornerShape(8.dp)))
-            // the playing video itself, small, as YouTube's mini player (it is the same picture the page had)
             else Box(Modifier.width(150.dp).aspectRatio(16f / 9f).background(Color.Black)) {
                 if (st.videoId == v.id) app.player.View(Modifier.fillMaxSize())
                 else if (!app.store.settings.value.hideThumbs) Img(v.thumb, Modifier.fillMaxSize())

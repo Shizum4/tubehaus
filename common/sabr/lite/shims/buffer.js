@@ -1,4 +1,3 @@
-// the part of Node's Buffer that jsdom and its packages use: utf8, utf16le, latin1, base64, hex
 const enc = (e) => String(e || "utf8").toLowerCase().replace("-", "");
 function encode(s, e) {
   s = String(s); e = enc(e);

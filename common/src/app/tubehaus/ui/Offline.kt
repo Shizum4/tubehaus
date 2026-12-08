@@ -56,7 +56,6 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 
-/** One downloaded file: the format it came from (with its index ranges) and where it lies. */
 @Serializable
 data class SavedFile(
     val itag: Int,
@@ -71,11 +70,9 @@ data class SavedFile(
     val index: List<Long>? = null,
     val sampleRate: Int = 0,
     val channels: Int = 2,
-    /** relative to the offline folder */
     val file: String,
 )
 
-/** captions saved with a video, cleaned WebVTT ([file] relative to the offline folder) */
 @Serializable
 data class SavedCaption(val lang: String, val name: String, val file: String)
 
@@ -89,7 +86,6 @@ data class SavedVideo(
     val video: SavedFile,
     val audio: SavedFile,
     val at: Long = 0,
-    /** the audio track's name when it isn't the original (a dub, audio description) */
     val audioName: String = "",
     val caption: SavedCaption? = null,
 ) {
@@ -113,20 +109,17 @@ data class DownloadTask(
 @Serializable
 data class OfflineIndex(val items: Map<String, SavedVideo> = emptyMap())
 
-/** "123 MB", "1.4 GB" */
 fun sizeText(bytes: Long): String = when {
     bytes >= 1L shl 30 -> oneDecimal(bytes / (1024.0 * 1024 * 1024)) + " GB"
     else -> "${(bytes shr 20).coerceAtLeast(1)} MB"
 }
 
-/** a video's audio tracks to pick from: (track id, name), the original first; empty when it has one */
 fun audioChoices(audio: List<Format>): List<Pair<String, String>> {
     val out = audio.filter { !it.drc && it.audioTrack != null }.distinctBy { it.audioTrack }.sortedBy { if (it.audioDefault) 0 else 1 }
         .map { f -> f.audioTrack!! to (f.audioTrackName ?: f.audioLang?.let { Sys.languageName(it, L.lang) } ?: f.audioTrack) }
     return if (out.size > 1) out else emptyList()
 }
 
-/** a label with the choice beside it; the choice opens a list */
 @Composable
 private fun Choice(label: String, now: String, options: List<String>, pick: (Int) -> Unit) {
     var open by remember { mutableStateOf(false) }
@@ -141,15 +134,10 @@ private fun Choice(label: String, now: String, options: List<String>, pick: (Int
     }
 }
 
-/**
- * Which quality to save (asked once per download, the last choice is remembered), and where the
- * device can: the audio track (original, a dub, audio description) and captions to keep with it.
- */
 @Composable
 fun OfflineDialog(app: AppState, v: Video) {
     val heights = listOf(2160, 1440, 1080, 720, 480, 360)
     var pick by remember { mutableStateOf(app.store.settings.value.offlineHeight) }
-    // the video's audio tracks and captions, asked for while the dialog is open
     var tracks by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
     var caps by remember { mutableStateOf<List<Caption>>(emptyList()) }
     if (app.offline.pickTracks) LaunchedEffect(v.id) {
@@ -157,7 +145,6 @@ fun OfflineDialog(app: AppState, v: Video) {
     }
     var track by remember { mutableStateOf(0) }
     var cap by remember { mutableStateOf<Caption?>(null) }
-    // with a server connected: kept on the server instead, and played from there on every device (#126)
     var onServer by remember { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = { app.offline.asking = null },
@@ -215,11 +202,9 @@ fun OfflineDialog(app: AppState, v: Video) {
     )
 }
 
-/** More → "Keep after watching": these downloads stay although "Remove downloads once watched" is on */
 fun AppState.keepDownloads(ids: Collection<String>, keep: Boolean) =
     store.settings.update { it.copy(keepDownloads = if (keep) it.keepDownloads + ids else it.keepDownloads - ids.toSet()) }
 
-/** the menu entry for one video: only while it is downloaded and the removing is on */
 @Composable
 fun KeepDownloadItem(app: AppState, v: Video, close: () -> Unit) {
     val s by app.store.settings.state.collectAsState()
@@ -230,7 +215,6 @@ fun KeepDownloadItem(app: AppState, v: Video, close: () -> Unit) {
         onClick = { close(); app.keepDownloads(listOf(v.id), !keep) })
 }
 
-/** where the saved videos are kept, and a way to change it (Downloads, and Settings → Feeds & focus) */
 @Composable
 fun DownloadFolder(app: AppState) {
     val scope = rememberCoroutineScope()
@@ -251,7 +235,6 @@ fun DownloadFolder(app: AppState) {
         Column(Modifier.weight(1f)) {
             Text(tr("Download folder"), style = MaterialTheme.typography.titleSmall)
             Text(folder, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            // where the videos come from and where they go
             Text(tr("Videos come from YouTube and are saved here, one folder for each. Playing them needs no internet."),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (note.isNotEmpty()) Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
@@ -268,17 +251,14 @@ fun DownloadFolder(app: AppState) {
     if (browsing) app.platform.FolderBrowser(folder) { picked -> browsing = false; if (picked != null) move(picked) }
 }
 
-/** Library → Downloads: what is being saved or failed on top, then what is saved (it plays without internet). Press a video for a while to tick several. */
 @Composable
 fun DownloadsScreen(app: AppState, offlineHome: Boolean = false) {
     val saved by app.offline.saved.collectAsState()
     val tasks by app.offline.tasks.collectAsState()
-    // a video deleted from the folder by hand is no longer listed; one put there by hand is
     LaunchedEffect(Unit) { app.offline.refresh() }
     val pending = tasks.filter { it.state != DownloadState.DONE }
     val items = saved.items.values.sortedByDescending { it.at }
     var note by remember { mutableStateOf("") }
-    // "pending" or "saved": the question "remove all of these?" is open
     var confirm by remember { mutableStateOf("") }
     val ctl = remember { SelectionController() }
     SelectionScope(app, ctl) {
@@ -300,7 +280,6 @@ fun DownloadsScreen(app: AppState, offlineHome: Boolean = false) {
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp),
             )
-            // where the files are, and a button to keep them somewhere else
             if (app.platform.canPickFolder || app.platform.canChooseFolder) DownloadFolder(app)
             if (note.isNotEmpty()) Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp))
@@ -383,7 +362,6 @@ private fun DownloadTaskRow(app: AppState, task: DownloadTask, ctl: SelectionCon
     }
 }
 
-/** Home without internet: the saved videos as the feed draws them, big pictures with the title and details below */
 @Composable
 fun OfflineHome(app: AppState) {
     val saved by app.offline.saved.collectAsState()

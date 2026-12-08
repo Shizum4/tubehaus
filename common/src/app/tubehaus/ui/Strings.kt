@@ -3,13 +3,11 @@ package app.tubehaus.ui
 import app.tubehaus.patch.Patchable
 import kotlin.concurrent.Volatile
 
-// Interface text. English is the key; other languages map it. A missing translation shows English.
 
 object L {
     @Volatile var lang = "en"
 }
 
-/** YouTube's "Sign in to confirm you're not a bot": it asks that of VPN and data-center addresses */
 const val BOT_CHECK = "YouTube wants this network to sign in, which it often does for VPNs and data centers. Try again without a VPN, or on another network."
 
 val LANGS = listOf(
@@ -34,10 +32,6 @@ fun tr(s: String): String {
     }.replace("TubeHaus", "Hikari", ignoreCase = true)
 }
 
-/**
- * A text of the app's own, in place of [key]'s translation; "" keeps the translation. Always ""
- * here: on the iPad, patch.js can answer instead (TubePatch) and change any text without a new build.
- */
 @Patchable
 fun textOverride(key: String, lang: String): String = ""
 
@@ -644,15 +638,12 @@ private val KO by lazy { mapOf(
     "Views" to "조회수",
     "Uploaded" to "게시일",
     "Minimize" to "작게 보기",
-    // YouTube's topic pages: Music and Live at the top on phones, the rest under More
     "Learning" to "학습", "Fashion & beauty" to "패션/뷰티",
     "YouTube shows nothing here for your region" to "유튜브가 이 지역에는 여기에 보여주는 게 없어요",
-    // starter topics
     "Music" to "음악", "Gaming" to "게임", "News" to "뉴스", "Science" to "과학", "Technology" to "기술",
     "Cooking" to "요리", "Travel" to "여행", "Sports" to "스포츠", "Comedy" to "코미디", "Movies" to "영화",
     "Podcasts" to "팟캐스트", "Documentaries" to "다큐멘터리", "Fitness" to "운동", "Art" to "예술", "Nature" to "자연",
     "Cars" to "자동차", "Anime" to "애니메이션", "Education" to "교육", "DIY" to "DIY", "Finance" to "경제",
-    // the channel page, chapters, search filters and the player's settings
     "Search this channel" to "채널 내 검색", "View all" to "모두 보기", "Read more" to "더보기", "Share channel" to "채널 공유",
     "Chapters" to "챕터", "Filters" to "필터", "Reset" to "초기화",
     "Any time" to "전체", "Last hour" to "지난 1시간", "Today" to "오늘", "This week" to "이번 주", "This month" to "이번 달", "This year" to "올해",
@@ -665,10 +656,8 @@ private val KO by lazy { mapOf(
     "Download folder" to "다운로드 폴더", "Open" to "열기", "Change" to "변경", "Moving..." to "옮기는 중...",
     "Wait until the downloads finish, then try again." to "다운로드가 끝난 뒤 다시 해 주세요.",
     "TubeHaus can't write to that folder." to "그 폴더에는 TubeHaus가 저장할 수 없어요.",
-    // engine messages
     "No connection to YouTube" to "YouTube에 연결할 수 없어요",
     "No playable streams" to "재생할 수 있는 스트림이 없어요",
-    // Most replayed, DeArrow
     "Most replayed" to "가장 많이 다시 본 장면",
     "A wave over the seek bar shows the parts people watch again" to "재생바 위에 사람들이 많이 다시 본 구간을 물결 모양으로 보여줘요",
     "Titles and thumbnails people chose instead of clickbait (dearrow.ajay.app). Only 4 characters of a hash are sent, not the video" to "낚시 제목·썸네일 대신 사람들이 고른 것을 보여줘요 (dearrow.ajay.app). 영상 대신 해시 앞 4글자만 보내요",
@@ -676,7 +665,6 @@ private val KO by lazy { mapOf(
     "A frame people picked, straight from DeArrow's server" to "사람들이 고른 장면을 썸네일로 써요 (DeArrow 서버에서 바로 받아요)",
     "Show dislikes" to "싫어요 수 보기",
     "An estimate from Return YouTube Dislike (returnyoutubedislikeapi.com), which is sent the video's ID" to "Return YouTube Dislike(returnyoutubedislikeapi.com)의 추정치예요. 영상 ID가 그쪽으로 가요",
-    // SponsorBlock
     "Skips sponsors and other parts people marked inside videos (sponsor.ajay.app). Only 4 characters of a hash are sent, not the video" to "영상 속 협찬·광고처럼 사람들이 표시한 구간을 건너뛰어요 (sponsor.ajay.app). 영상 대신 해시 앞 4글자만 보내요",
     "Switched on: skipped by itself. Off: a button offers to skip it." to "켜면 저절로 건너뛰고, 끄면 건너뛰기 버튼만 보여줘요.",
     "Sponsor" to "스폰서",
@@ -851,7 +839,6 @@ private val KO by lazy { mapOf(
     "Jump back in" to "다시 듣기",
 ) }
 
-// Español. Machine-made, not yet read by a native speaker: corrections welcome
 private val ES by lazy { mapOf(
     "Flat" to "Plano",
     "Bass boost" to "Graves",
@@ -1569,7 +1556,6 @@ private val ES by lazy { mapOf(
     "Jump back in" to "Vuelve a escuchar",
 ) }
 
-// 日本語. Machine-made, not yet read by a native speaker: corrections welcome
 private val JA by lazy { mapOf(
     "Flat" to "フラット",
     "Bass boost" to "低音強調",
@@ -2287,7 +2273,6 @@ private val JA by lazy { mapOf(
     "Jump back in" to "もう一度聴く",
 ) }
 
-// Deutsch. Machine-made, not yet read by a native speaker: corrections welcome
 private val DE by lazy { mapOf(
     "Flat" to "Linear",
     "Bass boost" to "Bass-Boost",
@@ -3005,7 +2990,6 @@ private val DE by lazy { mapOf(
     "Jump back in" to "Nochmal hören",
 ) }
 
-// 简体中文 (Simplified Chinese). Machine-made, not yet read by a native speaker: corrections welcome
 private val ZH by lazy { mapOf(
     "Flat" to "平直",
     "Bass boost" to "低音增强",
@@ -3723,7 +3707,6 @@ private val ZH by lazy { mapOf(
     "Jump back in" to "再听一遍",
 ) }
 
-// Português (Portuguese). Machine-made, not yet read by a native speaker: corrections welcome
 private val PT by lazy { mapOf(
     "Flat" to "Plano",
     "Bass boost" to "Graves",
@@ -4441,7 +4424,6 @@ private val PT by lazy { mapOf(
     "Jump back in" to "Ouça de novo",
 ) }
 
-// Français (French). Machine-made, not yet read by a native speaker: corrections welcome
 private val FR by lazy { mapOf(
     "Flat" to "Plat",
     "Bass boost" to "Basses",
@@ -5159,7 +5141,6 @@ private val FR by lazy { mapOf(
     "Jump back in" to "À réécouter",
 ) }
 
-// Русский (Russian). Machine-made, not yet read by a native speaker: corrections welcome
 private val RU by lazy { mapOf(
     "Flat" to "Ровно",
     "Bass boost" to "Басы",
@@ -5877,7 +5858,6 @@ private val RU by lazy { mapOf(
     "Jump back in" to "Слушать снова",
 ) }
 
-// हिन्दी (Hindi). Machine-made, not yet read by a native speaker: corrections welcome
 private val HI by lazy { mapOf(
     "Flat" to "फ़्लैट",
     "Bass boost" to "बेस बूस्ट",
@@ -6595,7 +6575,6 @@ private val HI by lazy { mapOf(
     "Jump back in" to "फिर से सुनें",
 ) }
 
-// Bahasa Indonesia (Indonesian). Machine-made, not yet read by a native speaker: corrections welcome
 private val ID by lazy { mapOf(
     "Flat" to "Datar",
     "Bass boost" to "Bass",
@@ -7313,7 +7292,6 @@ private val ID by lazy { mapOf(
     "Jump back in" to "Dengarkan lagi",
 ) }
 
-// Türkçe (Turkish). Machine-made, not yet read by a native speaker: corrections welcome
 private val TR by lazy { mapOf(
     "Flat" to "Düz",
     "Bass boost" to "Bas artırma",
@@ -8031,7 +8009,6 @@ private val TR by lazy { mapOf(
     "Jump back in" to "Yeniden dinle",
 ) }
 
-// বাংলা (Bengali). Machine-made, not yet read by a native speaker: corrections welcome
 private val BN by lazy { mapOf(
     "Flat" to "ফ্ল্যাট",
     "Bass boost" to "বেস বুস্ট",

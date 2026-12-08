@@ -28,11 +28,6 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.isActive
 
-/**
- * What is playing: loads a video's streams and its watch page, resumes where you left off,
- * keeps the history and resume point up to date, learns from how much you watched and
- * plays the next one (your queue, else the top related video).
- */
 class Playback(private val app: AppState) {
     companion object { const val END = -1L }
 
@@ -43,28 +38,22 @@ class Playback(private val app: AppState) {
     var details by mutableStateOf<Details?>(null)
         private set
     var error by mutableStateOf<String?>(null)
-    /** the error is YouTube's age check, which needs a signed-in account: the player offers YouTube instead */
     var errorAge by mutableStateOf(false)
         private set
     var loading by mutableStateOf(false)
         private set
-    /** videos to play after this one (a playlist you started) */
     var queue by mutableStateOf<List<Video>>(emptyList())
         private set
     private data class PreviousVideo(val video: Video, val advancedManualQueue: Boolean)
     private val previousVideos = ArrayDeque<PreviousVideo>()
-    /** a video ended on its own: the one about to start, counted down on the player (5 s) */
     var upNext by mutableStateOf<Video?>(null)
     private var upNextJob: Job? = null
-    /** the countdown's "Cancel": the video stays at its end */
     fun cancelUpNext() { upNextJob?.cancel(); upNextJob = null; upNext = null }
-    /** "Play now" */
     fun playUpNext() { val n = upNext ?: return; cancelUpNext(); goNext(n) }
     private fun goNext(n: Video) {
         open(n, rest(n))
         if (app.current is Screen.Watch) app.stack[app.stack.size - 1] = Screen.Watch(n.id)
     }
-    /** "Up next" when there is no queue */
     val next: Video?
         get() {
             if (music) return (songs.getOrNull(songAt + 1) ?: songs.firstOrNull()?.takeIf { repeat == 1 })?.video()
@@ -75,91 +64,66 @@ class Playback(private val app: AppState) {
                 else app.offline.saved.value.items.values.filter { it.id != video?.id }.maxByOrNull { it.at }?.asVideo()
         }
 
-    /** the playlist or queue that was started, all of it: "Repeat playlist" (#91) starts it again after the last one */
     var round by mutableStateOf<List<Video>>(emptyList())
         private set
     var loopList by mutableStateOf(false)
-    /** the name of the playlist that was started ("Watch later"): the page then shows YouTube's playlist panel */
     var listTitle by mutableStateOf("")
         private set
-    /** the playlist panel is open (over the page); folded, it is a bar at the bottom */
     var listPanel by mutableStateOf(true)
-    /** what the playlist panel is about: a named list, or the queue made by hand ("Queue"); empty: no panel */
     val panelTitle: String get() = when {
         video == null || music -> ""
         listTitle.isNotEmpty() && round.size > 1 -> listTitle
         ownQueue && queue.isNotEmpty() -> tr("Queue")
         else -> ""
     }
-    /** the videos of the panel: the whole named list, or the playing video and what is queued after it */
     val panelItems: List<Video> get() = if (listTitle.isNotEmpty() && round.size > 1) round else listOfNotNull(video) + queue
-    /** the rest of the playlist in another order */
     fun shuffleQueue() { queue = queue.shuffled() }
-    /** the videos after [n]: the queue, or the whole list again when it starts over */
     private fun rest(n: Video): List<Video> =
         if (queue.isEmpty() && loopList && round.firstOrNull()?.id == n.id) round.drop(1)
         else queue.filterNot { it.id == n.id }
 
-    // ------------------------------------------------------------------ music
-    /** what plays came from the music tab: the cover instead of the picture, songs one after another */
     var music by mutableStateOf(false)
         private set
-    /** the music queue, the songs already heard included (so Previous works); [songAt] is the one playing */
     var songs by mutableStateOf<List<Song>>(emptyList())
         private set
     var songAt by mutableStateOf(0)
         private set
     val song: Song? get() = if (music) songs.getOrNull(songAt) else null
-    /** 0 off, 1 the whole queue, 2 this song */
     var repeat by mutableStateOf(0)
     var shuffle by mutableStateOf(false)
         private set
-    /** the queue comes from a radio and grows by itself near its end */
     private var radio = false
-    /** "Watch video" in music: this song with its picture */
     var withVideo by mutableStateOf(false)
         private set
 
-    /** A-B repeat: the part between [abA] and [abB] (ms) plays over and over; -1 when not set */
     var abA by mutableStateOf(-1L)
         private set
     var abB by mutableStateOf(-1L)
         private set
 
-    /** the transcript was asked for (the player's menu, the button under the video): the watch page opens it */
     var transcriptAsked by mutableStateOf(false)
     var commentsAsked by mutableStateOf(false)
-    /** a word to search the transcript for when it opens */
     var transcriptSearch by mutableStateOf("")
-    /** chapters made from the captions (ui/Smart.kt) for a video without its own, by video id */
     var autoChapters by mutableStateOf<Pair<String, List<Chapter>>>("" to emptyList())
 
-    /** the sound panel (ui/Sound.kt) is open */
     var soundOpen by mutableStateOf(false)
 
-    /** "Loop video": this one plays again from the start; off again for the next video */
     var loop by mutableStateOf(false)
         private set
-    /** the sleep timer: when it pauses (epoch ms), [END] for the end of this video, 0 when off */
     var sleepAt by mutableStateOf(0L)
         private set
     private var sleepJob: Job? = null
 
-    /** SponsorBlock: the parts of this video people marked (empty while switched off or unknown) */
     var segments by mutableStateOf<List<SponsorBlock.Segment>>(emptyList())
         private set
-    /** the part playing now that isn't skipped by itself, or the highlight near the start: the player offers a button */
     var skippable by mutableStateOf<SponsorBlock.Segment?>(null)
         private set
-    /** the part just skipped by itself: the player says so for a few seconds, with Undo */
     var justSkipped by mutableStateOf<SponsorBlock.Segment?>(null)
         private set
     private val skipped = HashSet<String>()
-    /** where the last check found the player: was the part played into, or jumped into */
     private var lastSponsorPos = -1L
     private var noticeJob: Job? = null
 
-    /** the button: past the part, or to the highlight */
     fun skipSegment() {
         val s = skippable ?: return
         if (!seekSponsor(if (s.category == SponsorBlock.HIGHLIGHT) s.startMs else s.endMs)) return
@@ -167,7 +131,6 @@ class Playback(private val app: AppState) {
         skippable = null
     }
 
-    /** back to where the skipped part began; it then plays through */
     fun undoSkip() {
         val s = justSkipped ?: return
         if (seekSponsor(s.startMs)) justSkipped = null
@@ -185,15 +148,12 @@ class Playback(private val app: AppState) {
         if (st.durationMs <= 0 || st.buffering) return
         if (!set.sponsor || segments.isEmpty()) { skippable = null; return }
         val pos = st.positionMs
-        // where parts overlap, one skipped by itself wins
         val hits = segments.filter { it.category != SponsorBlock.HIGHLIGHT && pos >= it.startMs && pos < it.endMs - 300 }
         val seg = hits.firstOrNull { it.category in set.sponsorCats && it.uuid !in skipped } ?: hits.firstOrNull()
         val before = lastSponsorPos
         lastSponsorPos = pos
         if (seg != null && seg.category in set.sponsorCats && seg.uuid !in skipped) {
             if (!st.playing) return
-            // skipped by itself only when playing ran into it: a jump into the part (the seek bar, a time in the
-            // description) means it is wanted, and the button offers the skip instead (#118)
             if (before !in (seg.startMs - 3000)..pos) {
                 skipped += seg.uuid
                 skippable = seg
@@ -207,15 +167,12 @@ class Playback(private val app: AppState) {
             noticeJob = app.scope.launch { delay(5000); justSkipped = null }
             return
         }
-        // the highlight: offered in the first 20 seconds, while it is still ahead
         val hl = segments.firstOrNull { it.category == SponsorBlock.HIGHLIGHT && it.uuid !in skipped && pos < it.startMs - 2000 && pos < 20_000 }
-        // a part jumped into (or played again after Undo) keeps its button
         skippable = seg?.takeIf { it.category !in set.sponsorCats || it.uuid in skipped } ?: hl
     }
 
     fun loopVideo(on: Boolean) { loop = on; player.setLoop(on) }
 
-    /** pause after [minutes]; [END] at the end of this video; 0 turns the timer off */
     fun sleep(minutes: Int) {
         sleepJob?.cancel()
         sleepAt = when { minutes == 0 -> 0L; minutes < 0 -> END; else -> Sys.nowMs() + minutes * 60_000L }
@@ -226,7 +183,6 @@ class Playback(private val app: AppState) {
         }
     }
 
-    /** the video's chapters: YouTube's, or the ones written in its description */
     val chapters: List<Chapter>
         get() {
             val current = video ?: return emptyList()
@@ -242,7 +198,6 @@ class Playback(private val app: AppState) {
         }
     private var descriptionChapters by mutableStateOf<List<Chapter>>(emptyList())
 
-    /** the pictures the seek bar shows while dragging */
     val storyboard: Storyboard?
         get() = stream?.let { s ->
             if (boardCache.first != s.id) boardCache = s.id to Storyboard.parse(s.storyboard)
@@ -251,8 +206,8 @@ class Playback(private val app: AppState) {
     private var boardCache: Pair<String, Storyboard?> = "" to null
 
     private var job: Job? = null
-    private var watchedMs = 0L          // the furthest point reached, for learning
-    private var prefetched = false      // the next video was asked for ahead (Streams)
+    private var watchedMs = 0L
+    private var prefetched = false
     private var learned = false
     private var endHandled = false
     private val player get() = app.player
@@ -263,7 +218,6 @@ class Playback(private val app: AppState) {
             store.settings.state.map { listOf(it.soundNorm, it.soundVideo, it.eqOn, it.eqGains, it.soundWidth, it.soundBalance, it.nightSound) }
                 .distinctUntilChanged().drop(1).collect { soundChanged() }
         }
-        // follow the player: save the resume point every few seconds, react to the end
         app.scope.launch {
             var lastSave = 0L
             player.state.collectLatest { s ->
@@ -300,9 +254,7 @@ class Playback(private val app: AppState) {
         val before = round
         openVideo(v, newQueue, startSec, asSong = false)
         val replaced = round !== before
-        // the whole list, played videos too, for the panel's count and place
         if (all != null && newQueue.isNotEmpty()) round = all
-        // a named list that was started: its panel opens; going on in it keeps it, any other list or video drops it
         if (!title.isNullOrEmpty() && newQueue.isNotEmpty()) { listTitle = title; listPanel = true }
         else if (title != null || replaced || round.none { it.id == v.id } || round.size < 2) listTitle = ""
     }
@@ -347,14 +299,11 @@ class Playback(private val app: AppState) {
         app.playerLocked = false
         countedStart = false
         video = v
-        // a queue made by hand (#59) keeps going when another video is opened on the way, and as it plays;
-        // a playlist's list replaces it
         val mine = ownQueue && !asSong && newQueue.all { n -> queue.any { it.id == n.id } }
         queue = (if (mine && newQueue.isEmpty()) queue else newQueue).filter { it.id != v.id }
         ownQueue = mine && queue.isNotEmpty()
         when {
             asSong -> { round = emptyList(); loopList = false }
-            // going on through the same list keeps all of it; another list replaces it
             !mine && newQueue.isNotEmpty() -> if (!(round.any { it.id == v.id } && queue.all { q -> round.any { it.id == q.id } })) round = listOf(v) + queue
             mine -> if (round.none { it.id == v.id }) round = listOf(v) + queue else round = round + queue.filter { q -> round.none { it.id == q.id } }
             round.none { it.id == v.id } -> { round = emptyList(); loopList = false }
@@ -384,8 +333,6 @@ class Playback(private val app: AppState) {
                     val d = Infos.get(app.scope, v.id)
                     if (video?.id == v.id) {
                         details = d
-                        // a video opened from a link or a notification knows only its id; if it then won't play,
-                        // this is where its title and channel come from
                         video?.let { cur ->
                             if (cur.title.isEmpty() || cur.author.isEmpty()) video = cur.copy(
                                 title = cur.title.ifEmpty { d.title }, author = cur.author.ifEmpty { d.author },
@@ -400,11 +347,9 @@ class Playback(private val app: AppState) {
             }
             if (coverOnly) return@launch
             try {
-                // a saved copy plays from the device, also without internet
                 val s = app.offline.stream(v.id) ?: if (online) Streams.get(app.scope, v.id)
                     else throw IllegalStateException(tr("This video isn’t downloaded"))
                 if (video?.id != v.id) return@launch
-                // kids mode: only the picked channels, and nothing once today's time is used up
                 val up = app.kidsTimeUp()
                 if (up || !app.kidsAllow(s.channelId.ifEmpty { v.channelId })) {
                     error = tr(if (up) KIDS_TIME_UP else "This video isn't from a channel picked for kids mode.")
@@ -413,13 +358,11 @@ class Playback(private val app: AppState) {
                 }
                 stream = s
                 if (s.client != "VISIONOS") descriptionChapters = chaptersIn(s.description)
-                // the player response knows the exact title, channel and length
                 video = v.copy(
                     title = s.title.ifEmpty { v.title }, author = s.author.ifEmpty { v.author },
                     channelId = s.channelId.ifEmpty { v.channelId }, lengthSec = s.lengthSec.takeIf { it > 0 } ?: v.lengthSec,
                     views = if (s.views > 0) s.views else v.views, live = s.live,
                 )
-                // songs start from the top; a video where you left it
                 start(s, startSec ?: if (asSong) null else store.position(v.id), autoplay && !app.connect.following)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
@@ -438,14 +381,10 @@ class Playback(private val app: AppState) {
         }
     }
 
-    /** the same video again from [posMs] on whichever player is in use now (casting started or stopped) */
-    /** the codec this video plays with instead of the one in Settings (picked with a quality only it reaches) */
     var codecFor: Pair<String, String>? = null
 
-    /** the codec family playing now: this video's own pick, else Settings' (empty: the device's choice) */
     fun codecNow(): String = codecFor?.takeIf { it.first == stream?.id }?.second ?: store.settings.value.codec
 
-    /** plays this video with codec [c] at [height] (a quality the codec playing doesn't reach) */
     fun playWithCodec(c: String, height: Int) {
         val s = stream ?: return
         codecFor = s.id to c
@@ -484,13 +423,10 @@ class Playback(private val app: AppState) {
         player.setSound(soundFor(set, s, music))
     }
 
-    /** the sound settings changed: the video playing now hears them at once */
     fun soundChanged() = player.setSound(soundFor(store.settings.value, stream, music))
 
     private fun lang() = supportedLanguage(store.settings.value.lang) ?: "en"
 
-    /** the track in [want], else one that YouTube can translate into it */
-    /** what the captions button shows: the track in your caption language, or YouTube's translation into it */
     fun captionChoice(s: Stream? = stream): Pair<Caption, String?>? {
         val want = supportedLanguage(store.settings.value.captionLang) ?: lang()
         val c = pickCaption(s?.captions ?: return null, want) ?: return null
@@ -504,7 +440,6 @@ class Playback(private val app: AppState) {
 
     fun retry() { video?.let { Streams.forget(it.id); open(it, queue) } }
 
-    /** plays this and the next videos the [method] way ("" the usual order), from where this one is */
     fun playWith(method: String) {
         store.settings.update { it.copy(playMethod = method) }
         YouTube.force = method
@@ -530,10 +465,9 @@ class Playback(private val app: AppState) {
             }
             return
         }
-        if (app.store.settings.value.calm) return       // calm mode: nothing starts by itself
+        if (app.store.settings.value.calm) return
         if (!app.store.settings.value.autoplay && queue.isEmpty() && !(loopList && round.size > 1)) return
         val n = next ?: return
-        // a playlist goes straight on; a suggestion is counted down first, so it can be stopped
         val wait = if (queue.isNotEmpty() || app.platform.tv) 800L else UP_NEXT_MS
         upNextJob?.cancel()
         upNextJob = app.scope.launch {
@@ -563,7 +497,6 @@ class Playback(private val app: AppState) {
             store.savePosition(v, s.positionMs / 1000, s.durationMs / 1000)
     }
 
-    /** "Remove downloads once watched": a video that played to its end leaves the device when the next one opens or playback stops */
     private fun removeIfWatched(v: Video?) {
         val s = store.settings.value
         if (v != null && endHandled && !music && s.removeWatched && v.id !in s.keepDownloads && app.offline.has(v.id)) app.offline.remove(v.id)
@@ -574,7 +507,6 @@ class Playback(private val app: AppState) {
         if (watchedMs > 0) learnNow()
     }
 
-    /** close the video entirely */
     fun close() {
         cancelUpNext()
         removeIfWatched(video)
@@ -597,14 +529,11 @@ class Playback(private val app: AppState) {
         goNext(n)
     }
 
-    // ------------------------------------------------------------------ speed per channel
-    /** the speed this channel's videos start at: the one you chose for it, else your usual speed */
     fun speedFor(channelId: String): Float {
         val set = store.settings.value
         return set.channelSpeed[channelId] ?: set.speed
     }
 
-    /** the speed picked in the player: kept for this channel (or for everything, by Settings) */
     fun setSpeed(x: Float) {
         player.setSpeed(x)
         if (music) return
@@ -616,8 +545,6 @@ class Playback(private val app: AppState) {
         }
     }
 
-    // ------------------------------------------------------------------ A-B repeat
-    /** first press: A here; second: B here, and the part repeats; third: off */
     fun abStep() {
         if (!store.settings.value.enableABRepeat) return
         val pos = player.state.value.positionMs
@@ -630,8 +557,6 @@ class Playback(private val app: AppState) {
 
     fun abOff() { abA = -1L; abB = -1L }
 
-    // ------------------------------------------------------------------ music
-    /** plays [list] from [at] as music; [radio]: when it runs low, songs like the last one are added */
     fun playSongs(list: List<Song>, at: Int = 0, radio: Boolean = false, shuffled: Boolean = false) {
         if (list.isEmpty()) return
         previousVideos.clear()
@@ -640,11 +565,9 @@ class Playback(private val app: AppState) {
         if (shuffled) { val first = l[i]; l = listOf(first) + (l - first).shuffled(); i = 0 }
         music = true; songs = l; songAt = i; this.radio = radio; shuffle = shuffled
         playSongAt(i)
-        // a single song: its radio follows it
         if (radio && l.size < 3) moreRadio()
     }
 
-    /** one song, then songs like it */
     fun playRadio(s: Song) = playSongs(listOf(s), 0, radio = true)
 
     fun playSongAt(i: Int) {
@@ -659,7 +582,6 @@ class Playback(private val app: AppState) {
     fun previous() {
         if (app.connect.control("previous")) return
         if (music) {
-            // A song more than a few seconds in starts over, otherwise play the one before it.
             if (player.state.value.positionMs > 4000 || songAt == 0) player.seekTo(0) else playSongAt(songAt - 1)
             return
         }
@@ -693,27 +615,22 @@ class Playback(private val app: AppState) {
         }
     }
 
-    /** the queue's songs after this one, to reorder or remove (the Up next list) */
     fun removeSong(i: Int) {
         if (i == songAt || i !in songs.indices) return
         songs = songs.toMutableList().also { it.removeAt(i) }
         if (i < songAt) songAt--
     }
 
-    /** "Play next" on a song: right after the one playing */
     fun playNext(s: Song) {
         if (!music || songs.isEmpty()) { playSongs(listOf(s)); return }
         val rest = songs.filterIndexed { j, x -> j <= songAt || x.id != s.id }
         songs = rest.take(songAt + 1) + s + rest.drop(songAt + 1)
     }
 
-    /** the queue was made by hand with Play next / Add to queue (#59): it stays until it has played or playback stops */
     var ownQueue by mutableStateOf(false)
 
-    /** a video's ⋮ menu: right after the one playing (nothing playing: it plays now) */
     fun queueNext(v: Video) {
         if (music) return
-        // the rest of the list this video was opened from is not a queue you made: yours starts here (#66)
         val mine = if (ownQueue) queue else emptyList()
         if (mine.isEmpty()) listPanel = false
         queue = listOf(v) + mine.filter { it.id != v.id }
@@ -730,7 +647,6 @@ class Playback(private val app: AppState) {
         listTitle = ""
     }
 
-    /** the queue reordered by hand (#85): dragged by its handle, or Move up / Move down */
     fun moveInQueue(v: Video, to: Int) {
         val rest = queue.filter { it.id != v.id }
         if (rest.size == queue.size) return
@@ -760,25 +676,21 @@ class Playback(private val app: AppState) {
         }
     }
 
-    /** music: the same song with its picture ("Watch video"), from where it is */
     fun showVideo() {
         if (!music || withVideo) return
         withVideo = true
         replay(player.state.value.positionMs)
     }
 
-    /** music: back to the song alone after [showVideo], from where it is (the sound only when that is set) */
     fun hideVideo() {
         if (!music || !withVideo) return
         withVideo = false
         replay(player.state.value.positionMs, autoplay = player.state.value.playing)
     }
 
-    // ------------------------------------------------------------------ watch time
     private var countedStart = false
     private var lastTick = 0L
     private var pending = 0L
-    /** time played without a pause longer than 5 minutes, for the break reminder */
     private var streakMs = 0L
     private var lastPlaying = 0L
 
@@ -794,7 +706,6 @@ class Playback(private val app: AppState) {
         if (pending >= 30_000) { store.addWatch(v, pending / 1000, music); pending %= 1000; checkReminders() }
     }
 
-    /** the reminders of Settings → Wellbeing: a break after so long in a row, a daily amount */
     private fun checkReminders() {
         val set = store.settings.value
         if (app.kidsTimeUp()) { player.pause(); app.reminder = tr(KIDS_TIME_UP); return }
@@ -818,5 +729,4 @@ class Playback(private val app: AppState) {
 fun Song.meta() = SongMeta(id, title, artist, artistId, album, albumId, lengthSec, art)
 fun SongMeta.song() = Song(id, title, artist, artistId, album, albumId, len, art)
 
-/** how long a suggested next video is counted down on the player before it starts */
 const val UP_NEXT_MS = 5000L

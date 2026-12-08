@@ -12,10 +12,8 @@ import kotlin.coroutines.Continuation
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
-/** [JsRuntime] in V8 with its JIT (libthv8.so, arm64 only); every native call on [thread] */
 class V8Runtime(private val thread: CoroutineDispatcher, heapMb: Long) : JsRuntime {
     companion object {
-        /** true when this device can load the library */
         val available: Boolean by lazy { runCatching { System.loadLibrary("thv8"); true }.getOrDefault(false) }
     }
 
@@ -36,7 +34,6 @@ class V8Runtime(private val thread: CoroutineDispatcher, heapMb: Long) : JsRunti
     private external fun settle(ptr: Long, id: Int, value: Any?, error: String?)
     private external fun destroy(ptr: Long)
 
-    // from the native side, on [thread]
     @Suppress("unused") fun call(name: String, args: Array<Any?>): Any? = sync[name]!!(args)
     @Suppress("unused") fun callAsync(id: Int, name: String, args: Array<Any?>) {
         val f = async[name]!!

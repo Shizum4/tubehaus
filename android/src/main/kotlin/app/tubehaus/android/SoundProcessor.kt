@@ -19,11 +19,6 @@ import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sqrt
 
-/**
- * The sound in ExoPlayer: the level (loudness matching), a 10-band equalizer (the same filters as the web's
- * Web Audio ones), stereo width, balance and a night-mode compressor, on 16-bit PCM between the decoder and
- * the speaker. [fx] can change while playing; the level glides so a change doesn't click.
- */
 @OptIn(UnstableApi::class)
 class SoundProcessor : BaseAudioProcessor() {
     @Volatile var fx: SoundFx = SoundFx()
@@ -31,7 +26,6 @@ class SoundProcessor : BaseAudioProcessor() {
     private var rate = 48000
     private var ch = 2
     private var built: SoundFx? = null
-    // the biquads: per band 5 coefficients, per band and channel 4 state values
     private var coef = DoubleArray(0)
     private var state = DoubleArray(0)
     private var bands = 0
@@ -76,7 +70,6 @@ class SoundProcessor : BaseAudioProcessor() {
         night = f.night
     }
 
-    /** RBJ's cookbook filters, as Web Audio makes them: 0 peaking (Q), 1 low shelf, 2 high shelf (slope 1) */
     private fun biquad(kind: Int, hz: Double, db: Double, q: Double, at: Int) {
         val A = 10.0.pow(db / 40)
         val w0 = 2 * PI * hz / rate
@@ -106,7 +99,6 @@ class SoundProcessor : BaseAudioProcessor() {
     override fun queueInput(input: ByteBuffer) {
         val f = fx
         if (f !== built) build(f)
-        // the samples are read out first: the buffer handed in can be the one this processor writes to
         val n = input.remaining() / 2
         if (pcm.size < n) pcm = ShortArray(n)
         input.order(ByteOrder.nativeOrder()).asShortBuffer().get(pcm, 0, n)
@@ -122,13 +114,11 @@ class SoundProcessor : BaseAudioProcessor() {
         val frames = n / ch
         val x = DoubleArray(ch)
         val stereo = ch == 2
-        // the compressor: attack 5 ms, release 250 ms, -28 dB threshold, 4:1, +7 dB after
         val att = exp(-1.0 / (0.005 * rate)); val rel = exp(-1.0 / (0.25 * rate))
         val thr = -28.0; val makeup = 10.0.pow(7.0 / 20)
         for (fr in 0 until frames) {
             level += (target - level) * 0.002
             for (c in 0 until ch) x[c] = pcm[at++].toDouble() / 32768.0 * level
-            // the equalizer, band after band
             for (i in 0 until bands) {
                 val k = i * 5
                 for (c in 0 until ch) {

@@ -198,7 +198,7 @@ internal class PhoneYouTubeAccount(private val context: Context) {
         app.scope.launch {
             try { syncLibrary(app, owner) }
             catch (cancelled: CancellationException) { throw cancelled }
-            catch (_: Exception) { /* A refresh on the next app open can recover connectivity. */ }
+            catch (_: Exception) {  }
         }
     }
 
@@ -267,7 +267,7 @@ internal class PhoneYouTubeAccount(private val context: Context) {
                 val id = key.substringAfter("playlist:$owner:")
                 try { syncPlaylist(app, owner, id) }
                 catch (cancelled: CancellationException) { throw cancelled }
-                catch (_: Exception) { /* Refresh the other linked playlists even if one fails. */ }
+                catch (_: Exception) {  }
             }
         }
         return count

@@ -10,12 +10,6 @@ import java.security.MessageDigest
 import java.util.zip.GZIPInputStream
 import kotlin.concurrent.thread
 
-/**
- * Linux without a libmpv of its own: the app's release has libmpv and the libraries it needs as
- * libmpv-linux-<arch>.tar.gz (packaging/linux/bundle-mpv.sh), checked against the release's
- * SHA256SUMS-desktop.txt and unpacked once into ~/.local/share/TubeHaus/libmpv. The system's libmpv,
- * when there is one, always comes first (LibMpv.load).
- */
 object MpvDownload {
     private const val BASE = "https://github.com/biolend83/tubehaus/releases/latest/download/"
 
@@ -29,15 +23,12 @@ object MpvDownload {
         val data = System.getenv("XDG_DATA_HOME")?.takeIf { it.startsWith("/") } ?: (System.getProperty("user.home") + "/.local/share")
         File(data, "TubeHaus/libmpv")
     }
-    /** the downloaded libmpv, when it is there */
     val lib: File? get() = File(dir, "libmpv.so.2").takeIf { possible && it.isFile }
 
-    /** what the download is doing ("Downloading mpv… 42%"), null when it isn't running; an error stays until the next try */
     val status = MutableStateFlow<String?>(null)
     @Volatile var running = false
         private set
 
-    /** downloads and unpacks it in the background (once at a time); [done] gets true when the library is in place */
     @Synchronized
     fun start(done: (Boolean) -> Unit) {
         if (running || !possible) return
@@ -101,7 +92,6 @@ object MpvDownload {
         if (!tmp.renameTo(dir)) error("couldn't move it into place")
     }
 
-    /** the plain files of a tar stream into [to] (flat: names with folders in them are refused) */
     internal fun untar(s: InputStream, to: File) {
         val inp = DataInputStream(s)
         val h = ByteArray(512)

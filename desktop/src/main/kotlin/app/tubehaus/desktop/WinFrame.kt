@@ -7,11 +7,6 @@ import com.sun.jna.Pointer
 import com.sun.jna.ptr.IntByReference
 import java.awt.Frame
 
-/**
- * The bits of the Windows window the JVM doesn't reach: a dark title bar (Windows 10 20H1+ / 11),
- * and real full screen, which takes the title bar and borders off the window and covers the
- * whole monitor (Java's own full screen leaves the title bar on a decorated window).
- */
 object WinFrame {
     @Suppress("FunctionName")
     private interface User32 : Library {
@@ -45,13 +40,8 @@ object WinFrame {
 
     private fun hwnd(f: Frame): Pointer? = if (windows && f.isDisplayable) Native.getComponentPointer(f) else null
 
-    /** a title bar that matches the app instead of a white one */
     fun darkTitleBar(f: Frame) = titleBar(f, 0x0F, 0x0F, 0x0F)
 
-    /**
-     * The title bar in the app's background colour: Windows 10/11 dark or light title bar (and the
-     * exact colour on Windows 11); macOS the dark or light window appearance.
-     */
     fun titleBar(f: Frame, r: Int, g: Int, b: Int) {
         val dark = (r * 299 + g * 587 + b * 114) / 1000 < 128
         if (isMacOs) {
@@ -60,13 +50,12 @@ object WinFrame {
         }
         val h = hwnd(f) ?: return
         val d = dwm ?: return
-        d.DwmSetWindowAttribute(h, 20, IntByReference(if (dark) 1 else 0), 4)              // DWMWA_USE_IMMERSIVE_DARK_MODE
-        d.DwmSetWindowAttribute(h, 35, IntByReference((b shl 16) or (g shl 8) or r), 4)     // DWMWA_CAPTION_COLOR (Windows 11), 0x00BBGGRR
+        d.DwmSetWindowAttribute(h, 20, IntByReference(if (dark) 1 else 0), 4)
+        d.DwmSetWindowAttribute(h, 35, IntByReference((b shl 16) or (g shl 8) or r), 4)
     }
 
     private val isMacOs = System.getProperty("os.name").startsWith("Mac")
 
-    /** false where it can't be done (not Windows): the caller falls back to Java's full screen */
     fun fullscreen(f: Frame, on: Boolean): Boolean {
         val h = hwnd(f) ?: return false
         val u = user32 ?: return false
@@ -77,7 +66,6 @@ object WinFrame {
             savedRect = intArrayOf(r.getInt(0), r.getInt(4), r.getInt(8), r.getInt(12))
             savedStyle = u.GetWindowLongPtrW(h, GWL_STYLE)
             u.SetWindowLongPtrW(h, GWL_STYLE, savedStyle and (WS_CAPTION or WS_THICKFRAME).inv())
-            // MONITORINFO: cbSize, rcMonitor, rcWork, dwFlags
             val m = u.MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST) ?: return false
             val info = Memory(40).apply { clear(); setInt(0, 40) }
             u.GetMonitorInfoW(m, info)

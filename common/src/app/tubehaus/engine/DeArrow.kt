@@ -10,24 +10,16 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlin.math.round
 
-/**
- * DeArrow (dearrow.ajay.app, by the people behind SponsorBlock): titles and thumbnails its users chose
- * instead of the clickbait ones. Like SponsorBlock, only the first 4 characters of the video ID's hash
- * are sent; DeArrow answers with every video under that prefix, so it never learns which one you look at.
- */
 object DeArrow {
-    /** what DeArrow's users settled on: a title ("" = keep YouTube's) and the second its thumbnail is cut at */
     data class Brand(val title: String, val timeSec: Double?)
 
     private val NONE = Brand("", null)
     private val brands = Sys.concurrentMap<String, Brand>()
     private val lock = Mutex()
     private val prefixes = HashMap<String, CompletableDeferred<JsonElement?>>()
-    /** a page of 40 cards must not open 40 connections at once */
     private val gate = Semaphore(4)
     private val ID = Regex("[\\w-]{11}")
 
-    /** what is already known about [id] (null: nothing to change, or not asked yet) */
     fun cached(id: String): Brand? = brands[id]?.takeIf { it !== NONE }
 
     suspend fun brand(id: String): Brand? {
@@ -52,17 +44,14 @@ object DeArrow {
         }
         val all = d.await()
         if (all == null) {
-            // no answer (offline, or the card went away while asking): ask again next time
             lock.withLock { if (prefixes[p] === d) prefixes.remove(p) }
             return null
         }
         val b = pick((all as? JsonObject)?.get(id)) ?: NONE
-        // the iPad's map copies itself on each change: past a few thousand videos, ask again instead
         if (brands.size < 4000) brands[id] = b
         return b.takeIf { it !== NONE }
     }
 
-    /** the first title and thumbnail people voted for (or that is locked), unless it is the original */
     fun pick(b: JsonElement?): Brand? {
         val o = b as? JsonObject ?: return null
         fun ok(x: JsonElement) = x.at("locked").bool || (x.at("votes").long ?: -1) >= 0
@@ -73,10 +62,8 @@ object DeArrow {
         return if (title.isNotEmpty() || time != null) Brand(title, time) else null
     }
 
-    /** DeArrow marks a word to keep as written with ">" ("the >iPhone"): that mark is not for showing */
     fun clean(s: String): String = Regex("(^|\\s)>(?=\\S)").replace(s) { it.groupValues[1] }.trim()
 
-    /** the frame DeArrow's server cuts at [sec] seconds (a webp, 1280 wide) */
     fun thumbUrl(id: String, sec: Double): String =
         "https://dearrow-thumb.ajay.app/api/v1/getThumbnail?videoID=$id&time=${round(sec * 1000) / 1000}"
 
@@ -96,7 +83,6 @@ private val K = intArrayOf(
     0x748f82ee, 0x78a5636f, -0x7b3787ec, -0x7338fdf8, -0x6f410006, -0x5baf9315, -0x41065c09, -0x398e870e,
 )
 
-/** SHA-256, small and plain: the platforms have their own, but common code can't reach them */
 internal fun sha256(msg: ByteArray): ByteArray {
     val h = intArrayOf(0x6a09e667, -0x4498517b, 0x3c6ef372, -0x5ab00ac6, 0x510e527f, -0x64fa9774, 0x1f83d9ab, 0x5be0cd19)
     val len = ((msg.size + 9 + 63) / 64) * 64

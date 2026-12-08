@@ -1,11 +1,3 @@
-// Translates stdin into the language given as the only argument with Apple's own translation
-// (macOS 26+, on the Mac, nothing is sent anywhere). The app runs it once per "Translate" click.
-//
-//   echo "hello" | translate-mac ko
-//
-// Exit codes: 0 the translation is on stdout; 2 the text is already in that language;
-// 3 the language can't be told or the pair isn't supported; 4 the pair needs a download in
-// System Settings; 1 anything else (message on stderr).
 import Foundation
 import NaturalLanguage
 import Translation
@@ -28,7 +20,6 @@ if source.languageCode == target.languageCode { fail(2, "already \(found.rawValu
 
 switch await LanguageAvailability().status(from: source, to: target) {
 case .installed: break
-// downloadable: only System Settings (or a SwiftUI window) can fetch the language
 case .supported: fail(4, "\(found.rawValue) → \(CommandLine.arguments[1]) not downloaded")
 default: fail(3, "\(found.rawValue) → \(CommandLine.arguments[1]) not supported")
 }

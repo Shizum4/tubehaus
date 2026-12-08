@@ -2,11 +2,6 @@ package app.tubehaus.engine
 
 import kotlinx.coroutines.CancellationException
 
-/**
- * Return YouTube Dislike (returnyoutubedislikeapi.com): an estimate of a video's dislikes, which
- * YouTube no longer shows, from archived counts and the votes of its extension's users. It is asked
- * with the video's ID (it has no hash prefix lookup like SponsorBlock's).
- */
 object Dislikes {
     data class Votes(val likes: Long, val dislikes: Long)
 

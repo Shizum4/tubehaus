@@ -17,7 +17,6 @@ fun duration(sec: Int): String {
 
 fun durationMs(ms: Long) = duration((ms / 1000).toInt()).ifEmpty { "0:00" }
 
-/** "3 days ago" from epoch seconds. */
 @Patchable
 fun ago(epoch: Long): String {
     if (epoch <= 0) return ""
@@ -33,7 +32,6 @@ fun ago(epoch: Long): String {
     return tr("{n} ${unit}s ago").replace("{n}", n.toString()).let { if (n == 1L) tr("1 $unit ago") else it }
 }
 
-/** "in 3 hours" from epoch seconds in the future */
 fun until(epoch: Long): String {
     val d = epoch - Sys.nowMs() / 1000
     val (n, unit) = when {
@@ -69,7 +67,6 @@ private fun compactEn(n: Long): String = when {
     else -> n.toString()
 }
 
-/** as YouTube writes it in Korean: 1.2천, 3.4만, 48만, 4812만, 2.3억 */
 private fun compactKo(n: Long): String = when {
     n >= 1_000_000_000 -> "${n / 100_000_000}억"
     n >= 100_000_000 -> (oneDecimal(n / 1e8) + "억").replace(".0억", "억")
@@ -79,7 +76,6 @@ private fun compactKo(n: Long): String = when {
     else -> n.toString()
 }
 
-/** as YouTube writes it in Japanese: 1234, 1.2万, 48万, 2.3億 */
 private fun compactJa(n: Long): String = when {
     n >= 1_000_000_000 -> "${n / 100_000_000}億"
     n >= 100_000_000 -> (oneDecimal(n / 1e8) + "億").replace(".0億", "億")
@@ -88,7 +84,6 @@ private fun compactJa(n: Long): String = when {
     else -> n.toString()
 }
 
-/** Spanish and German: a decimal comma and the language's own words, "1,2 Mio.", "12 mil" */
 private fun compactWith(n: Long, b: String, m: String, k: String): String {
     fun f(x: Double, u: String) = oneDecimal(x).removeSuffix(".0").replace('.', ',') + u
     return when {
@@ -99,7 +94,6 @@ private fun compactWith(n: Long, b: String, m: String, k: String): String {
     }
 }
 
-/** Hindi and Bengali count in lakhs (100000) and crores (10000000), with a decimal point: "1.6 লাখ" */
 private fun compactIndic(n: Long, crore: String, lakh: String, k: String): String {
     fun f(x: Double, u: String) = oneDecimal(x).removeSuffix(".0") + u
     return when {
@@ -110,7 +104,6 @@ private fun compactIndic(n: Long, crore: String, lakh: String, k: String): Strin
     }
 }
 
-/** The small grey line under a title: channel · views · when. Calm mode leaves the numbers out. */
 fun Video.subline(calm: Boolean, withAuthor: Boolean = true): String {
     val parts = ArrayList<String>()
     if (withAuthor && author.isNotEmpty()) parts += author
@@ -123,7 +116,6 @@ fun Video.subline(calm: Boolean, withAuthor: Boolean = true): String {
     when {
         live -> parts += tr("LIVE")
         publishedText.isNotEmpty() -> parts += publishedText
-        // a stream or premiere still to come
         publishedAt > Sys.nowMs() / 1000 + 60 -> parts += tr("Scheduled") + " " + until(publishedAt)
         publishedAt > 0 -> parts += ago(publishedAt)
     }

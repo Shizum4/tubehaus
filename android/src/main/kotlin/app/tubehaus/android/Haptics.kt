@@ -9,14 +9,6 @@ import android.os.VibratorManager
 import android.provider.Settings
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 
-/**
- * The app's taps and thumps played on the vibration motor itself. Compose's own path goes through
- * the view's haptic constants, which many phones leave silent (the newer ones such as SEGMENT_TICK
- * or GESTURE_END have no effect on a lot of them), and which the system's "touch vibration" switch
- * mutes entirely. Here each kind is a predefined effect (a tick, a click, a heavy click), played as
- * touch feedback when the system's switch is on and as media vibration when it is off, so it still
- * follows the main vibration switch and battery saver.
- */
 class Haptics(private val context: Context) {
     private val vibrator: Vibrator? by lazy {
         val v = if (Build.VERSION.SDK_INT >= 31) context.getSystemService(VibratorManager::class.java)?.defaultVibrator
@@ -36,7 +28,6 @@ class Haptics(private val context: Context) {
         else -> null
     }
 
-    /** true when it played; false leaves it to the system's own path */
     fun play(t: HapticFeedbackType): Boolean {
         val v = vibrator ?: return false
         if (Build.VERSION.SDK_INT < 26) return false
@@ -59,7 +50,6 @@ class Haptics(private val context: Context) {
                     Kind.Double -> VibrationEffect.EFFECT_DOUBLE_CLICK
                 })
             } else {
-                // Android 8 and 9: no predefined effects, a short pulse of the right strength
                 val (ms, amp) = when (k) { Kind.LightTick -> 8L to 60; Kind.Tick -> 10L to 110; Kind.Click -> 16L to 180; Kind.Heavy -> 28L to 255; Kind.Double -> 18L to 200 }
                 if (k == Kind.Double) VibrationEffect.createWaveform(longArrayOf(0, ms, 70, ms), intArrayOf(0, amp, 0, amp), -1)
                 else VibrationEffect.createOneShot(ms, if (v.hasAmplitudeControl()) amp else VibrationEffect.DEFAULT_AMPLITUDE)

@@ -67,18 +67,10 @@ import androidx.compose.ui.unit.sp
 import app.tubehaus.engine.Sys
 import kotlinx.coroutines.delay
 
-/*
- * The TV: its own screens, made for a remote across the room rather than the tablet layout with a
- * focus frame added. A thin column of icons on the left (it opens with the names when the remote
- * moves onto it), large pictures in rows that slide so the chosen one stays in the same place, and
- * a player that fills the screen and answers the remote's keys the way a TV app does.
- */
 
-/** where the remote's choice sits while a list slides under it: [lead] from the start, or kept between the edges */
 @OptIn(ExperimentalFoundationApi::class)
 internal class TvScroll(private val lead: Float, private val trail: Float, private val pin: Boolean) : BringIntoViewSpec {
     override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float = when {
-        // rows: the chosen card always in the first place, the rest following it
         pin -> offset - lead
         offset < lead -> offset - lead
         offset + size > containerSize - trail -> minOf(offset + size - (containerSize - trail), offset - lead)
@@ -109,11 +101,9 @@ private fun tvTabs(app: AppState): List<TvTab> {
     }
 }
 
-/** the whole app on a TV */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun TvApp(app: AppState) {
-    // a TV is shared: who is watching is asked first, each time the app opens
     val people by app.store.people.state.collectAsState()
     if (!app.whoAsked) { WhoIsWatching(app, people); return }
     val cur = app.current
@@ -131,7 +121,6 @@ fun TvApp(app: AppState) {
     NearbyAsk(app)
     AutoSaveRunner(app)
 
-    // Back: from a page's content to the menu first; on the menu, Home; on Home's menu, once more to leave
     DisposableEffect(Unit) {
         app.tvBack = back@{
             if (app.current is Screen.Watch || app.stack.size > 1) return@back false
@@ -142,9 +131,6 @@ fun TvApp(app: AppState) {
         }
         onDispose { app.tvBack = null }
     }
-    // a new page: the remote's focus goes into it as soon as there is something to stand on (its
-    // items may still be loading), and never stays lost
-    // (picked on the menu: the cursor leaves the menu for the page, even while the page is still empty)
     LaunchedEffect(cur, enter) {
         if (watching) return@LaunchedEffect
         for (i in 0 until 40) {
@@ -158,12 +144,10 @@ fun TvApp(app: AppState) {
     CompositionLocalProvider(LocalBringIntoViewSpec provides remember { TvScroll(160f, 160f, pin = false) }) {
         Box(
             Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).onFocusChanged { anyFocus = it.hasFocus }
-                // a keyboard (the computer's TV layout): Esc is the remote's Back
                 .onKeyEvent { e ->
                     if (e.type != KeyEventType.KeyDown) return@onKeyEvent false
                     when (e.key) {
                         Key.Escape -> app.back()
-                        // a computer moves the focus only with Tab: the arrows do it here, as a remote does on a TV
                         Key.DirectionUp -> desktop && focus.moveFocus(FocusDirection.Up)
                         Key.DirectionDown -> desktop && focus.moveFocus(FocusDirection.Down)
                         Key.DirectionLeft -> desktop && focus.moveFocus(FocusDirection.Left)
@@ -175,7 +159,6 @@ fun TvApp(app: AppState) {
             if (watching) {
                 TvWatch(app)
             } else {
-                // the page, beside the closed menu (the open menu lies over it)
                 Box(
                     Modifier.fillMaxSize().padding(start = RAIL)
                         .focusRequester(content).focusGroup(),
@@ -219,10 +202,8 @@ fun TvApp(app: AppState) {
 
 private val RAIL = 84.dp
 
-/** a menu page: the pages opened before it are dropped, as with the tabs */
 private fun AppState.goRoot(s: Screen) { stack.clear(); stack.add(s) }
 
-/** a page that came from the tablet layout, with a large title above it for the TV */
 @Composable
 private fun TvPage(title: String?, content: @Composable () -> Unit) {
     Column(Modifier.fillMaxSize()) {
@@ -232,10 +213,6 @@ private fun TvPage(title: String?, content: @Composable () -> Unit) {
     }
 }
 
-/**
- * The menu: icons only while the remote is on the page; moving onto it opens it over the page with
- * the names, the open page marked. OK goes there and back into the page.
- */
 @Composable
 private fun TvRail(app: AppState, root: Screen?, req: FocusRequester, open: Boolean, onFocus: (Boolean) -> Unit, toContent: () -> Unit) {
     val width by animateDpAsState(if (open) 248.dp else RAIL, tween(Motion.MEDIUM, easing = Motion.standard))
@@ -259,7 +236,6 @@ private fun TvRail(app: AppState, root: Screen?, req: FocusRequester, open: Bool
             .focusRequester(req)
             .focusGroup(),
     ) {
-        // the open page's item takes the focus when the remote comes onto the menu
         LaunchedEffect(open) {
             if (open) runCatching { if (selected >= 0) pick[selected].requestFocus() else if (selected == -2) settingsReq.requestFocus() }
         }
@@ -269,7 +245,6 @@ private fun TvRail(app: AppState, root: Screen?, req: FocusRequester, open: Bool
                 if (open) Text("Hikari", fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 12.dp))
             }
             Spacer(Modifier.height(16.dp))
-            // the tabs scroll on a short screen (a 720p TV), so Settings under them always stays on it
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                 tabs.forEachIndexed { i, t ->
                     RailItem(t.icon, t.label, i == selected, open, Modifier.focusRequester(pick[i]).let { if (i == 0) it.focusRequester(first) else it }) {
@@ -314,8 +289,6 @@ private fun RailItem(icon: Symbol, label: String, selected: Boolean, open: Boole
 
 
 
-/** "Who's watching?": everyone on this TV as a big round letter, and "Add a person"; OK picks (their PIN first,
- *  if they set one); the one who used it last has the focus */
 @Composable
 internal fun WhoIsWatching(app: AppState, people: People) {
     val first = remember { FocusRequester() }

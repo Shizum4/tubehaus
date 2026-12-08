@@ -42,12 +42,6 @@ import kotlinx.coroutines.withContext
 import kotlin.math.ln
 import kotlin.math.sqrt
 
-/*
- * "This video at a glance": made on this device from the video's captions, nothing is sent anywhere.
- * The words the video keeps coming back to, the few moments that say the most (a tap jumps there),
- * and, for a long video without chapters, chapters of its own that the seek bar then shows.
- * Plain counting (how often a word comes up here and how rarely elsewhere in the video), no AI model.
- */
 
 object Smart {
     data class Moment(val ms: Long, val text: String)
@@ -65,7 +59,6 @@ object Smart {
         "있어요", "있습니다", "합니다", "했어요", "하는", "해서", "하고", "에서", "으로", "그게", "이게", "뭐가", "같은", "같아요",
         "됩니다", "되는", "그럼", "근데", "아니", "네네", "음악", "박수",
     )
-    // a Korean word's last syllable when it is only a particle (은, 는, 이, 가, ...): "영상은" counts as "영상"
     private val PARTICLES = listOf("에서", "으로", "에게", "까지", "부터", "처럼", "은", "는", "이", "가", "을", "를", "에", "의", "로", "도", "와", "과", "만")
 
     private fun words(text: String): List<String> =
@@ -76,8 +69,6 @@ object Smart {
             if (w.length < 2 || w in STOP || (w.first() in 'a'..'z' && w.length < 3)) null else w
         }
 
-    // letters, digits, marks and ' make a word; no Regex \p{..} classes, which the iPhone and iPad's
-    // Kotlin (Kotlin/Native) doesn't have (it crashed there, #67)
     private fun splitWords(s: String): List<String> {
         val out = ArrayList<String>()
         val b = StringBuilder()
@@ -94,7 +85,6 @@ object Smart {
 
     fun analyze(lines: List<Vtt.Line>, lengthMs: Long, wantChapters: Boolean): Result {
         if (lines.size < 8) return Result(emptyList(), emptyList(), emptyList())
-        // the lines joined into short passages: at a sentence's end, or after about 18 seconds
         val wins = ArrayList<Win>()
         var cur: Win? = null
         var lastText = ""
@@ -117,12 +107,10 @@ object Smart {
             for (t in w.terms.toSet()) df[t] = (df[t] ?: 0) + 1
         }
         fun idf(t: String) = ln(1.0 + n / (df[t] ?: 1))
-        // the words: often here, but not in every passage (those are filler)
         val keywords = tf.entries.filter { it.value >= 3 && (df[it.key] ?: 0) < n * 0.6 }
             .sortedByDescending { it.value * idf(it.key) }.map { it.key }.take(8)
         val weight = HashMap<String, Double>()
         for ((t, c) in tf) weight[t] = ln(1.0 + c) * idf(t)
-        // the moments: the passages richest in those words, spread across the video
         val len = lengthMs.takeIf { it > 0 } ?: wins.last().end
         val k = (wins.size / 14).coerceIn(3, 6)
         val gap = len / (k * 1.6)
@@ -136,7 +124,6 @@ object Smart {
             if (picked.none { kotlin.math.abs(it.start - w.start) < gap }) picked += w
         }
         val moments = picked.sortedBy { it.start }.map { Moment(it.start, it.text.toString().let { s -> if (s.length > 160) s.take(157).trimEnd() + "…" else s }) }
-        // chapters: about one every four minutes, each starting at the longest pause near its place
         val chapters = ArrayList<Chapter>()
         if (wantChapters && len >= 6 * 60_000 && wins.size >= 20) {
             val parts = (len / 240_000).toInt().coerceIn(3, 8)
@@ -168,10 +155,8 @@ object Smart {
 
 }
 
-/** results already made, by video */
 private val smartCache = HashMap<String, Smart.Result>()
 
-/** the video's captions as lines, in the language the captions would show (cached with the transcript's) */
 suspend fun captionLines(app: AppState, s: Stream): List<Vtt.Line>? {
     val (cap, to) = app.playback.captionChoice(s) ?: return null
     val url = YouTube.captionUrl(cap, to)
@@ -181,7 +166,6 @@ suspend fun captionLines(app: AppState, s: Stream): List<Vtt.Line>? {
     return r
 }
 
-/** the card under the video: the words, the moments, and the chapters made for it */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SmartCard(app: AppState, v: Video) {
@@ -244,7 +228,6 @@ fun SmartCard(app: AppState, v: Video) {
                     modifier = Modifier.weight(1f).clickable { app.player.seekTo(m.ms); app.player.play() })
             }
         }
-        // the words said in the video: where each place it is said starts
         if (open && lines.isNotEmpty()) {
             OutlinedTextField(
                 find, { find = it }, singleLine = true, label = { Text(tr("Find in this video")) },

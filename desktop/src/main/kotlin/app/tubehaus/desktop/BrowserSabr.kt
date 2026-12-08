@@ -33,12 +33,6 @@ import java.util.Base64
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 
-/**
- * [SabrHost] on a computer: the Edge or Chrome already on it, headless, nothing shown and its own profile
- * (none of the person's sign-ins), with a blank page of ours at https://www.youtube.com/tubehaus-sabr
- * (answered through DevTools, nothing of YouTube's is loaded for it) running common/sabr/sabr-page.js.
- * Started the first time a video needs SABR; without Edge or Chrome there is no SABR on this computer.
- */
 class BrowserSabr(private val profile: File) : SabrHost {
     private var proc: Process? = null
     private var ws: WebSocket? = null
@@ -46,24 +40,16 @@ class BrowserSabr(private val profile: File) : SabrHost {
     private val debug = System.getenv("TUBEHAUS_SABRLOG") != null
     private val ids = AtomicInteger(0)
     private val waiting = ConcurrentHashMap<Int, CompletableDeferred<JsonObject>>()
-    // to the browser on this computer: no proxy, and a DevTools socket that may be quiet for long
     private val http = Net.client.newBuilder().proxy(java.net.Proxy.NO_PROXY).readTimeout(0, java.util.concurrent.TimeUnit.MILLISECONDS).build()
 
-    /** the DevTools port of the browser in use */
     @Volatile private var devPort = 0
 
     init { Runtime.getRuntime().addShutdownHook(Thread { closeBrowser() }) }
 
-    /** the DevTools targets of a browser on [port], or null */
     private fun targets(port: Int): String? = runCatching {
         http.newCall(Request.Builder().url("http://127.0.0.1:$port/json").build()).execute().use { if (it.isSuccessful) it.body!!.string() else null }
     }.getOrNull()
 
-    /**
-     * The browser closed for good, also one this app found already running: a launch's own process
-     * (what destroy() stops) can be gone while the browser it started lives on, and a browser left over
-     * holds the profile, so the next launch hands over to it and quits at once, and SABR never came up.
-     */
     private fun closeBrowser() {
         val port = devPort
         if (port > 0) runCatching {
@@ -84,7 +70,6 @@ class BrowserSabr(private val profile: File) : SabrHost {
     companion object {
         private const val PAGE = "https://www.youtube.com/tubehaus-sabr"
 
-        /** Edge or Chrome (or Chromium), where they install */
         fun browser(): File? {
             val os = System.getProperty("os.name").lowercase()
             val home = System.getProperty("user.home")
@@ -125,7 +110,6 @@ class BrowserSabr(private val profile: File) : SabrHost {
         val p = o["params"]?.jsonObject ?: return
         when (o["method"]?.jsonPrimitive?.content) {
             "Fetch.requestPaused" -> {
-                // our blank page; every other request goes on as it is
                 val id = p["requestId"]?.jsonPrimitive?.content ?: return
                 send("Fetch.fulfillRequest", buildJsonObject {
                     put("requestId", id); put("responseCode", 200)
@@ -153,19 +137,15 @@ class BrowserSabr(private val profile: File) : SabrHost {
         waiting.values.forEach { it.complete(JsonObject(emptyMap())) }; waiting.clear()
     }
 
-    /** the browser and its page, started when first needed and again when it went away */
     private suspend fun ready(): Boolean = lock.withLock {
-        // the DevTools socket, not the launched process: Edge's launcher quits once it has handed off
         if (ws != null) return@withLock true
         drop()
         withContext(Dispatchers.IO) { start() }
     }
 
-    /** the browsers that have this profile open (one left from before a crash): ended */
     private fun endLeftovers() {
         val os = System.getProperty("os.name").lowercase()
         val cmd = if (os.contains("win")) {
-            // as -EncodedCommand: quotes inside a Windows command line don't survive the trip
             val ps = "Get-CimInstance Win32_Process -Filter \"Name='msedge.exe' or Name='chrome.exe'\" | " +
                 "Where-Object { \$_.CommandLine -like '*" + profile.absolutePath.replace("'", "''") + "*' } | ForEach-Object { Stop-Process -Id \$_.ProcessId -Force }"
             listOf("powershell", "-NoProfile", "-EncodedCommand", java.util.Base64.getEncoder().encodeToString(ps.toByteArray(Charsets.UTF_16LE)))
@@ -180,7 +160,6 @@ class BrowserSabr(private val profile: File) : SabrHost {
         val page = resource("sabr-page.js") ?: return false
         val solver = (resource("yt.solver.lib.min.js") ?: return false) + "\n;var meriyah=lib.meriyah,astring=lib.astring;\n" + (resource("yt.solver.core.min.js") ?: return false)
         profile.mkdirs()
-        // a browser left from before (the app was killed) still has this profile: use it, a new one would quit
         val left = runCatching { File(profile, "tubehaus-port").readText().trim().toInt() }.getOrNull()
         val leftList = left?.let { targets(it) }
         if (left != null && leftList != null) {
@@ -188,7 +167,6 @@ class BrowserSabr(private val profile: File) : SabrHost {
             devPort = left
             return attach(leftList, page, solver)
         }
-        // a free port picked here: with --remote-debugging-port=0 (the browser picks) YouTube turns its tokens down
         val free = runCatching { java.net.ServerSocket(0, 1, java.net.InetAddress.getLoopbackAddress()).use { it.localPort } }.getOrNull() ?: return false
         val p = runCatching {
             ProcessBuilder(exe.path, "--headless=new", "--remote-debugging-port=$free", "--user-data-dir=${profile.absolutePath}",
@@ -199,13 +177,11 @@ class BrowserSabr(private val profile: File) : SabrHost {
         var list: String? = null
         for (i in 0 until 100) {
             list = targets(free)
-            // not "|| !p.isAlive": Edge's launcher can hand off to a new browser process and quit while that one comes up
             if (list != null) break
             delay(100)
         }
         if (debug) System.err.println("sabr browser ${exe.name} on $free: " + (if (list == null) "no DevTools (alive ${p.isAlive})" else "up"))
         if (list == null && again) {
-            // it handed over to a browser that still holds the profile and quit: end that one, start again
             proc = null
             endLeftovers()
             delay(500)

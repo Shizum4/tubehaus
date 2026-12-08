@@ -12,13 +12,6 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import kotlin.math.min
 
-/**
- * A tiny HTTP server on 127.0.0.1 between mpv and YouTube. mpv asks for a stream from where it
- * is to the end in one request, and YouTube serves requests like that at a crawl (a second of
- * video took ten); asked in 10 MB ranges it sends at full speed. So mpv talks to this, and this
- * fetches the stream in 10 MB pieces and hands them on as one response. Seeking is just a new
- * request with another start, as mpv already does it.
- */
 object LocalProxy {
     private const val CHUNK = 10L shl 20
 
@@ -32,7 +25,6 @@ object LocalProxy {
         }
     }
 
-    /** the address mpv should open instead of [url] */
     fun wrap(url: String): String {
         val key = Integer.toHexString(url.hashCode()) + Integer.toHexString(url.length)
         urls[key] = url
@@ -56,7 +48,6 @@ object LocalProxy {
     private fun handle(x: HttpExchange) {
         try {
             val url = urls[x.requestURI.path.trimStart('/')] ?: return x.sendResponseHeaders(404, -1)
-            // "bytes=a-" or "bytes=a-b"; none means the whole stream
             val range = x.requestHeaders.getFirst("Range")?.removePrefix("bytes=")?.split('-')
             val from = range?.getOrNull(0)?.toLongOrNull() ?: 0L
             val wantTo = range?.getOrNull(1)?.toLongOrNull()
@@ -68,7 +59,7 @@ object LocalProxy {
             x.responseHeaders.add("Content-Type", piece.header("Content-Type") ?: "application/octet-stream")
             x.responseHeaders.add("Accept-Ranges", "bytes")
             if (range != null && total != null) x.responseHeaders.add("Content-Range", "bytes $from-$end/$total")
-            val length = if (total != null) end - from + 1 else 0L      // 0: length unknown, chunked
+            val length = if (total != null) end - from + 1 else 0L
             if (x.requestMethod == "HEAD") { piece.close(); x.sendResponseHeaders(if (range != null) 206 else 200, -1); return }
             x.sendResponseHeaders(if (range != null) 206 else 200, length)
 
@@ -90,7 +81,6 @@ object LocalProxy {
                 }
             }
         } catch (_: IOException) {
-            // mpv closed the connection (a seek, another quality, the next video): nothing to do
         } finally {
             x.close()
         }

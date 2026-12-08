@@ -1,14 +1,5 @@
 package app.tubehaus.engine
 
-/**
- * Builds a DASH manifest from a player response's adaptive formats, so the player gets
- * adaptive quality switching for free. YouTube's streams are single files with an index
- * (SegmentBase: the init segment and the sidx/cues byte ranges), which is exactly what the
- * on-demand DASH profile describes.
- *
- * [codecs] limits the video to the codec families this device decodes well, best first;
- * [plays] leaves out sizes its decoder can't take (some TVs freeze on 8K rather than fail).
- */
 object Dash {
     fun manifest(s: Stream, codecs: List<String>, maxHeight: Int = Int.MAX_VALUE, plays: (Format) -> Boolean = { true }): String {
         val usable = s.video.filter { it.indexRange != null && plays(it) }.ifEmpty { s.video.filter { it.indexRange != null }.sortedBy { it.height }.take(1) }
@@ -31,7 +22,6 @@ object Dash {
             }
             sb.append("</AdaptationSet>")
         }
-        // one adaptation set per container and audio language, so the player can pick a dub
         for ((key, list) in audio.groupBy { it.mime to (it.audioTrack ?: "") }) {
             val (mime, track) = key
             val lang = track.substringBefore('.').takeIf { it.isNotEmpty() }

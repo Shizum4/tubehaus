@@ -1,11 +1,6 @@
-// macOS Control Center and the media keys for TubeHaus: what plays (title, artist, cover, position)
-// and its buttons. Built by Gradle into the jar as /nowplaying/libnowplaying.dylib and loaded into
-// the app's own process through JNA (MacMediaControls.kt), so Control Center names TubeHaus.
-// A helper process wouldn't do: Now Playing belongs to the process that sets it.
 import AppKit
 import MediaPlayer
 
-/// a button pressed: 1 play, 2 pause, 3 play/pause, 4 next, 5 previous, 6 go to [seconds]
 public typealias Command = @convention(c) (Int32, Double) -> Void
 
 private var handler: Command?
@@ -40,7 +35,6 @@ public func npStart(_ cb: Command) {
     }
 }
 
-/// what plays now; [rate] 0 is paused; [art] the cover's address ("" none), fetched here once per address
 @_cdecl("np_show")
 public func npShow(_ title: UnsafePointer<CChar>, _ artist: UnsafePointer<CChar>, _ duration: Double,
                    _ elapsed: Double, _ rate: Double, _ art: UnsafePointer<CChar>) {
@@ -57,12 +51,10 @@ public func npShow(_ title: UnsafePointer<CChar>, _ artist: UnsafePointer<CChar>
         if let w = artwork { info[MPMediaItemPropertyArtwork] = w }
         let c = MPNowPlayingInfoCenter.default()
         c.nowPlayingInfo = info
-        // macOS shows the app in Control Center by this state, not by the info alone
         c.playbackState = rate > 0 ? .playing : .paused
     }
 }
 
-/// nothing plays: gone from Control Center
 @_cdecl("np_clear")
 public func npClear() {
     onMain {

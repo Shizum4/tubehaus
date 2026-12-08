@@ -19,12 +19,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-// The look of the TubeHaus web app 1.0 (web/y/app.css, "Flow look"): one calm background, soft grey
-// boxes instead of lines, big round corners, pill buttons and tabs, a soft teal for "you are here",
-// bolder titles, and the Pretendard font.
 val Red = Color(0xFFFF0033)
 val Blue = Color(0xFFA1491F)
-/** the TubeHaus teal (the house in the logo); on a TV it marks what the remote has selected */
 val Teal = Color(0xFF2DD4BF)
 
 data class AccentOption(val id: String, val label: String, val light: Color, val dark: Color)
@@ -44,11 +40,8 @@ val accent: Color
 val accentSoft: Color
     @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.secondary.copy(alpha = 0.18f)
 
-/** Settings → Design: 0 classic, 1 cards, 2 glass, 3 TubeHaus 1.5 */
 val LocalLook = androidx.compose.runtime.compositionLocalOf { 0 }
 
-// the cards look: violet-tinted greys; the glass look: lavender behind the see-through cards. The
-// containers stay opaque (menus, sheets and dialogs are drawn with them); only the cards are see-through
 private val cardsDark by lazy { dark.copy(
     background = Color(0xFF141218), surface = Color(0xFF141218), surfaceContainerLowest = Color(0xFF141218),
     surfaceContainerLow = Color(0xFF1B1922), surfaceContainer = Color(0xFF211E29), surfaceContainerHigh = Color(0xFF2B2734),
@@ -61,8 +54,6 @@ private val cardsLight by lazy { light.copy(
     surfaceContainerHighest = Color(0xFFE4DEEE), surfaceVariant = Color(0xFFECE6F4), onSurfaceVariant = Color(0xFF5E5869),
     outline = Color(0xFFE4DEEE), outlineVariant = Color(0xFFE4DEEE), secondaryContainer = Color(0x296750A4),
 ) }
-// TubeHaus 1.5: YouTube's own greys, a near-black night (dark) or plain white (light), with YouTube's
-// blue for "you are here" (it was a blue-tinted night with periwinkle, which looked unlike YouTube)
 private val auroraDark by lazy { dark.copy(
     background = Color(0xFF171413), surface = Color(0xFF171413), surfaceContainerLowest = Color(0xFF171413),
     surfaceContainerLow = Color(0xFF201B19), surfaceContainer = Color(0xFF1E1E1E), surfaceContainerHigh = Color(0xFF302723),
@@ -87,9 +78,6 @@ private val glassLight by lazy { cardsLight.copy(
     outline = Color(0xFFD9D4E6), outlineVariant = Color(0xFFD9D4E6),
 ) }
 
-// surfaceVariant: chips, pills, picture placeholders (--chip); surfaceContainer: the boxes that hold
-// rows, settings and descriptions (--box); surfaceContainerHigh: what sits on a box, such as the circle
-// behind a row's icon (--box2); secondaryContainer: the pill behind the open tab (--acc-soft)
 private val light = lightColorScheme(
     primary = Color(0xFF171413), onPrimary = Color.White,
     secondary = Blue, onSecondary = Color.White,
@@ -114,7 +102,6 @@ private val dark = darkColorScheme(
     outline = Color(0xFF2A2C30), outlineVariant = Color(0xFF2A2C30), error = Color(0xFFFF4E45),
 )
 
-/** dark with pure black behind everything: the pixels of an AMOLED screen switch off */
 private val black by lazy {
     dark.copy(
         background = Color.Black, surface = Color.Black, surfaceContainerLowest = Color.Black, surfaceContainerLow = Color(0xFF0B0B0C),
@@ -122,7 +109,6 @@ private val black by lazy {
     )
 }
 
-/** YouTube's type: Roboto at its sizes (titles 14 to 20sp in medium and bold, details 12sp), no tightening */
 private fun type(f: FontFamily?): Typography {
     val d = Typography()
     fun TextStyle.f() = if (f != null) copy(fontFamily = f) else this
@@ -145,7 +131,6 @@ private fun type(f: FontFamily?): Typography {
     )
 }
 
-/** rounder everything: menus 16, cards 18, sheets and dialogs 24 */
 private val shapes = Shapes(
     extraSmall = RoundedCornerShape(12.dp),
     small = RoundedCornerShape(14.dp),
@@ -154,10 +139,6 @@ private val shapes = Shapes(
     extraLarge = RoundedCornerShape(24.dp),
 )
 
-/**
- * How things move (the Material 3 motion tokens): short for presses and small things, medium for
- * pages, long for big surfaces. Pages arrive on the emphasized curve: quick out, a soft landing.
- */
 object Motion {
     const val SHORT = 150
     const val MEDIUM = 250
@@ -165,18 +146,14 @@ object Motion {
     val standard = CubicBezierEasing(0.2f, 0f, 0f, 1f)
     val emphasizedIn = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f)
     val emphasizedOut = CubicBezierEasing(0.3f, 0f, 0.8f, 0.15f)
-    /** the web's --e-out: things that arrive (pages, cards) */
     val out = CubicBezierEasing(0.2f, 0.8f, 0.2f, 1f)
 }
 
 @Composable
 fun TubeTheme(mode: Int, wallpaper: ((Boolean) -> ColorScheme?)? = null, font: FontFamily? = null, look: Int = 0, night: Int = 2, accentName: String = "ember", content: @Composable () -> Unit) {
-    // 0 follow the system, 1 light, 2 dark, 3 black (pure black for AMOLED screens),
-    // 4 the wallpaper's colours (Material You, Android 12+), light or dark with the system
     val darkOn = when (mode) { 1 -> false; 2, 3 -> true; else -> isSystemInDarkTheme() }
     val scheme = when {
         mode == 3 -> black
-        // following the system, its dark side can be the black one (#78)
         mode == 0 && darkOn && night == 3 -> black
         mode == 4 -> wallpaper?.invoke(darkOn) ?: if (darkOn) dark else light
         look == 1 -> if (darkOn) cardsDark else cardsLight

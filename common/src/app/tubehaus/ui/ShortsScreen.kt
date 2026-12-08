@@ -74,15 +74,15 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-/**
- * Shorts, one after another. The Shorts engine learns from every one: swiping away early,
- * watching to the end, watching it loop, liking - and picks the next ones from your
- * subscriptions, channels and words you like, and a share of popular ones to find new things.
- *
- * The streams of the next two (and the last one) are fetched ahead, so a swipe plays at once.
- * Touch: swipe, tap to pause, double-tap to like. Mouse and keyboard: the wheel, the arrow
- * buttons or the up/down keys move between them.
- */
+
+
+
+
+
+
+
+
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ShortsScreen(app: AppState) {
@@ -91,7 +91,6 @@ fun ShortsScreen(app: AppState) {
     var loading by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val player = app.player
-    // the Shorts watched to the end or liked, newest first: what YouTube's Shorts list goes on from
     val seeds = remember { mutableStateListOf<String>() }
     suspend fun more() {
         if (loading) return
@@ -114,10 +113,8 @@ fun ShortsScreen(app: AppState) {
     var current by remember { mutableStateOf<Video?>(null) }
     var watchStart by remember { mutableStateOf(0L) }
 
-    /** one fetch per Short, shared by whoever asks first */
     suspend fun streamOf(id: String): Stream {
         streams[id]?.let { return it }
-        // a failed fetch comes back as a Result: it must not cancel the screen's other work
         val d = fetching.getOrPut(id) { scope.async { runCatching { YouTube.stream(id) } } }
         return try { d.await().getOrThrow().also { streams[id] = it } } finally { fetching.remove(id) }
     }
@@ -133,10 +130,8 @@ fun ShortsScreen(app: AppState) {
         val s = streams[v.id] ?: return
         val st = player.state.value
         if (st.videoId != v.id) return
-        // time actually spent on it, which counts the loops
         val spent = (Sys.nowMs() - watchStart) / 1000.0
         val liked = app.store.inList("likes", v.id)
-        // (one from YouTube's Shorts list comes without its title: the stream has it)
         Learn.learn(
             app.store, v.copy(title = v.title.ifEmpty { s.title }, channelId = s.channelId, author = s.author), s.keywords, spent, s.lengthSec.toDouble().coerceAtLeast(1.0),
             liked = liked, disliked = app.store.inList("dislikes", v.id), short = true,
@@ -150,7 +145,6 @@ fun ShortsScreen(app: AppState) {
     }
 
     LaunchedEffect(pager) {
-        // the page and the Short on it: the first Short arrives after the pager exists
         snapshotFlow { pager.currentPage to list.getOrNull(pager.currentPage) }.collect { (page, got) ->
             val v = got ?: return@collect
             if (current?.id == v.id) return@collect
@@ -166,7 +160,6 @@ fun ShortsScreen(app: AppState) {
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) { if (current?.id == v.id) current = null; throw e }
                 app.toast(if ((e as? YtError)?.kind == YtError.Kind.LOGIN) tr(BOT_CHECK) else e.message ?: tr("This video can't be played"))
-                // one that can't be played is skipped
                 if ((e as? YtError)?.kind != YtError.Kind.LOGIN) {
                     delay(1200)
                     if (current?.id == v.id) go(1)
@@ -198,7 +191,6 @@ fun ShortsScreen(app: AppState) {
                 ShortPage(app, v, streams[v.id], active = current?.id == v.id)
             }
         }
-        // the desktop's way through them, beside the Short
         if (!app.platform.touch && list.isNotEmpty()) {
             Column(Modifier.align(Alignment.CenterEnd).padding(end = 24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 RoundAction(Sym.KeyboardArrowUp.fill, tr("Previous")) { go(-1) }
@@ -208,7 +200,6 @@ fun ShortsScreen(app: AppState) {
     }
 }
 
-/** One wheel notch is one Short (a free-scrolling pager would stop between two). */
 @OptIn(ExperimentalFoundationApi::class)
 private fun Modifier.wheelPages(pager: PagerState, scope: CoroutineScope): Modifier = pointerInput(pager) {
     var last = 0L
@@ -235,26 +226,19 @@ private fun ShortPage(app: AppState, v: Video, s: Stream?, active: Boolean) {
     val full = s?.asVideo() ?: v
     val liked = lib.likes.any { it.id == v.id }
     val disliked = v.id in lib.dislikes
-    // a double tap's hearts, each where the finger was (a quick run of taps sends one each)
     val hearts = remember { mutableStateListOf<Pair<Int, Offset>>() }
     var heartNo by remember { mutableIntStateOf(0) }
-    // held down: twice the speed until let go
     var fast by remember { mutableStateOf(false) }
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     val mine = active && st.videoId == v.id
-    // the comments come with the watch page's details, asked for when the button is pressed
     var comments by remember { mutableStateOf(false) }
     var info by remember(v.id) { mutableStateOf<Details?>(null) }
     LaunchedEffect(comments) { if (comments && info == null) info = runCatching { YouTube.details(v.id) }.getOrNull() ?: Details() }
 
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Box(
-            // a phone: the whole screen, as YouTube (9:16 by the height was wider than a phone and cut off
-            // the buttons and the title); wider screens: 9:16 in the middle
             (if (LocalCompact.current) Modifier.fillMaxSize() else Modifier.fillMaxHeight().aspectRatio(9f / 16f, matchHeightConstraintsFirst = true))
                 .pointerInput(v.id) {
-                    // YouTube's double-tap like: it only ever likes, never unlikes; taps right after
-                    // it send more hearts
                     var runUntil = 0L
                     fun like(at: Offset, t: Long) {
                         if (!app.store.inList("likes", v.id)) app.store.setInList("likes", full, true)
@@ -298,7 +282,6 @@ private fun ShortPage(app: AppState, v: Video, s: Stream?, active: Boolean) {
         ) {
             if (!app.store.settings.value.hideThumbs) Img(v.thumb, Modifier.fillMaxSize())
             if (mine) player.View(Modifier.fillMaxSize())
-            // paused: a play sign that pops in (and shrinks away when it plays again)
             AnimatedVisibility(mine && !st.playing && !st.buffering, Modifier.align(Alignment.Center),
                 enter = fadeIn(tween(Motion.SHORT)) + scaleIn(spring(dampingRatio = 0.55f, stiffness = 600f), initialScale = 1.4f),
                 exit = fadeOut(tween(Motion.SHORT)) + scaleOut(tween(Motion.SHORT), targetScale = 0.8f)) {
@@ -314,8 +297,6 @@ private fun ShortPage(app: AppState, v: Video, s: Stream?, active: Boolean) {
                 Text("2x  ▸▸", color = Color.White, fontWeight = FontWeight.Bold,
                     modifier = Modifier.background(Color(0x99000000), androidx.compose.foundation.shape.RoundedCornerShape(50)).padding(horizontal = 14.dp, vertical = 6.dp))
             }
-            // the bottom: channel, title, and a seek bar you can drag
-            // a soft shade up from the bottom, as YouTube's, so the white words read on any picture
             Column(Modifier.align(Alignment.BottomStart).fillMaxWidth()
                 .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.Transparent, Color(0x99000000))))
                 .padding(start = 14.dp, end = 14.dp, top = 40.dp, bottom = 6.dp)) {
@@ -336,7 +317,6 @@ private fun ShortPage(app: AppState, v: Video, s: Stream?, active: Boolean) {
                     )
                 }
             }
-            // the buttons down the right, near the bottom, each with its word under it, as on YouTube
             Column(Modifier.align(Alignment.BottomEnd).padding(end = 8.dp, bottom = 96.dp), verticalArrangement = Arrangement.spacedBy(14.dp),
                 horizontalAlignment = Alignment.CenterHorizontally) {
                 RoundAction(if (liked) Sym.ThumbUp.fill else Sym.ThumbUp.outline, tr("Like"), on = liked) { app.store.setInList("likes", full, !liked) }
@@ -361,7 +341,6 @@ private fun ShortPage(app: AppState, v: Video, s: Stream?, active: Boolean) {
 
 @Composable
 private fun RoundAction(icon: ImageVector, label: String, on: Boolean = false, onClick: () -> Unit) {
-    // turned on: the button gives a little bounce, as YouTube's like does
     val pop = remember { Animatable(1f) }
     var was by remember { mutableStateOf(on) }
     LaunchedEffect(on) {
@@ -377,7 +356,7 @@ private fun RoundAction(icon: ImageVector, label: String, on: Boolean = false, o
     }
 }
 
-/** one heart of a double-tap like: pops up where the finger was, tilted a little, then floats up and fades */
+
 @Composable
 private fun Heart(at: Offset, n: Int, done: () -> Unit) {
     val t = remember { Animatable(0f) }
@@ -387,7 +366,6 @@ private fun Heart(at: Offset, n: Int, done: () -> Unit) {
     val half = with(d) { 48.dp.toPx() }
     Icon(Sym.Favorite.fill, null, tint = Red, modifier = Modifier.size(96.dp).graphicsLayer {
         val p = t.value
-        // in: a spring-like overshoot in the first quarter; out: up and away
         val grow = if (p < 0.25f) { val q = p / 0.25f; 0.4f + 0.8f * q - 0.2f * q * q } else 1f + (p - 0.25f) * 0.25f
         scaleX = grow; scaleY = grow
         rotationZ = tilt

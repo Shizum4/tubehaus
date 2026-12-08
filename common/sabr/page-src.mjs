@@ -1,35 +1,22 @@
-// TubeHaus SABR in a browser page whose origin is https://www.youtube.com (a hidden WebView on Android, Edge or
-// Chrome on a computer, WKWebView on an iPad): the page's own fetch talks to YouTube and its video servers as
-// YouTube's web player does, and BotGuard runs in a real browser engine. Bundled into common/sabr/sabr-page.js
-// with googlevideo and bgutils-js (MIT); yt-dlp's EJS solver (common/ejs) is loaded into the same page first.
-//
-// The same code also runs without a browser (globalThis.__thQjs): in QuickJS inside the app, with jsdom as the
-// document (common/sabr/lite, built into common/sabr/sabr-lite.js). The differences are marked where they are.
-//
-// The app calls window.__thSabr.*; pieces go back through the host's bridge function `__thHost(json)`:
-//   {t:"piece", run, at, init, ms, data(base64)}   one SABR piece and its place in YouTube's file
-//   {t:"end", run, bad, error}                      a fetch is over (bad: YouTube turned its token down)
 import { BotGuardClient } from "bgutils-js/botguard";
 import { WebPoMinter } from "bgutils-js/webpo";
 import { getHeaders, buildURL, parseLooseJSON } from "bgutils-js/utils";
 import { SabrStream } from "googlevideo/sabr-stream";
 import { buildSabrFormat } from "googlevideo/utils";
 
-const send = (o) => { try { window.__thHost(JSON.stringify(o)); } catch (e) { /* host gone */ } };
-const sessions = new Map();     // video id -> {at, d, sabrUrl, ustreamer, ver}
-const runs = new Map();         // run id -> {stream, allow, gate}
-const allows = new Map(), stopped = new Set();   // what the app said before a run had started
+const send = (o) => { try { window.__thHost(JSON.stringify(o)); } catch (e) {  } };
+const sessions = new Map();
+const runs = new Map();
+const allows = new Map(), stopped = new Set();
 let minter = null, minting = null;
 
 async function makeMinter() {
   const html = await (await fetch("/", { credentials: "omit" })).text();
-  // BotGuard's program reads the page's config (EVENT_ID): YouTube's home page config, as on YouTube's own pages
   const cfg = html.match(/ytcfg\.set\(({.+?})\);/s)?.[1];
   if (cfg) { window.yt = window.yt || {}; window.yt.config_ = Object.assign(window.yt.config_ || {}, JSON.parse(cfg)); }
   const at = html.match(/window\.ytAtN\(\s*({[\s\S]*?})\s*\)/);
   if (!at) throw new Error("no BotGuard challenge on YouTube's home page");
   const ch = parseLooseJSON(at[1]).R.bgChallenge;
-  // the interpreter as a <script> (as YouTube's page loads it: a fetch of it is refused, it has no CORS headers)
   if (globalThis.__thQjs) { if (!globalThis[ch.globalName]) (0, eval)(await (await fetch("https:" + ch.interpreterUrl.privateDoNotAccessOrElseTrustedResourceUrlWrappedValue)).text()); }
   else if (!window[ch.globalName]) await new Promise((ok, no) => {
     const el = document.createElement("script");
@@ -48,27 +35,22 @@ async function makeMinter() {
 }
 async function getMinter() {
   if (minter && Date.now() - minter.at < minter.ttl * 0.8) return minter;
-  // without a browser BotGuard's answer is turned down about half the time: a new challenge, up to 5 times
   const tries = async () => { for (let i = 0; ; i++) { try { return await makeMinter(); } catch (e) { if (!globalThis.__thQjs || i >= 4) throw e; } } };
   minting ??= tries().then((m) => (minter = m)).finally(() => { minting = null; });
   return minting;
 }
 function turnedDown(m) { if (minter === m) minter = null; }
 
-// n of the streaming address, by yt-dlp's solver in a Web Worker: it runs YouTube's player script, which in the
-// page itself would act on the page (it navigates away). The app hands its code in with setSolver().
 let solverSrc = null, worker = null, wid = 0;
 const pending = new Map();
 let solverFn = null;
 function jsc(input) {
-  // no browser (QuickJS): the solver in its own function scope, nothing of a page to navigate away
   if (globalThis.__thQjs) {
     if (!solverFn) { if (!solverSrc) throw new Error("no solver"); solverFn = new Function(solverSrc + "\n;return jsc;")(); }
     return new Promise((ok) => setTimeout(() => ok(solverFn(input)), 0));
   }
   if (!worker) {
     if (!solverSrc) throw new Error("no solver");
-    // the worker too keeps the last player compiled: an n is then a call, not the whole player compiled again
     const src = solverSrc + "\n;var thLast=null,thN=null;function thSolve(i){if(i&&i.type==='preprocessed'&&i.requests.length===1&&i.requests[0].type==='n'){" +
       "if(thLast!==i.preprocessed_player){var r={n:null,sig:null};Function('_result',i.preprocessed_player)(r);thLast=i.preprocessed_player;thN=r.n}" +
       "if(thN){var d={};for(var c of i.requests[0].challenges)d[c]=thN(c);return{type:'result',responses:[{type:'result',data:d}]}}}return jsc(i)}" +
@@ -93,7 +75,6 @@ async function solveWith(url, jsUrl) {
   const u = new URL(url), n = u.searchParams.get("n");
   if (!n) return url;
   let pre = players.get(jsUrl);
-  // without a browser this takes seconds (QuickJS): the host may keep it on disk, per player version
   const key = "player-" + ((jsUrl || "").match(/\/s\/player\/(\w+)\//)?.[1] || "") + "-" + (jsUrl || "").replace(/\W+/g, "_").slice(-40);
   if (!pre && globalThis.__cacheGet) pre = __cacheGet(key) || null;
   if (!pre) {
@@ -105,8 +86,6 @@ async function solveWith(url, jsUrl) {
     players.set(jsUrl, pre);
     if (players.size > 3) players.delete(players.keys().next().value);
   }
-  // the solver compiles the whole preprocessed player for every n (over a second in QuickJS): compiled once per player
-  // version here, an n is then a call (milliseconds), as on YouTube's own page
   let ans;
   if (globalThis.__thQjs) {
     let f = nFns.get(pre);
@@ -122,8 +101,6 @@ async function solveWith(url, jsUrl) {
   u.searchParams.set("n", ans);
   return u.toString();
 }
-// the TV player first: since 2026-11 YouTube's main web player can't be solved outside a browser
-// (yt-dlp too: "a.addOnDisposeCallback is not a function"), its TV player still can; then the page's own
 async function solveN(url, jsUrl) {
   const id = (jsUrl || "").match(/\/s\/player\/(\w+)\//)?.[1];
   if (!id) return await solveWith(url, jsUrl);
@@ -154,7 +131,6 @@ async function session(vid, hl, gl) {
   return out;
 }
 
-// the system the web player says it runs on, as YouTube's own does: from the browser's user agent
 function osOf(ua) {
   let m;
   if ((m = ua.match(/Windows NT ([\d.]+)/))) return { osName: "Windows", osVersion: m[1] };
@@ -179,7 +155,6 @@ function sendPiece(o, u8) {
 const b64 = (u8) => { let s = ""; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); };
 
 window.__thSabr = {
-  /** the watch page's player answer (JSON text), with its caption addresses already carrying a token */
   async prepare(vid, hl, gl) {
     const s = await session(vid, hl, gl);
     const d = structuredClone(s.d);
@@ -187,7 +162,6 @@ window.__thSabr = {
     getMinter().catch(() => {});
     return JSON.stringify(d);
   },
-  /** a caption file whose address wants a token: its text, or "" */
   async caption(vid, url) {
     const ver = sessions.get(vid)?.ver || "2.20261119.01.00";
     for (let i = 0; i < 4; i++) {
@@ -201,7 +175,6 @@ window.__thSabr = {
     }
     return "";
   },
-  /** starts fetch [run]: format [index] of the video's adaptiveFormats from [startMs]; pieces go to the host */
   start(run, vid, index, startMs) {
     let r = null;
     (async () => {
@@ -219,7 +192,6 @@ window.__thSabr = {
         clientInfo: { clientName: 1, clientVersion: s.ver, ...(globalThis.__thQjs ? { osName: "Windows", osVersion: "10.0" } : osOf(navigator.userAgent)) },
         poToken: await m.m.mintAsWebsafeString(vid),
         callbacks: { onMintPoToken: async () => (await getMinter()).m.mint(vid) },
-        // as YouTube's own player sends it: a plain-text body (no CORS preflight), no headers a page may not set
         fetchFunction: (u, o = {}) => fetch(u, globalThis.__thQjs ? o : { ...o, headers: { "content-type": "text/plain;charset=UTF-8", accept: "application/vnd.yt-ump" }, credentials: "omit" }),
       });
       r = { stream, allow: allows.get(run) ?? Infinity, gate: null, bad: false };
@@ -230,7 +202,6 @@ window.__thSabr = {
       stream.on("streamProtectionStatusUpdate", (p) => {
         send({ t: "log", run, msg: "protection " + p.status });
         if (first) { first = false; if (p.status === 1) m.good = true; }
-        // without a browser a minter YouTube does not take at once is no good: a new one for the next fetch
         if (globalThis.__thQjs && p.status !== 1 && !m.good) { r.bad = true; turnedDown(m); stream.abort().catch(() => {}); return; }
         if (p.status === 1) m.good = true;
         refused = p.status === 3 ? refused + 1 : 0;
@@ -251,7 +222,6 @@ window.__thSabr = {
       const rd = mine.getReader();
       let head = 0;
       for (;;) {
-        // the app says how far it wants this fetch to go (it waits for its players)
         while (head > r.allow && runs.get(run) === r) await new Promise((ok) => { r.gate = ok; setTimeout(ok, 10e3); });
         if (runs.get(run) !== r) break;
         const { done, value } = await rd.read();
@@ -270,9 +240,6 @@ window.__thSabr = {
     })().catch((e) => { runs.delete(run); send({ t: "end", run, bad: !!r?.bad, error: r?.bad ? undefined : String(e?.message || e).slice(0, 200) }); });
     return "ok";
   },
-  /** a live stream: one conversation for picture (format [index]) and sound together near the live edge (a
-   *  picture-only live conversation gets the same sound segment for ever). Picture pieces go as run [runV], sound
-   *  as [runA], each {at: segment number, ms: its start time, init}. stop(runV) ends both. */
   liveStart(runV, runA, vid, index) {
     let r = null;
     (async () => {
@@ -292,7 +259,6 @@ window.__thSabr = {
         clientInfo: { clientName: 1, clientVersion: s.ver, ...(globalThis.__thQjs ? { osName: "Windows", osVersion: "10.0" } : osOf(navigator.userAgent)) },
         poToken: await m.m.mintAsWebsafeString(vid),
         callbacks: { onMintPoToken: async () => (await getMinter()).m.mint(vid) },
-        // at the live edge the library asks again at once: at most one request a second
         fetchFunction: async (u, o = {}) => {
           const gap = 1000 - (Date.now() - last);
           if (gap > 0) await new Promise((ok) => setTimeout(ok, gap));
@@ -351,10 +317,8 @@ window.__thSabr = {
     });
     return "ok";
   },
-  /** the app wants fetch [run] to go up to byte [n] for now */
   allow(run, n) { const r = runs.get(run); if (r) { r.allow = n; r.gate?.(); } else allows.set(run, n); return "ok"; },
   stop(run) { const r = runs.get(run); allows.delete(run); if (r) { runs.delete(run); r.gate?.(); r.stream.abort().catch(() => {}); } else { stopped.add(run); if (stopped.size > 200) stopped.delete(stopped.values().next().value); } return "ok"; },
-  /** yt-dlp's solver (lib, then core) as one text, from the app's copy of common/ejs */
   setSolver(src) { solverSrc = src; solverFn = null; worker?.terminate(); worker = null; return "ok"; },
   ready() { return solverSrc ? "ok" : "no solver"; },
 };

@@ -1,25 +1,17 @@
 package app.tubehaus.engine
 
-/**
- * A format's table of contents, from the first SABR piece of it: YouTube sends the header and the index together
- * (an mp4 sidx box, a WebM Cues element), so where every segment starts, in bytes and in time, is known exactly.
- * A byte a player asks for is then a segment, and a segment a time to ask SABR from: nothing is guessed.
- */
 class SabrIndex(val offsets: LongArray, val startsMs: LongArray) {
     val size get() = offsets.size
 
-    /** the segment holding byte [n] (-1 before the first) */
     fun segmentAt(n: Long): Int {
         var lo = 0; var hi = offsets.size - 1; var ans = -1
         while (lo <= hi) { val m = (lo + hi) ushr 1; if (offsets[m] <= n) { ans = m; lo = m + 1 } else hi = m - 1 }
         return ans
     }
 
-    /** the start time of the segment holding byte [n] */
     fun timeOf(n: Long): Long = segmentAt(n).let { if (it < 0) 0 else startsMs[it] }
 
     companion object {
-        /** the index in [head] (the header piece, from byte 0); null when it has none this reads */
         fun parse(head: ByteArray): SabrIndex? = runCatching { mp4(head) ?: webm(head) }.getOrNull()?.takeIf { it.size > 0 }
 
         private fun u32(b: ByteArray, p: Int): Long = ((b[p].toLong() and 0xff) shl 24) or ((b[p + 1].toLong() and 0xff) shl 16) or
@@ -34,7 +26,7 @@ class SabrIndex(val offsets: LongArray, val startsMs: LongArray) {
                 if (type == "sidx") {
                     var p = o + 8
                     val version = b[p].toInt(); p += 4
-                    p += 4                                   // reference id
+                    p += 4
                     val scale = u32(b, p); p += 4
                     val first: Long
                     var t: Long
@@ -42,7 +34,7 @@ class SabrIndex(val offsets: LongArray, val startsMs: LongArray) {
                     else { t = (u32(b, p) shl 32) or u32(b, p + 4); first = (u32(b, p + 8) shl 32) or u32(b, p + 12); p += 16 }
                     p += 2
                     val n = ((b[p].toInt() and 0xff) shl 8) or (b[p + 1].toInt() and 0xff); p += 2
-                    var at = o + size + first                // offsets count from the end of the sidx box
+                    var at = o + size + first
                     val offs = LongArray(n); val ms = LongArray(n)
                     for (i in 0 until n) {
                         val ref = u32(b, p) and 0x7fffffff; val dur = u32(b, p + 4); p += 12
@@ -56,7 +48,6 @@ class SabrIndex(val offsets: LongArray, val startsMs: LongArray) {
             return null
         }
 
-        // ---------------------------------------------------------------- WebM (EBML)
 
         private class El(val id: Long, val data: Int, val end: Int)
 

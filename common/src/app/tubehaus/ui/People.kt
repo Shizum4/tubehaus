@@ -1,4 +1,4 @@
-// The people on one device: adding someone, and the PIN asked before switching to a person who set one
+
 package app.tubehaus.ui
 
 import app.tubehaus.data.ViewerProfile
@@ -38,13 +38,12 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import app.tubehaus.data.Store
 
-/** a person's name as shown ("" is the first person) */
+
 fun personLabel(app: AppState, entry: String): String {
     val p = app.store.people.value
     return if (entry.isEmpty()) p.firstName.ifEmpty { tr("First person") } else Store.personName(entry)
 }
 
-/** switches to [id], asking for their PIN first when they set one; [done] after it switched */
 @Composable
 fun PersonSwitch(app: AppState, id: String?, cancel: () -> Unit, done: () -> Unit = {}) {
     if (id == null) return
@@ -58,7 +57,7 @@ fun PersonSwitch(app: AppState, id: String?, cancel: () -> Unit, done: () -> Uni
     }
 }
 
-/** four to eight digits; [check] says whether it was right (wrong: the box empties and says so) */
+
 @Composable
 fun PinDialog(app: AppState, title: String, cancel: () -> Unit, check: (String) -> Boolean) {
     var pin by remember { mutableStateOf("") }
@@ -82,7 +81,7 @@ fun PinDialog(app: AppState, title: String, cancel: () -> Unit, check: (String) 
     )
 }
 
-/** a new PIN for the person using the app now, typed twice; or none, which takes theirs away */
+
 @Composable
 fun SetPinDialog(app: AppState, close: () -> Unit) {
     var pin by remember { mutableStateOf("") }
@@ -118,7 +117,7 @@ fun SetPinDialog(app: AppState, close: () -> Unit) {
     )
 }
 
-/** a name for someone new; the first time, a name for the person whose library is here already too */
+
 @Composable
 fun AddPersonDialog(app: AppState, close: () -> Unit) {
     val p = app.store.people.value

@@ -1,6 +1,3 @@
-# TubeHaus as a snap (Ubuntu App Center): the desktop app as Gradle builds it (its own Java runtime
-# inside, put in packaging/snap/app by CI, see .github/workflows/snap.yml) and Ubuntu's libmpv.
-# The menu entry and icon are in snap/gui.
 name: tubehaus
 title: TubeHaus
 version: '1.0.6'
@@ -34,15 +31,14 @@ apps:
     extensions: [gnome]
     plugs:
       - network
-      - network-bind      # the local web page a TV is cast to
+      - network-bind
       - audio-playback
       - x11
       - wayland
       - opengl
-      - home              # saving a video or a transcript where you choose
+      - home
       - removable-media
     environment:
-      # libmpv and the libraries it needs (BLAS/LAPACK sit in their own folders)
       LD_LIBRARY_PATH: $SNAP/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR:$SNAP/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/blas:$SNAP/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/lapack:$SNAP/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/pulseaudio:$LD_LIBRARY_PATH
       LC_NUMERIC: C
       _JAVA_AWT_WM_NONREPARENTING: '1'

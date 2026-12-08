@@ -29,30 +29,16 @@ import kotlin.math.log10
 import kotlin.math.sqrt
 import kotlin.random.Random
 
-// The recommendation engine. It runs entirely on this device: it learns from what you watch,
-// how much of it, what you like, dislike, skip and hide, and keeps a score per channel and per
-// keyword (a video's tags and #hashtags). Nothing is sent anywhere; Settings shows everything
-// it learned and can wipe it.
-//
-// Home is built from candidate pools (videos related to what you watched, new uploads from
-// your subscriptions, searches for the words you like, topics you picked, channels that keep
-// showing up beside yours) ranked by those scores, with a few slots kept for something new so
-// the feed doesn't collapse into one topic.
-//
-// It also learns title words as well as tags, tastes by the time of day and week, a rotating choice of
-// which interests to search, neighbour channels, searches as a light signal, a limit per topic,
-// a relevance floor once the profile knows enough, and fatigue after a binge of one channel.
 
-private const val DECAY = 0.98          // per day: old tastes fade
+private const val DECAY = 0.98
 private const val CAP = 10.0
-private const val SHORT_MAX = 180       // seconds: what counts as a Short among search results
+private const val SHORT_MAX = 180
 
 private fun now() = Sys.nowMs() / 1000
 
 object Learn {
     private val STOP = setOf("shorts", "short", "youtubeshorts", "viral", "fyp", "trending", "video", "youtube", "new", "official")
 
-    /** Words that describe a video: its tags and the #hashtags in its title. */
     @Patchable
     fun tokens(title: String, keywords: List<String> = emptyList()): List<String> {
         val tags = Regex("#([^\\s#]{2,40})").findAll(title).map { it.groupValues[1] }.toList()
@@ -60,7 +46,6 @@ object Learn {
             .filter { it.length in 2..40 && it !in STOP }.distinct().take(20)
     }
 
-    /** words every kind of title uses: never a taste of their own */
     private val GENERIC = setOf(
         "the", "and", "for", "with", "you", "your", "this", "that", "from", "are", "was", "how", "what", "why", "who", "when",
         "best", "top", "full", "part", "episode", "ep", "vs", "feat", "ft", "live", "music", "mv", "lyrics", "lyric", "audio",
@@ -70,13 +55,8 @@ object Learn {
         "공식", "영상", "라이브", "풀버전", "하이라이트", "모음", "최신", "오늘", "이번", "그리고", "진짜", "너무", "정말", "가장",
         "하는", "있는", "없는", "되는", "하기", "보기", "합니다", "입니다", "ㅋㅋ", "ㅋㅋㅋ", "eng", "sub", "kor",
     )
-    /** Korean particles: "아이유의", "아이유를" are "아이유" */
     private val PARTICLES = listOf("에서", "으로", "까지", "부터", "에게", "한테", "의", "를", "을", "이", "가", "은", "는", "에", "와", "과", "도", "로")
 
-    /**
-     * The runs of letters and digits in [s]. Not a Regex with p{L} classes: Kotlin/Native (the iPhone
-     * and iPad app) has none and throws "No such character class" (#79, as #67 before it).
-     */
     fun letterRuns(s: String): List<String> {
         val out = ArrayList<String>()
         val b = StringBuilder()
@@ -85,7 +65,6 @@ object Learn {
         return out
     }
 
-    /** A title's own words, for the videos without tags: lower case, particles and everyday words left out. */
     fun words(title: String): List<String> =
         title.lowercase().replace(Regex("#[^\\s#]+"), " ").let(::letterRuns).asSequence()
             .map { w ->
@@ -95,12 +74,10 @@ object Learn {
             .filter { it.length >= 2 && it !in GENERIC && it !in STOP && !it.all(Char::isDigit) }
             .distinct().take(12).toList()
 
-    /** the part of the week now: weekday or weekend, morning, afternoon, evening or night */
     fun bucket(): String {
         val h = Sys.hour()
         val d = Sys.today().split('-').mapNotNull { it.toIntOrNull() }
         val dow = if (d.size == 3) {
-            // Sakamoto's method: 0 Sunday .. 6 Saturday
             val t = intArrayOf(0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4)
             val y = if (d[1] < 3) d[0] - 1 else d[0]
             (y + y / 4 - y / 100 + y / 400 + t[d[1] - 1] + d[2]) % 7
@@ -109,7 +86,6 @@ object Learn {
         return (if (dow == 0 || dow == 6) "we" else "wd") + part
     }
 
-    /** A search: its words count a little as an interest, now and at this time of day. */
     fun searched(store: Store, q: String) {
         val ws = words(q).take(5)
         if (ws.isEmpty()) return
@@ -123,7 +99,6 @@ object Learn {
         }
     }
 
-    /** How much one viewing says you liked it: skipped < 0 < watched < finished < replayed < liked. */
     @Patchable
     fun engagement(watched: Double, length: Double, liked: Boolean = false, disliked: Boolean = false): Double {
         val len = length.coerceAtLeast(1.0)
@@ -147,12 +122,10 @@ object Learn {
         return t.copy(ch = m(t.ch), kw = m(t.kw), kwTime = t.kwTime.mapValues { m(it.value) }, decayed = now())
     }
 
-    /** Learn from one viewing. [short]: also remember it as seen so it doesn't come back. */
     fun learn(store: Store, v: Video, keywords: List<String>, watched: Double, length: Double,
               liked: Boolean = false, disliked: Boolean = false, short: Boolean = false) {
         val e = engagement(watched, length, liked, disliked)
         val toks = tokens(v.title, keywords)
-        // the title's words count too, less than the tags (most videos found in lists have no tags)
         val ws = words(v.title).filter { it !in toks }
         val b = bucket()
         store.taste.update { t0 ->
@@ -166,7 +139,6 @@ object Learn {
             val kw = t.kw.toMutableMap()
             for (k in toks) kw[k] = ((kw[k] ?: 0.0) + e * 0.5).coerceIn(-CAP, CAP)
             for (k in ws) kw[k] = ((kw[k] ?: 0.0) + e * 0.2).coerceIn(-CAP, CAP)
-            // the same words by the time of the week: what you watch on weekday mornings, on weekend nights...
             val bt = (t.kwTime[b] ?: emptyMap()).toMutableMap()
             for (k in toks + ws) bt[k] = ((bt[k] ?: 0.0) + e * 0.4).coerceIn(-CAP, CAP)
             val seen = if (short) (t.seen + (v.id to now())).let { s ->
@@ -180,7 +152,6 @@ object Learn {
         }
     }
 
-    /** Explicit signals from buttons. */
     fun nudgeChannel(store: Store, channelId: String, name: String, by: Double) = store.taste.update { t ->
         t.copy(ch = t.ch + (channelId to ((t.ch[channelId] ?: 0.0) + by).coerceIn(-CAP, CAP)), names = t.names + (channelId to name))
     }
@@ -204,16 +175,9 @@ object Learn {
     fun reset(store: Store) = store.taste.update { Taste() }
 }
 
-/**
- * Taste profiles: separate sets of what was learned, say one for machining videos, one for
- * documentaries and one for music, switched from Home. The one in use is store.taste, so learning
- * and ranking work unchanged; the others wait in store.profiles. What you hid and the Shorts
- * already shown count for every profile.
- */
 object Profiles {
     fun active(store: Store): String = store.settings.value.profile
 
-    /** the main profile ("") first, then the others by name */
     fun names(store: Store): List<String> =
         listOf("") + (store.profiles.value.keys + active(store)).filter { it.isNotEmpty() }.distinct().sortedBy { it.lowercase() }
 
@@ -227,7 +191,6 @@ object Profiles {
         store.settings.update { it.copy(profile = name) }
     }
 
-    /** false when the name is taken or empty */
     fun rename(store: Store, old: String, new: String): Boolean {
         val n = new.trim()
         if (old.isEmpty() || n.isEmpty() || n in names(store)) return false
@@ -245,10 +208,6 @@ object Profiles {
     @Serializable
     private class ProfileFile(val tubehaus: String, val version: Int, val name: String, val taste: Taste)
 
-    /**
-     * A profile as a file to keep or give to someone: only the channel and topic scores and the
-     * channel names. No history, no related videos, nothing you hid.
-     */
     fun export(store: Store, name: String): Pair<String, ByteArray> {
         val t = if (name == active(store)) store.taste.value else store.profiles.value[name] ?: Taste()
         val clean = Taste(ch = t.ch, kw = t.kw, names = t.names.filterKeys { it in t.ch })
@@ -259,7 +218,6 @@ object Profiles {
         return "tubehaus-profile-$slug.json" to json.encodeToByteArray()
     }
 
-    /** Adds the profile in [text] next to the others (not switched to); its name, or null when it isn't a profile file. */
     fun import(store: Store, text: String, mainName: String): String? {
         val f = runCatching { storeJson.decodeFromString(ProfileFile.serializer(), text) }.getOrNull() ?: return null
         if (f.tubehaus != "profile" || f.taste.ch.isEmpty() && f.taste.kw.isEmpty()) return null
@@ -280,7 +238,6 @@ object Profiles {
     }
 }
 
-/** New uploads of every subscription, from their RSS feeds (fast, no API quota, no account). */
 class Feed(private val store: Store) {
     private val cache = Sys.concurrentMap<String, Pair<Long, List<Video>>>()
 
@@ -301,7 +258,6 @@ class Feed(private val store: Store) {
         val subs = store.lib.value.subs
         val remote = sharedUploads().filter { it.channelId in subs }
         if (remote.isNotEmpty()) return remote
-        // Home needs a sample. The Subscriptions screen can still load the complete list.
         val recent = store.lib.value.hist.map { it.authorId }.filter { it in subs }
         val channels = (recent + subs.entries.sortedByDescending { it.value.at }.map { it.key }).distinct().take(8)
         return coroutineScope { channels.map { cid -> async { channel(cid) } }.awaitAll().flatten() }
@@ -359,10 +315,6 @@ private data class Cand(val v: Video, val src: String, val tag: String? = null)
 
 class Recommender(private val store: Store, private val feed: Feed) {
     private val pools = Sys.concurrentMap<String, Pair<Long, List<Cand>>>()
-    /**
-     * How often each video was handed to Home this session without being opened: once a little lower, three times much lower, five
-     * times not again, so a pull to refresh brings different videos instead of the same ones.
-     */
     private val impressions = Sys.concurrentMap<String, Int>()
     private fun shown(list: List<Video>) { for (v in list) impressions[v.id] = (impressions[v.id] ?: 0) + 1 }
     private val rnd = Random(Sys.nowMs())
@@ -386,7 +338,6 @@ class Recommender(private val store: Store, private val feed: Feed) {
             .filter { if (shorts) it.short || it.lengthSec in 1..SHORT_MAX else !it.short }
             .map { Cand(it, src, tag) }
 
-    /** Starter topics for an empty profile. */
     val topics = listOf(
         "Music", "Gaming", "News", "Science", "Technology", "Cooking", "Travel", "Sports", "Comedy",
         "Movies", "Podcasts", "Documentaries", "Fitness", "Art", "Nature", "Cars", "Anime", "Education", "DIY", "Finance",
@@ -395,7 +346,6 @@ class Recommender(private val store: Store, private val feed: Feed) {
     fun needsTopics(): Boolean {
         val t = store.taste.value
         val lib = store.lib.value
-        // a new profile starts empty, whatever the library holds
         return t.kw.isEmpty() && (Profiles.active(store).isNotEmpty() && t.ch.isEmpty() || lib.hist.isEmpty() && lib.subs.isEmpty())
     }
 
@@ -411,7 +361,6 @@ class Recommender(private val store: Store, private val feed: Feed) {
         val likes = library.likes.take(8)
         val watchedSeeds = (recent + likes).distinctBy { it.id }
         val homeTaste = taste.copy(kw = if (watchedSeeds.isEmpty()) taste.kw else {
-            // Initial topics seed a new library. Once there is activity, recent titles drive topic affinity.
             val recentTerms = watchedSeeds.flatMap { (Learn.tokens(it.title) + Learn.words(it.title).take(5)).distinct() }.groupingBy { it }.eachCount()
             val kept = taste.kw.mapValues { (_, score) -> if (score > 0) score * 0.35 else score }
             kept + recentTerms.mapValues { (term, count) -> (kept[term] ?: 0.0) + count.coerceAtMost(6) * 0.9 }
@@ -469,14 +418,9 @@ class Recommender(private val store: Store, private val feed: Feed) {
         ranked().also { shown(it) }
     }
 
-    /** where Home's videos came from (subscriptions, related, a liked word...), for the 2.0 home's rows */
     private val sources = Sys.concurrentMap<String, Pair<String, String>>()
     fun sourceOf(id: String): Pair<String, String?>? = sources[id]?.let { it.first to it.second.ifEmpty { null } }
 
-    /**
-     * Discover: what you'd never be shown otherwise. Popular videos from topics you haven't
-     * shown interest in, ranked without your taste (only what you've watched is left out).
-     */
     suspend fun discover(n: Int = 40, skip: Set<String> = emptySet()): List<Video> = withContext(Dispatchers.Default) {
         val liked = store.taste.value.kw.keys.map { it.lowercase() }.toSet()
         val fresh = topics.filter { it.lowercase() !in liked }.shuffled(rnd).take(6)
@@ -484,10 +428,6 @@ class Recommender(private val store: Store, private val feed: Feed) {
         rank(cands, n, skip, Taste(), store.lib.value.hist.associate { it.id to it }, shorts = false)
     }
 
-    /**
-     * [seeds]: Shorts just watched to the end or liked. YouTube's own Shorts list after each of them
-     * (what its app plays next) joins the pools; without any, the Shorts liked last start it.
-     */
     suspend fun shorts(n: Int = 10, skip: Set<String> = emptySet(), seeds: List<String> = emptyList()): List<Video> = withContext(Dispatchers.Default) {
         val t = store.taste.value
         val lib = store.lib.value
@@ -510,50 +450,40 @@ class Recommender(private val store: Store, private val feed: Feed) {
         val lib = store.lib.value
         val hiddenV = t.hiddenVideos.toSet() + lib.dislikes + skip
         val hiddenC = t.hiddenChannels.toSet()
-        // in a profile of its own, a subscription counts only as much as the profile likes its channel
         val subBonus = if (Profiles.active(store).isEmpty()) 1.0 else 0.3
         val bonus = mapOf("sub" to subBonus, "rel" to 1.25, "reel" to 0.5, "chan" to 0.4, "near" to 0.35, "kw" to 0.25, "pop" to 0.0)
-        // the words you favour at this time of the week
         val nowKw = t.kwTime[Learn.bucket()].orEmpty()
-        // enough watched to know: popular videos with nothing to do with you sink (subscriptions never)
         val mature = lib.hist.size >= 80
         val topicOf = HashMap<String, String?>()
         val best = HashMap<String, Pair<Double, Cand>>()
-        // momentum: a channel in two or more of the last ten videos watched is what you're into right now
         val recent = lib.hist.take(10).groupingBy { it.authorId }.eachCount()
         for (c in items) {
             val v = c.v
             if (v.id in hiddenV || v.channelId in hiddenC) continue
             var lower = 0.0
             if (!shorts) {
-                // already watched most of it
                 val p = lib.pos[v.id]
                 if (p != null && (p.getOrNull(1) ?: 0) > 0 && p[0] > (p[1] * 0.8)) continue
                 if (v.id in hist && p == null) continue
-                // opened and left early: a little lower, it can come back
                 if (p != null && (p.getOrNull(1) ?: 0) > 0 && p[0] > p[1] * 0.15) lower += 0.2
                 val n = impressions[v.id] ?: 0
                 if (n >= 5) continue
                 lower += when { n >= 3 -> 0.8; n >= 1 -> 0.3; else -> 0.0 }
             }
-            // momentum, but a binge of one channel (5 of the last 10) gets tired instead
             val rc = recent[v.channelId] ?: 0
             if (v.channelId.isNotEmpty()) { if (rc >= 5) lower += 0.1 else if (rc >= 2) lower -= 0.15 }
             val toks = Learn.tokens(v.title, listOfNotNull(c.tag))
             val ws = Learn.words(v.title).filter { it !in toks }
             val n = (toks.size + ws.size).coerceAtLeast(1).toDouble()
-            // tags count fully, the title's words half
             val kw = (toks.sumOf { t.kw[it] ?: 0.0 } + 0.5 * ws.sumOf { t.kw[it] ?: 0.0 }) / sqrt(n)
             val ctx = (toks + ws).sumOf { nowKw[it] ?: 0.0 } / sqrt(n)
             if (mature && c.src == "pop" && kw <= 0.05 && (t.ch[v.channelId] ?: 0.0) <= 0.0) lower += 0.35
-            // its topic, for the limit per topic: the search word that found it, else its strongest liked word
             topicOf[v.id] = c.tag?.lowercase() ?: (toks + ws).filter { (t.kw[it] ?: 0.0) > 0.5 }.maxByOrNull { t.kw[it] ?: 0.0 }
             val fresh = v.publishedAt > 0 && now() - v.publishedAt < 3 * 86400
             val s = (t.ch[v.channelId] ?: 0.0) * 0.5 + 0.6 * kw + 0.3 * ctx.coerceIn(-2.0, 3.0) + (bonus[c.src] ?: 0.0) +
                 0.1 * log10(1.0 + v.views) / 7 + (if (fresh) 0.25 else 0.0) +
                 gauss() * 0.2 - lower
             val old = best[v.id]
-            // the same video from several pools: keep the best score plus a little for each extra pool
             best[v.id] = if (old == null) s to c else (maxOf(old.first, s) + 0.15) to (if (s > old.first) c else old.second)
         }
         val ranked = best.values.sortedByDescending { it.first }
@@ -562,7 +492,6 @@ class Recommender(private val store: Store, private val feed: Feed) {
         val perCh = HashMap<String, Int>()
         val ids = HashSet<String>()
         val perChMax = if (shorts) 2 else 3
-        // titles nearly the same as one already taken (re-uploads, "part 2" of the same clip) are left out
         val words = ArrayList<Set<String>>()
         val perTopic = HashMap<String, Int>()
         fun wordsOf(title: String) = Learn.letterRuns(title.lowercase()).filter { it.length >= 2 }.toSet()
@@ -574,10 +503,9 @@ class Recommender(private val store: Store, private val feed: Feed) {
         fun take(c: Cand): Boolean {
             val v = c.v
             if (v.id in ids || (perCh[v.channelId] ?: 0) >= perChMax && v.channelId.isNotEmpty()) return false
-            if ((t.ch[v.channelId] ?: 0.0) <= -3) return false       // channels you keep skipping
+            if ((t.ch[v.channelId] ?: 0.0) <= -3) return false
             val w = wordsOf(v.title)
             if (words.any { alike(it, w) }) return false
-            // at most three of one topic in the first twenty, so one interest can't fill the page
             val topic = topicOf[v.id]
             if (topic != null && out.size < 20 && (perTopic[topic] ?: 0) >= 3) return false
             if (topic != null) perTopic[topic] = (perTopic[topic] ?: 0) + 1
@@ -588,7 +516,7 @@ class Recommender(private val store: Store, private val feed: Feed) {
         }
         for ((_, c) in ranked) {
             if (out.size >= n) break
-            if (out.size % 5 == 4) {        // every 5th slot: something new
+            if (out.size % 5 == 4) {
                 while (explore.isNotEmpty()) if (take(explore.removeAt(explore.size - 1))) break
                 if (out.size >= n) break
             }
@@ -598,7 +526,6 @@ class Recommender(private val store: Store, private val feed: Feed) {
     }
 
     private fun gauss(): Double {
-        // Box-Muller
         val u = rnd.nextDouble().coerceAtLeast(1e-9)
         val v = rnd.nextDouble()
         return sqrt(-2.0 * kotlin.math.ln(u)) * kotlin.math.cos(2 * PI * v)

@@ -44,40 +44,27 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
-/** A TV or speaker on the local network that videos can be sent to (Google Cast). */
 data class CastDevice(val id: String, val name: String, val model: String, val host: String, val port: Int)
 
-/** An open connection to a [CastDevice], driven like the player on this device. */
 interface CastLink : VideoPlayer {
     val device: CastDevice
-    /** null while connected; why it ended when the device went away (switched off, another phone took over) */
     val lost: StateFlow<String?>
-    /** leaves the device: what it plays stops, the connection closes */
     fun disconnect()
 }
 
-/** Finds Cast devices and connects to them (Android and the desktop; the iPad has AirPlay instead). */
 interface Caster {
     val devices: StateFlow<List<CastDevice>>
     val scanning: StateFlow<Boolean>
-    /** looks for devices for a few seconds; [devices] fills in as they answer */
     fun scan()
     suspend fun connect(d: CastDevice): CastLink
-    /** casting to [d] now (null: stopped): Android keeps running meanwhile, with a notification */
     fun casting(d: CastDevice?) {}
 }
 
-/**
- * The player the app uses: this device's own, or a TV's while casting. Everything that drives
- * playback goes through this one, so the controls, the queue and the resume points work the
- * same either way.
- */
 class SwitchPlayer(val local: VideoPlayer, scope: CoroutineScope) : VideoPlayer {
     val target = MutableStateFlow<VideoPlayer>(local)
     private val out = MutableStateFlow(local.state.value)
     override val state: StateFlow<PlayerState> = out
 
-    /** Hikari Connect: what another screen plays, while this one only mirrors it (null: play here) */
     var mirror: (() -> PlayerState?)? = null
         set(value) {
             field = value
@@ -85,7 +72,6 @@ class SwitchPlayer(val local: VideoPlayer, scope: CoroutineScope) : VideoPlayer 
         }
 
     fun refreshMirror() { out.value = mirror?.invoke() ?: target.value.state.value }
-    /** Hikari Connect: a normal control on a mirroring screen goes to the screen playing (true: handled) */
     var control: ((String, Long) -> Boolean)? = null
 
     init {
@@ -127,12 +113,10 @@ class SwitchPlayer(val local: VideoPlayer, scope: CoroutineScope) : VideoPlayer 
     }
 }
 
-/** Casting as the app sees it: the device list, connecting, and handing the video over and back. */
 class Casting(private val app: AppState) {
     val caster: Caster? get() = app.platform.caster
     var link by mutableStateOf<CastLink?>(null); private set
     var connecting by mutableStateOf<CastDevice?>(null); private set
-    /** the list of devices is open */
     var picking by mutableStateOf(false)
     private var job: Job? = null
 
@@ -165,7 +149,6 @@ class Casting(private val app: AppState) {
             app.player.target.value = l
             app.player.local.stop()
             app.playback.replay(pos)
-            // until the device goes away by itself
             val why = l.lost.filterNotNull().first()
             if (link === l) {
                 leave(l, resume = true)
@@ -174,7 +157,6 @@ class Casting(private val app: AppState) {
         }
     }
 
-    /** back to this device, paused where the TV was */
     fun stop() { link?.let { leave(it, resume = true) } }
 
     private fun leave(l: CastLink, resume: Boolean) {
@@ -188,10 +170,8 @@ class Casting(private val app: AppState) {
     }
 }
 
-/** The cast button in the player's controls (AirPlay's on the iPad); nothing where neither exists */
 @Composable
 fun CastButton(app: AppState, tint: Color = Color.White, iconSize: Int = 24, poke: () -> Unit = {}) {
-    // Settings → Cast button off (#57); still there while something is playing on a TV, to stop it
     if (app.store.settings.value.hideCastButton && app.casting.link == null) return
     val air = app.platform.airplay
     if (air != null) { air(Modifier.size(48.dp)); return }
@@ -203,7 +183,6 @@ fun CastButton(app: AppState, tint: Color = Color.White, iconSize: Int = 24, pok
     }
 }
 
-/** The list of TVs on this Wi-Fi to cast to, and the way to stop casting */
 @Composable
 fun CastDialog(app: AppState) {
     val c = app.casting
@@ -258,7 +237,6 @@ fun CastDialog(app: AppState) {
     )
 }
 
-/** What the player area shows while the video plays on a TV */
 @Composable
 fun CastingView(d: CastDevice, modifier: Modifier) {
     Box(modifier.background(Color.Black), contentAlignment = Alignment.Center) {

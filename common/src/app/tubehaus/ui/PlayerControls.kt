@@ -123,12 +123,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 
-/**
- * The video with its controls, drawn in Compose on both platforms.
- * Touch: tap to show or hide, double-tap a side to jump 10 seconds, big centre buttons, a sheet for settings.
- * Mouse: the controls appear while the pointer moves, click plays or pauses, double-click is full screen,
- * and the bottom bar has volume and a settings menu, like YouTube on a computer.
- */
 @Composable
 fun VideoArea(app: AppState, modifier: Modifier = Modifier, fullscreen: Boolean = false, sideGestures: Boolean = false, controls: Boolean = true) {
     Box(modifier.background(Color.Black)) {
@@ -140,7 +134,6 @@ fun VideoArea(app: AppState, modifier: Modifier = Modifier, fullscreen: Boolean 
     }
 }
 
-/** < and > by the character typed, whatever the keyboard layout (and AltGr) puts it on. True when it was one. */
 fun playerSpeedChar(app: AppState, ch: Int): Boolean {
     val d = when (ch) { '<'.code -> -1; '>'.code -> 1; else -> return false }
     val st = app.player.state.value
@@ -151,7 +144,6 @@ fun playerSpeedChar(app: AppState, ch: Int): Boolean {
     return true
 }
 
-/** Keyboard shortcuts while a video is on screen (YouTube's). True when the key was used. */
 fun playerKey(app: AppState, key: Key, shift: Boolean = false): Boolean {
     val player = app.player
     val st = player.state.value
@@ -160,7 +152,6 @@ fun playerKey(app: AppState, key: Key, shift: Boolean = false): Boolean {
     fun volumeBy(d: Float) {
         val v = (st.volume + d).coerceIn(0f, 1f)
         player.setVolume(v); player.setMuted(false)
-        // a TV's volume while casting is the TV's own, not the one this device remembers
         if (app.casting.link == null) app.store.settings.update { it.copy(volume = v) }
     }
     fun speedStep(d: Int) {
@@ -169,7 +160,6 @@ fun playerKey(app: AppState, key: Key, shift: Boolean = false): Boolean {
         app.playback.setSpeed(x); app.toast(if (x == 1f) tr("Normal") else "${x}x")
     }
     if (shift) when (key) {
-        // YouTube's: Shift+N the next video, Shift+P the one before, < and > the speed
         Key.N -> { if ((app.connect.following || app.playback.next != null) || app.playback.music) app.playback.skipNext() else return false; return true }
         Key.P -> { app.playback.previous(); return true }
         Key.Comma -> { speedStep(-1); return true }
@@ -178,7 +168,6 @@ fun playerKey(app: AppState, key: Key, shift: Boolean = false): Boolean {
     }
     when (key) {
         Key.C -> toggleCaptions(app, st)
-        // 1 to 9: that tenth of the video
         Key.One, Key.Two, Key.Three, Key.Four, Key.Five, Key.Six, Key.Seven, Key.Eight, Key.Nine -> {
             val n = listOf(Key.One, Key.Two, Key.Three, Key.Four, Key.Five, Key.Six, Key.Seven, Key.Eight, Key.Nine).indexOf(key) + 1
             if (st.durationMs <= 0) return false
@@ -191,13 +180,11 @@ fun playerKey(app: AppState, key: Key, shift: Boolean = false): Boolean {
         Key.J -> seekBy(-10)
         Key.L -> seekBy(10)
         Key.F -> app.setFull(!app.fullscreen)
-        // theater mode, as on YouTube: the desktop only (a tablet's and a phone's page has no side panel to move)
         Key.T -> if (!app.platform.touch && !app.platform.tv) app.store.settings.update { it.copy(theater = !it.theater) } else return false
         Key.M -> if (player.hasVolume) player.setMuted(!st.muted) else return false
         Key.DirectionUp -> if (player.hasVolume) volumeBy(0.05f) else return false
         Key.DirectionDown -> if (player.hasVolume) volumeBy(-0.05f) else return false
         Key.Home, Key.Zero -> player.seekTo(0)
-        // media keys (TV remotes, keyboards)
         Key.MediaPlayPause -> if (st.playing) player.pause() else player.play()
         Key.MediaPlay -> player.play()
         Key.MediaPause -> player.pause()
@@ -209,10 +196,8 @@ fun playerKey(app: AppState, key: Key, shift: Boolean = false): Boolean {
     return true
 }
 
-/** the speeds the player offers */
 val SPEEDS = listOf(0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)
 
-/** brightness the swipe works in (what the eye sees, gamma 2.2) and the screen's own value */
 private fun perceived(b: Float) = b.coerceIn(0f, 1f).toDouble().pow(1 / 2.2).toFloat()
 private fun actual(p: Float) = p.coerceIn(0f, 1f).toDouble().pow(2.2).toFloat().coerceAtLeast(0.004f)
 
@@ -239,29 +224,23 @@ private fun Controls(app: AppState, fullscreen: Boolean, sideGestures: Boolean) 
     val player = app.player
     val st by player.state.collectAsState()
     var shown by remember { mutableStateOf(true) }
-    var poke by remember { mutableIntStateOf(0) }          // any touch or mouse move restarts the hide timer
+    var poke by remember { mutableIntStateOf(0) }
     var dragging by remember { mutableStateOf<Float?>(null) }
-    var jump by remember { mutableStateOf<Pair<Int, Int>?>(null) }   // side (-1/1), seconds
-    // where the last of a run of double-tap jumps was tapped, and a count that restarts its ripple
+    var jump by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     var jumpAt by remember { mutableStateOf(Offset.Zero) }
     var jumpTick by remember { mutableIntStateOf(0) }
-    // held down: playing at twice the speed until let go (the speed it had before)
     var fast by remember { mutableStateOf<Float?>(null) }
     var settings by remember { mutableStateOf(false) }
-    // a sideways swipe over the picture: where it will land and how far that is from where it started
     var scrub by remember { mutableStateOf<Pair<Long, Long>?>(null) }
-    // a click on the picture (mouse): the new state's icon swells in the middle and fades, as YouTube's
     var bezelTick by remember { mutableIntStateOf(0) }
     var bezelPlay by remember { mutableStateOf(false) }
-    var gesture by remember { mutableStateOf<Pair<String, Float>?>(null) }   // "brightness"/"volume", level
-    // TV: the video itself holds the remote's focus (OK, left/right); up or down moves it onto the buttons
+    var gesture by remember { mutableStateOf<Pair<String, Float>?>(null) }
     val tv = app.platform.tv
     val videoFocus = remember { FocusRequester() }
     val playFocus = remember { FocusRequester() }
     var toBar by remember { mutableStateOf(false) }
     var inBar by remember { mutableStateOf(false) }
     var eatBack by remember { mutableStateOf(false) }
-    // read inside the pointer loops, which outlive the composition they started in
     val playingNow by rememberUpdatedState(st.playing)
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     val settingsNow by rememberUpdatedState(settings)
@@ -277,9 +256,7 @@ private fun Controls(app: AppState, fullscreen: Boolean, sideGestures: Boolean) 
     }
     if (tv) {
         LaunchedEffect(Unit) { runCatching { videoFocus.requestFocus() } }
-        // the buttons fade away: the focus goes back to the video instead of getting lost
         LaunchedEffect(shown) { if (!shown) { inBar = false; runCatching { videoFocus.requestFocus() } } }
-        // the buttons may still be fading in: keep asking until the focus is on them
         LaunchedEffect(toBar, shown) {
             if (toBar && shown) {
                 for (i in 0 until 10) {
@@ -299,7 +276,6 @@ private fun Controls(app: AppState, fullscreen: Boolean, sideGestures: Boolean) 
 
     fun toggle() { if (st.playing) player.pause() else player.play() }
 
-    /** the remote while the video has the focus; false lets the key move the focus instead */
     fun remote(key: Key): Boolean {
         when (key) {
             Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> when {
@@ -314,8 +290,6 @@ private fun Controls(app: AppState, fullscreen: Boolean, sideGestures: Boolean) 
                 jump = side to ((if (jump?.first == side) jump!!.second else 0) + 10)
                 jumpTick++
             }
-            // down always goes to the buttons (settings, full screen), also in the small player on the
-            // watch page; from there down again leaves for the page. Up leaves the small player
             Key.DirectionDown -> toBar = true
             Key.DirectionUp -> if (fullscreen) toBar = true else return false
             else -> return playerKey(app, key)
@@ -325,15 +299,12 @@ private fun Controls(app: AppState, fullscreen: Boolean, sideGestures: Boolean) 
     }
 
     val blank = app.platform.blankPointer
-    // Settings → gestures (#57); the mouse's double-click (full screen) stays
     val prefs by app.store.settings.state.collectAsState()
     val dtap = !touch || prefs.doubleTapSeek
     val swipe = prefs.swipeGestures
-    // the mouse: on the outer box, so moving over the buttons counts too
     BoxWithConstraints(
         Modifier.fillMaxSize()
             .let { if (blank != null && !shown && st.playing) it.pointerHoverIcon(blank) else it }
-            // TV: any key brings the controls back; Back hides them first, then leaves
             .let {
                 if (!tv) it else it.onPreviewKeyEvent { e ->
                     if (e.key == Key.Back) {
@@ -351,9 +322,6 @@ private fun Controls(app: AppState, fullscreen: Boolean, sideGestures: Boolean) 
             .pointerInput(touch) {
                 if (touch) return@pointerInput
                 awaitPointerEventScope {
-                    // only a real move counts: hiding the pointer, and the controls fading in or out
-                    // under a still pointer, send move, exit and enter events with the pointer where
-                    // it was, which kept the controls up for good
                     var last: Offset? = null
                     while (true) {
                         val e = awaitPointerEvent()
@@ -365,7 +333,6 @@ private fun Controls(app: AppState, fullscreen: Boolean, sideGestures: Boolean) 
                                 if (moved) { shown = true; poke++ }
                             }
                             PointerEventType.Exit -> {
-                                // a real exit: the pointer is outside the video now
                                 val out = at == null || at.x < 0 || at.y < 0 || at.x >= size.width || at.y >= size.height
                                 if (out) { last = null; if (playingNow && !settingsNow) shown = false }
                             }
@@ -375,13 +342,11 @@ private fun Controls(app: AppState, fullscreen: Boolean, sideGestures: Boolean) 
             },
     ) {
         val w = constraints.maxWidth.toFloat()
-        // full screen on a phone: two fingers spread fill the screen with the picture, pinched fit it back
         var zoom by remember { mutableStateOf(false) }
         LaunchedEffect(fullscreen) { if (!fullscreen && zoom) { zoom = false } }
         LaunchedEffect(zoom) { player.setZoom(zoom) }
         var zoomNote by remember { mutableStateOf(0) }
         val pinchHaptic = androidx.compose.ui.platform.LocalHapticFeedback.current
-        // taps and clicks anywhere on the video
         Box(
             Modifier.fillMaxSize()
                 .let { if (touch && fullscreen) it.pointerInput(Unit) {
@@ -405,8 +370,6 @@ private fun Controls(app: AppState, fullscreen: Boolean, sideGestures: Boolean) 
                     }
                 } else it }
                 .let { if (tv) it.onKeyEvent { e -> e.type == KeyEventType.KeyDown && remote(e.key) }.focusRequester(videoFocus).focusable() else it }
-                // swiped sideways: the whole width is a minute and a half (less in a short video), a tick
-                // every five seconds; it jumps there when the finger lifts
                 .pointerInput(touch, st.durationMs > 0, app.playback.video?.live == true) {
                     if (!touch || app.playback.video?.live == true) return@pointerInput
                     var base = 0L; var travel = 0f; var lastTick = 0L
@@ -438,8 +401,6 @@ private fun Controls(app: AppState, fullscreen: Boolean, sideGestures: Boolean) 
                         detectTapGestures(onTap = { bezelPlay = !playingNow; toggle(); bezelTick++ }, onDoubleTap = { app.setFull(!fullscreen) })
                         return@pointerInput
                     }
-                    // as YouTube's app: a double tap on a side jumps 10 seconds, and each further tap
-                    // on that side soon after jumps 10 more; held down, the video plays at 2x until let go
                     var runUntil = 0L
                     var runTo = -1L
                     fun sideOf(x: Float) = when {
@@ -467,7 +428,6 @@ private fun Controls(app: AppState, fullscreen: Boolean, sideGestures: Boolean) 
                         val down = awaitFirstDown()
                         if (fullscreen && down.position.y < statusBarInsets.getTop(this@pointerInput)) return@awaitEachGesture
                         val side = sideOf(down.position.x)
-                        // in a run of jumps: the tap counts at once
                         if (dtap && side != 0 && jump?.first == side && down.uptimeMillis < runUntil) {
                             val up = waitForUpOrCancellation() ?: return@awaitEachGesture
                             up.consume()
@@ -480,7 +440,6 @@ private fun Controls(app: AppState, fullscreen: Boolean, sideGestures: Boolean) 
                         }
                         if (moved) return@awaitEachGesture
                         if (up == null) {
-                            // held: 2x while the finger stays down (not when paused or already faster)
                             val before = player.state.value.speed
                             if (!playingNow || before >= 2f) return@awaitEachGesture
                             player.setSpeed(2f)
@@ -504,7 +463,6 @@ private fun Controls(app: AppState, fullscreen: Boolean, sideGestures: Boolean) 
                         val pauseOnTap = app.store.settings.value.tapToPause && up.position.x in w * 0.25f..w * 0.75f
                         if (pauseOnTap) { shown = true; poke++ }
                         else single(up.position)
-                        // Update the overlay on release while still listening for a second tap to seek.
                         val second = withTimeoutOrNull(viewConfiguration.doubleTapTimeoutMillis) { awaitFirstDown() }
                             ?.takeUnless { fullscreen && it.position.y < statusBarInsets.getTop(this@pointerInput) }
                         if (second == null) {
@@ -516,19 +474,14 @@ private fun Controls(app: AppState, fullscreen: Boolean, sideGestures: Boolean) 
                         waitForUpOrCancellation()?.consume()
                     }
                 }
-                // full screen on a phone: swipe up or down on the left for brightness, on the right for volume;
-                // beside the comments on a tablet the same, on the outer thirds (the middle still
-                // swipes the video down into the mini player)
                 .pointerInput(touch, fullscreen, sideGestures, swipe, statusBarInsets) {
                     if (!touch || !(fullscreen || (swipe && sideGestures))) return@pointerInput
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
-                        // The top edge belongs to the system bars even while they're hidden.
                         if (fullscreen && down.position.y < statusBarInsets.getTop(this)) return@awaitEachGesture
                         val x = down.position.x
                         val middle = x in size.width / 3f..size.width * 2f / 3f
                         if (fullscreen && (middle || !swipe)) {
-                            // Keep vertical drags from counting as taps on the player.
                             awaitVerticalTouchSlopOrCancellation(down.id) { change, _ -> change.consume() }
                             return@awaitEachGesture
                         }
@@ -548,16 +501,12 @@ private fun Controls(app: AppState, fullscreen: Boolean, sideGestures: Boolean) 
                     }
                 },
         )
-        // the level as a standing bar on the side away from the swiping thumb, so the hand does not
-        // cover the number it is aiming for; it follows the finger on a spring and fades out
         var lastGesture by remember { mutableStateOf("volume" to 0f) }
         gesture?.let { lastGesture = it }
         AnimatedVisibility(gesture != null, enter = fadeIn(tween(Motion.SHORT)), exit = fadeOut(tween(Motion.MEDIUM)),
             modifier = Modifier.align(if (lastGesture.first == "brightness") Alignment.CenterEnd else Alignment.CenterStart).padding(horizontal = 24.dp)) {
             LevelHud(lastGesture.first, lastGesture.second, tall = fullscreen)
         }
-        // a double tap's jump, as YouTube's app shows it: a light half-moon on that side, a ripple
-        // from the finger, arrows running the way of the jump and the seconds jumped so far
         jump?.let { (side, secs) -> JumpRipple(side, secs, jumpAt, jumpTick, w) }
         if (bezelTick > 0) {
             val grow = remember { androidx.compose.animation.core.Animatable(1f) }
@@ -569,7 +518,6 @@ private fun Controls(app: AppState, fullscreen: Boolean, sideGestures: Boolean) 
                 contentAlignment = Alignment.Center,
             ) { Icon(if (bezelPlay) Sym.PlayArrow.fill else Sym.Pause.fill, null, tint = Color.White, modifier = Modifier.size(40.dp)) }
         }
-        // the seek swipe's read-out in the middle of the picture
         var lastScrub by remember { mutableStateOf(0L to 0L) }
         scrub?.let { lastScrub = it }
         AnimatedVisibility(scrub != null, enter = fadeIn(tween(Motion.SHORT)) + androidx.compose.animation.scaleIn(initialScale = 0.92f),
@@ -581,7 +529,6 @@ private fun Controls(app: AppState, fullscreen: Boolean, sideGestures: Boolean) 
                 Text((if (by < 0) "-" else "+") + durationMs(abs(by)), color = accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
             }
         }
-        // held down: "2x" at the top while the finger stays
         AnimatedVisibility(fast != null, enter = fadeIn(tween(Motion.SHORT)), exit = fadeOut(tween(Motion.SHORT)),
             modifier = Modifier.align(Alignment.TopCenter).padding(top = 12.dp)) {
             Row(
@@ -608,7 +555,6 @@ private fun Controls(app: AppState, fullscreen: Boolean, sideGestures: Boolean) 
                     modifier = Modifier.clip(RoundedCornerShape(50)).background(Color(0x99000000)).padding(horizontal = 14.dp, vertical = 6.dp))
             }
         }
-        // ended with a suggestion next: it is counted down, and can be stopped or started now
         LaunchedEffect(st.ended) { if (!st.ended) app.playback.cancelUpNext() }
         val upNext = app.playback.upNext
         androidx.compose.animation.AnimatedVisibility(upNext != null, enter = fadeIn(tween(Motion.SHORT)), exit = fadeOut(tween(Motion.SHORT)), modifier = Modifier.fillMaxSize()) {
@@ -616,24 +562,20 @@ private fun Controls(app: AppState, fullscreen: Boolean, sideGestures: Boolean) 
             if (upNext != null) held = upNext
             held?.let { UpNextCard(app, it, fullscreen) }
         }
-        // a thin progress line while the controls are hidden (not in full screen)
         if (!shown && !fullscreen && st.durationMs > 0 && st.playing) {
             Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(2.dp).background(Color(0x55FFFFFF))) {
-                // live at the edge: full, as the seek bar shows it
                 val atEdge = app.playback.video?.live == true && st.durationMs - st.positionMs < 30_000
                 Box(Modifier.fillMaxWidth(if (atEdge) 1f else (st.positionMs.toFloat() / st.durationMs).coerceIn(0f, 1f)).height(2.dp).background(Red))
             }
         }
     }
     if (touch && settings) {
-        // opened all the way and scrolling: a phone held sideways has room for only a few rows
         ModalBottomSheet(onDismissRequest = { settings = false }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) { SettingsPages(app) { settings = false } }
         }
     }
 }
 
-// ---------------------------------------------------------------------- phones
 
 @Composable
 private fun TouchOverlay(
@@ -653,8 +595,6 @@ private fun TouchOverlay(
             drawRect(bottom, topLeft = Offset(0f, size.height - edge), size = Size(size.width, edge))
         }
     }) {
-        // top: a chevron that folds the video into the mini player (in full screen: back out of it),
-        // the title and channel in full screen; captions and settings on the right
         Row(
             Modifier.fillMaxWidth().align(Alignment.TopStart).padding(horizontal = 4.dp, vertical = if (fullscreen) 8.dp else 0.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -673,7 +613,6 @@ private fun TouchOverlay(
             CaptionsButton(app, st) { poke() }
             IconButton(onClick = openSettings) { Icon(Sym.Settings.outline, tr("Settings"), tint = Color.White) }
         }
-        // centre: back 10s, play/pause, forward 10s (or next when it has ended)
         Row(Modifier.align(Alignment.Center), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if (fullscreen) 56.dp else 28.dp)) {
             SkipButton(Sym.SkipPrevious.fill, tr("Previous")) { app.playback.previous(); poke() }
             PlayButton(st) {
@@ -686,7 +625,6 @@ private fun TouchOverlay(
             }
             SkipButton(Sym.SkipNext.fill, tr("Next"), enabled = (app.connect.following || app.playback.next != null)) { app.playback.skipNext() }
         }
-        // bottom: time, full screen, seek bar
         Column(
             Modifier.align(Alignment.BottomStart).fillMaxWidth()
                 .let { if (fullscreen) it.navigationBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp) else it },
@@ -719,7 +657,6 @@ private fun TouchOverlay(
     }
 }
 
-/** Full screen on a phone: like, dislike, watch later and share under the seek bar, without leaving the video */
 @Composable
 private fun FullscreenActions(app: AppState, openSettings: () -> Unit, poke: () -> Unit) {
     val v = app.playback.video ?: return
@@ -753,7 +690,6 @@ private fun FullscreenActions(app: AppState, openSettings: () -> Unit, poke: () 
     }
 }
 
-/** brightness or volume while it is swiped: the number, a bar that fills upward, the icon */
 @Composable
 private fun LevelHud(kind: String, level: Float, tall: Boolean) {
     val shown by animateFloatAsState(level, androidx.compose.animation.core.spring(stiffness = 1400f))
@@ -774,10 +710,8 @@ private fun LevelHud(kind: String, level: Float, tall: Boolean) {
     }
 }
 
-/** what rests on the video: pills and round buttons (40 % black) */
 private val PILL = Color(0x66000000)
 
-/** shrinks a little while pressed and springs back */
 @Composable
 private fun Modifier.squeeze(src: androidx.compose.foundation.interaction.MutableInteractionSource, to: Float): Modifier {
     val down by src.collectIsPressedAsState()
@@ -785,7 +719,6 @@ private fun Modifier.squeeze(src: androidx.compose.foundation.interaction.Mutabl
     return graphicsLayer { scaleX = s; scaleY = s }
 }
 
-/** previous and next: a white icon with no circle, dimmed when there is nowhere to go */
 @Composable
 private fun SkipButton(icon: ImageVector, label: String, enabled: Boolean = true, onClick: () -> Unit) {
     val src = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
@@ -799,7 +732,6 @@ private fun SkipButton(icon: ImageVector, label: String, enabled: Boolean = true
     ) { Icon(icon, label, tint = if (enabled) Color.White else Color(0x4DFFFFFF), modifier = Modifier.size(36.dp)) }
 }
 
-/** play, pause, replay or the loading ring, in one round button; the icon pops from one to the next */
 @Composable
 private fun PlayButton(st: PlayerState, onClick: () -> Unit) {
     val src = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
@@ -824,7 +756,6 @@ private fun PlayButton(st: PlayerState, onClick: () -> Unit) {
     }
 }
 
-/** the time in a pill (a tap: what is left instead), and the chapter playing in another, which opens the list */
 @Composable
 private fun TimePills(app: AppState, st: PlayerState, dragging: Float?, remaining: Boolean, onTime: () -> Unit) {
     val pos = dragging?.let { (it * st.durationMs).toLong() } ?: st.positionMs
@@ -859,7 +790,6 @@ private fun CenterButton(icon: ImageVector, label: String, size: Int, enabled: B
     ) { Icon(icon, label, tint = Color.White, modifier = Modifier.size((size * 0.58f).dp)) }
 }
 
-// ---------------------------------------------------------------------- mouse and keyboard
 
 @Composable
 private fun MouseOverlay(
@@ -870,7 +800,6 @@ private fun MouseOverlay(
 ) {
     val player = app.player
     Box(Modifier.fillMaxSize()) {
-        // full screen: the title over a shade at the top
         if (fullscreen) {
             Row(
                 Modifier.fillMaxWidth().align(Alignment.TopStart)
@@ -894,7 +823,6 @@ private fun MouseOverlay(
                 if ((app.connect.following || app.playback.next != null)) SkipButton(Sym.SkipNext.fill, tr("Next")) { app.playback.skipNext() }
             }
         }
-        // bottom: seek bar, then the buttons
         Column(
             Modifier.align(Alignment.BottomStart).fillMaxWidth()
                 .onFocusChanged { onBarFocus(it.hasFocus) }
@@ -948,16 +876,13 @@ private fun Volume(app: AppState, st: PlayerState) {
     )
 }
 
-// ---------------------------------------------------------------------- shared pieces
 
-/** the time, and the chapter playing (which opens the list of chapters), as on YouTube */
 @Composable
 private fun TimeText(app: AppState, st: PlayerState, dragging: Float?, toLive: () -> Unit = {}) {
     val pos = dragging?.let { (it * st.durationMs).toLong() } ?: st.positionMs
     val chapter = app.playback.chapters.lastOrNull { it.startMs <= pos }
     Row(verticalAlignment = Alignment.CenterVertically) {
         if (app.playback.video?.live == true) {
-            // behind the edge: grey, and a tap goes back to live
             val edge = st.durationMs - st.positionMs < 30_000
             Row(Modifier.clip(CircleShape).clickable(enabled = !edge, onClick = toLive).padding(horizontal = 4.dp, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically) {
@@ -975,7 +900,6 @@ private fun TimeText(app: AppState, st: PlayerState, dragging: Float?, toLive: (
     }
 }
 
-/** every chapter with its picture and time; the one playing is marked, a press jumps there */
 @Composable
 internal fun ChaptersSheet(app: AppState, onClose: () -> Unit) {
     ModalBottomSheet(onDismissRequest = onClose) {
@@ -1021,7 +945,6 @@ private fun FullscreenButton(app: AppState, fullscreen: Boolean) {
     }
 }
 
-/** On or off with one press: the track in your language, or YouTube's translation of one. */
 @Composable
 private fun CaptionsButton(app: AppState, st: PlayerState, onPress: () -> Unit) {
     val player = app.player
@@ -1041,7 +964,6 @@ private fun CaptionsButton(app: AppState, st: PlayerState, onPress: () -> Unit) 
     }
 }
 
-/** the seek bar: gaps between chapters, and while dragging the picture, chapter and time at that point */
 @Composable
 private fun SeekBar(
     app: AppState, st: PlayerState, dragging: Float?, onDrag: (Float) -> Unit,
@@ -1053,7 +975,6 @@ private fun SeekBar(
     val live = app.playback.video?.live == true
     val heat = app.playback.details?.heat?.takeIf { app.store.settings.value.heatmap && !live }
     Track(
-        // live at the edge (the player stays a few seconds behind it): at the right end, not wandering with the buffer
         value = dragging ?: if (live && st.durationMs - st.positionMs < 30_000) 1f else (st.positionMs.toFloat() / st.durationMs).coerceIn(0f, 1f),
         buffered = if (live && st.durationMs - st.positionMs < 30_000) 1f else (st.bufferedMs.toFloat() / st.durationMs).coerceIn(0f, 1f),
         color = Red, onDrag = onDrag, onDone = onDone,
@@ -1081,7 +1002,6 @@ private fun SeekBar(
                         )
                     }
                 }
-                // near the top of the wave: YouTube's own label for it
                 val peak = heat?.peakMs
                 val hot = peak != null && abs(ms - peak) <= maxOf(2000L, st.durationMs * 12 / 1000)
                 val title = if (hot) tr("Most replayed") else chapters.lastOrNull { it.startMs <= ms }?.title ?: ""
@@ -1094,27 +1014,17 @@ private fun SeekBar(
     )
 }
 
-/**
- * A thin bar with a round handle, YouTube's: press or drag anywhere on it. The bar thickens and
- * the handle grows while the pointer is over it or a finger holds it.
- */
 @Composable
 internal fun Track(
     value: Float, color: Color, onDrag: (Float) -> Unit, onDone: (Float) -> Unit,
     modifier: Modifier = Modifier, buffered: Float = 0f,
-    /** where chapters begin (0..1): small gaps in the bar */
     marks: List<Float> = emptyList(),
-    /** drawn above the handle while it is held (the seek bar's preview) */
     above: (@Composable (Float) -> Unit)? = null,
-    /** "Most replayed": 0..1 for equal slices of the first [heatSpan] of the bar */
     heat: List<Float> = emptyList(),
     heatSpan: Float = 1f,
-    /** parts drawn in a colour of their own (SponsorBlock's); a single point shows as a short mark */
     spans: List<Pair<ClosedFloatingPointRange<Float>, Color>> = emptyList(),
-    /** for screen readers: what the bar is ("Seek bar") and where it is now ("1:23 of 14:28") */
     label: String = "",
     state: String = "",
-    /** the bar under the played part; rounded ends (the music player's) */
     rail: Color = Color(0x44FFFFFF),
     rounded: Boolean = false,
     playerEdge: Boolean = false,
@@ -1168,7 +1078,6 @@ internal fun Track(
     ) {
         val thick by androidx.compose.animation.core.animateDpAsState(if (active) 5.dp else 3.dp, androidx.compose.animation.core.spring(stiffness = 600f))
         val wide = maxWidth
-        // "Most replayed": YouTube's wave standing on the bar while the pointer is on it or a finger drags
         if (heat.size >= 2) {
             val grow by animateFloatAsState(if (active) 1f else 0f, tween(180))
             if (grow > 0f) Canvas(
@@ -1193,7 +1102,6 @@ internal fun Track(
             val p = m.measure(Constraints())
             layout(0, 0) { p.place((full * h - p.width / 2f).toInt().coerceIn(0, maxOf(0, full - p.width)), -p.height - 16.dp.roundToPx()) }
         }) { above(h) }
-        // the handle: 12dp, 20dp while dragging (YouTube's sizes)
         val knob by androidx.compose.animation.core.animateDpAsState(if (held != null) 20.dp else if (active) 14.dp else 12.dp, androidx.compose.animation.core.spring(dampingRatio = 0.6f, stiffness = 700f))
         val knobX = maxWidth * shown - knob / 2
         val visibleX = if (playerEdge) knobX.coerceIn(0.dp, (maxWidth - knob).coerceAtLeast(0.dp)) else knobX
@@ -1201,7 +1109,6 @@ internal fun Track(
     }
 }
 
-/** SponsorBlock on the video: "Skip sponsor" (or "Jump to the highlight"), and "Sponsor skipped · Undo" after one went by itself */
 @Composable
 internal fun BoxScope.SponsorPill(app: AppState, lifted: Boolean) {
     val pb = app.playback
@@ -1228,7 +1135,6 @@ internal fun BoxScope.SponsorPill(app: AppState, lifted: Boolean) {
 
 private val HEAT_H = 36.dp
 
-/** the wave through the slices' middles: flat curves between them, as YouTube draws it */
 private fun heatPath(pts: List<Float>, s: Size): Path = Path().apply {
     val n = pts.size
     fun x(i: Int) = s.width * (i + 0.5f) / n
@@ -1245,10 +1151,6 @@ private fun heatPath(pts: List<Float>, s: Size): Path = Path().apply {
     close()
 }
 
-/**
- * Quality, speed, audio track, captions, loop, sleep timer and stats for nerds:
- * a sheet on phones, a menu on the desktop.
- */
 @Composable
 internal fun ColumnScope.SettingsPages(app: AppState, pageState: androidx.compose.runtime.MutableState<String>? = null, dismiss: () -> Unit) {
     val player = app.player
@@ -1355,8 +1257,6 @@ internal fun ColumnScope.SettingsPages(app: AppState, pageState: androidx.compos
             }
         }
         "q" -> {
-            // higher qualities only another codec reaches (the one playing stops at 1080p, say): marked with that
-            // codec, and picking one plays this video with it. Not on the iPad, whose player has H.264 only.
             val pb = app.playback
             val top = st.heights.maxOrNull() ?: 0
             val more = if (app.platform.name == "ios") emptyMap() else pb.stream?.video.orEmpty()
@@ -1388,7 +1288,6 @@ internal fun ColumnScope.SettingsPages(app: AppState, pageState: androidx.compos
                     player.setCaptions(c, lang); app.store.settings.update { it.copy(captions = true) }; dismiss()
                 }
             }
-            // YouTube translates into any of these, not only the app's language (#62)
             if (caps.isNotEmpty() && app.playback.stream?.client != "offline") SheetRow(Sym.Language.outline, tr("Translate to"), langName(lang)) { page = "l" }
         }
         "l" -> {
@@ -1406,7 +1305,6 @@ private fun langName(code: String) = LANGS.firstOrNull { it.first == code }?.sec
 
 private fun codecName(c: String) = when (c) { "h264" -> "H.264"; "vp9" -> "VP9"; "av1" -> "AV1"; else -> "" }
 
-/** the codec picked here is kept (Settings → Quality) and the video reloads where it is */
 private fun setCodec(app: AppState, c: String) {
     if (app.store.settings.value.codec == c) return
     app.store.settings.update { it.copy(codec = c) }
@@ -1414,14 +1312,12 @@ private fun setCodec(app: AppState, c: String) {
     app.playback.replay(app.player.state.value.positionMs)
 }
 
-/** a small heading in the accent colour between the groups of the sheet */
 @Composable
 private fun SheetHeader(t: String) {
     if (LocalSegmented.current || LocalCompact.current) SectionLabel(t, Modifier.padding(start = 0.dp))
     else Text(t, Modifier.padding(start = 20.dp, top = 10.dp, bottom = 2.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
-/** rows in a group: on a touch screen, segmented pieces; the desktop's menu and a TV keep plain rows */
 private val LocalSegmented = androidx.compose.runtime.compositionLocalOf { false }
 
 @Composable
@@ -1432,7 +1328,6 @@ private fun SheetGroup(app: AppState, content: @Composable () -> Unit) {
     }
 }
 
-/** a row of the settings sheet; with a remote or keyboard the focused one turns solid, so you can see where you are */
 @Composable
 private fun SheetLine(onClick: () -> Unit, content: @Composable androidx.compose.foundation.layout.RowScope.(Boolean) -> Unit) {
     val src = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
@@ -1455,7 +1350,6 @@ private fun SheetRow(icon: ImageVector, label: String, value: String, onClick: (
     SheetLine(onClick) { focused ->
         Icon(icon, null, tint = androidx.compose.material3.LocalContentColor.current)
         Text(label, Modifier.weight(1f).padding(start = 20.dp), style = MaterialTheme.typography.bodyLarge, maxLines = 1, softWrap = false)
-        // the value stays on one line and gives way first (a long audio track name squeezed the label, #70)
         Text(value, Modifier.padding(start = 12.dp).widthIn(max = 170.dp), maxLines = 1, overflow = TextOverflow.Ellipsis,
             color = if (focused) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.onSurfaceVariant)
     }
@@ -1466,12 +1360,10 @@ private fun Pick(label: String, on: Boolean, note: String = "", onClick: () -> U
     SheetLine(onClick) {
         Box(Modifier.width(40.dp)) { if (on) Icon(Sym.Check.fill, null) }
         Text(label, style = MaterialTheme.typography.bodyLarge)
-        // what sets it apart, to its right (the codec of a quality only it reaches)
         if (note.isNotEmpty()) Text(note, Modifier.padding(start = 10.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
-/** the half-moon of a double-tap jump over one side of the video ([w] the video's width) */
 @Composable
 private fun BoxScope.JumpRipple(side: Int, secs: Int, at: Offset, tick: Int, w: Float) {
     val grow = remember { androidx.compose.animation.core.Animatable(0f) }
@@ -1485,7 +1377,6 @@ private fun BoxScope.JumpRipple(side: Int, secs: Int, at: Offset, tick: Int, w: 
         Modifier.fillMaxHeight().fillMaxWidth(0.42f).align(if (side < 0) Alignment.CenterStart else Alignment.CenterEnd)
             .clipToBounds()
             .drawBehind {
-                // the half-moon: an oval much taller than the video, cut by its edge
                 val oval = Path().apply {
                     addOval(androidx.compose.ui.geometry.Rect(
                         if (side < 0) -size.width else 0f, -size.height * 0.35f,
@@ -1510,7 +1401,6 @@ private fun BoxScope.JumpRipple(side: Int, secs: Int, at: Offset, tick: Int, w: 
 
 private fun Modifier.clipToBounds() = this.then(Modifier.clipToBounds())
 
-/** three small triangles pointing the way of [dir]; [running]: lit one after another, as YouTube's */
 @Composable
 private fun Arrows(dir: Int, modifier: Modifier, running: Boolean = false) {
     val t = if (running) {
@@ -1520,7 +1410,6 @@ private fun Arrows(dir: Int, modifier: Modifier, running: Boolean = false) {
     Canvas(modifier) {
         val cw = size.width / 3f
         for (i in 0 until 3) {
-            // the arrow nearest the jump's way lights last
             val order = if (dir > 0) i else 2 - i
             val a = if (t < 0f) 1f else (1f - (((t - order) % 3f + 3f) % 3f).coerceAtMost(1f)).coerceIn(0.3f, 1f)
             val x0 = i * cw
@@ -1534,10 +1423,6 @@ private fun Arrows(dir: Int, modifier: Modifier, running: Boolean = false) {
     }
 }
 
-/**
- * The countdown on a finished video, as YouTube's: the next one's picture with a ring
- * that fills over five seconds, its title, and Cancel / Play now. Taps elsewhere are swallowed.
- */
 @Composable
 private fun UpNextCard(app: AppState, n: Video, fullscreen: Boolean) {
     val ring = remember(n.id) { androidx.compose.animation.core.Animatable(0f) }
@@ -1554,7 +1439,6 @@ private fun UpNextCard(app: AppState, n: Video, fullscreen: Boolean) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.width(if (fullscreen) 168.dp else 112.dp).aspectRatio(16f / 9f)) {
                     Thumb(n, app, Modifier.fillMaxSize(), rounded = 10)
-                    // the ring: a red line round the picture's edge, filling clockwise
                     androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
                         val r = 10.dp.toPx()
                         val path = androidx.compose.ui.graphics.Path().apply {
@@ -1587,7 +1471,6 @@ private fun UpNextCard(app: AppState, n: Video, fullscreen: Boolean) {
     }
 }
 
-/** a playback method's name in the player's menu ("" = automatic) */
 internal fun methodName(m: String): String = when (m) {
     "" -> tr("Auto")
     "VISIONOS" -> "visionOS"

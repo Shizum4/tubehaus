@@ -113,10 +113,6 @@ import app.tubehaus.rec.Learn
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.launch
 
-/**
- * TV: the remote moves a focus from card to card, and the selected one has to show from across
- * the room: it gets a teal frame and grows a little. Elsewhere this does nothing.
- */
 @Composable
 fun Modifier.tvFocus(shape: Shape = RoundedCornerShape(12.dp)): Modifier {
     if (!LocalPlatform.current.tv) return this
@@ -127,28 +123,19 @@ fun Modifier.tvFocus(shape: Shape = RoundedCornerShape(12.dp)): Modifier {
         .let { if (on) it.border(3.dp, Teal, shape) else it }
 }
 
-/** a middle click on a card (a computer): the video it opens goes to a window of its own ([AppState.watch]) */
 object NewWindow { var next = false }
 
-/**
- * clickable, and on a TV with [tvFocus]'s frame instead of a tint over the whole card;
- * [onLongClick] is holding OK on the remote (the card's ⋮ menu). On a touch screen or with a mouse
- * it is pressed as in YouTube's app: the card sinks a little and a soft grey shape comes up behind
- * it (no ripple), quickly in and slowly out.
- */
 @Composable
 fun Modifier.tvClickable(shape: Shape = RoundedCornerShape(12.dp), onLongClick: (() -> Unit)? = null, sink: Float = 0.97f, onClick: () -> Unit): Modifier {
     if (!LocalPlatform.current.tv) {
         val touch = remember { MutableInteractionSource() }
         val pressed by touch.collectIsPressedAsState()
-        // let go: a button springs back (the web's buttons), a card settles
         val sink by animateFloatAsState(if (pressed) sink else 1f,
             if (pressed) tween(Motion.SHORT, easing = Motion.standard) else if (sink < 0.96f) spring(0.5f, Spring.StiffnessMedium) else tween(Motion.MEDIUM, easing = Motion.standard))
         val shade by animateFloatAsState(if (pressed) 0.1f else 0f, tween(if (pressed) 90 else Motion.LONG, easing = Motion.standard))
         val ink = MaterialTheme.colorScheme.onSurface
         val click = androidx.compose.runtime.rememberUpdatedState(onClick)
         return graphicsLayer { scaleX = sink; scaleY = sink }
-            // the mouse's middle button: as a click, with a video going to a new window
             .pointerInput(Unit) {
                 awaitPointerEventScope {
                     while (true) {
@@ -167,15 +154,10 @@ fun Modifier.tvClickable(shape: Shape = RoundedCornerShape(12.dp), onLongClick: 
     return tvFocus(shape).combinedClickable(remember { MutableInteractionSource() }, indication = null, role = Role.Button, onLongClick = onLongClick, onClick = onClick)
 }
 
-/**
- * A chip as the web app 1.0 draws them: a pill, the chosen one filled with the text color (white on
- * dark, black on light), the others a quiet grey. Home, Subscriptions' groups, search, comments.
- */
 @Composable
 fun Chip(selected: Boolean, onClick: () -> Unit, label: String, icon: androidx.compose.ui.graphics.vector.ImageVector? = null, iconLabel: String? = null) {
     val c = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(10.dp)
-    // the colours turn over smoothly when it is chosen
     val bg by animateColorAsState(if (selected) c.onSurface else c.surfaceVariant, tween(Motion.SHORT))
     val fg by animateColorAsState(if (selected) c.surface else c.onSurface, tween(Motion.SHORT))
     Row(
@@ -189,7 +171,6 @@ fun Chip(selected: Boolean, onClick: () -> Unit, label: String, icon: androidx.c
     }
 }
 
-/** on a TV the remote skips this (a button inside a card, reached by holding OK instead) */
 @Composable
 fun Modifier.notOnTv(): Modifier = if (LocalPlatform.current.tv) focusProperties { canFocus = false } else this
 
@@ -216,10 +197,8 @@ fun Avatar(url: String, size: Int = 36, modifier: Modifier = Modifier) {
     }
 }
 
-/** LIVE, SHORTS or the length: on the thumbnail, or before the details when thumbnails are off */
 @Composable
 fun Video.badge(): String {
-    // a subscription feed video comes without its length: its channel is asked for it (#131)
     if (lengthSec <= 0 && !live && !short) LaunchedEffect(id) { app.tubehaus.rec.Lengths.want(this@badge) }
     return when {
         live -> tr("LIVE")
@@ -228,12 +207,10 @@ fun Video.badge(): String {
     }
 }
 
-/** The line under a title; with thumbnails switched off it starts with the length they would show. */
 @Composable
 fun Video.details(app: AppState, calm: Boolean): String =
     listOf(badge().takeIf { app.store.settings.value.hideThumbs } ?: "", withInfo(app, calm).subline(calm)).filter { it.isNotEmpty() }.joinToString(" · ")
 
-/** a card that came with only the views or only the date (YouTube leaves one out of many lists): the other is asked for once, a few at a time */
 private object InfoFill {
     val found = androidx.compose.runtime.mutableStateMapOf<String, Video>()
     val asked = HashSet<String>()
@@ -261,10 +238,6 @@ private fun Video.withInfo(app: AppState, calm: Boolean): Video {
     return this
 }
 
-/**
- * A channel's picture for a card whose list came without one (YouTube leaves it out of many lists):
- * a subscription's, else the one its channel page shows, asked once and kept on the device.
- */
 @Composable
 fun channelAvatar(app: AppState, channelId: String, given: String): String {
     if (given.isNotEmpty() || channelId.isEmpty()) return given
@@ -279,7 +252,6 @@ fun channelAvatar(app: AppState, channelId: String, given: String): String {
 private object ChannelAvatars {
     private val asking = HashSet<String>()
     private val failedAt = mutableMapOf<String, Long>()
-    /** a home page of 40 cards asks a few channels at a time */
     private val gate = Semaphore(6)
 
     suspend fun fetch(app: AppState, id: String) {
@@ -298,7 +270,6 @@ private object ChannelAvatars {
     }
 }
 
-/** DeArrow's title and thumbnail for [v] while switched on: asked once per video, then kept */
 @Composable
 fun branded(v: Video, app: AppState): DeArrow.Brand? {
     if (!app.store.settings.value.dearrow || v.short || v.id.isEmpty()) return null
@@ -307,14 +278,12 @@ fun branded(v: Video, app: AppState): DeArrow.Brand? {
     return b
 }
 
-/** the title to show: DeArrow's when it has one */
 @Composable
 fun titleOf(v: Video, app: AppState): String = branded(v, app)?.title?.ifEmpty { null } ?: v.title
 
 internal class VideoSelection(
     val selected: Map<String, Video>,
     val toggle: (Video) -> Unit,
-    /** every video can be ticked (to remove it), not only the ones that can be downloaded */
     val all: Boolean = false,
 ) {
     fun allows(video: Video) = all || (!video.live && !video.short && !video.members)
@@ -322,11 +291,6 @@ internal class VideoSelection(
 
 internal val LocalVideoSelection = androidx.compose.runtime.compositionLocalOf<VideoSelection?> { null }
 
-/**
- * The videos ticked in a list. Pressing a video for a while starts it (channels, downloads, history,
- * playlists), then a tap ticks or unticks; the last one unticked ends it. Not used in the Library's overview,
- * where a long press is still the ⋮ menu.
- */
 class SelectionController {
     var active by androidx.compose.runtime.mutableStateOf(false)
         private set
@@ -338,7 +302,6 @@ class SelectionController {
 
 internal val LocalSelectable = androidx.compose.runtime.compositionLocalOf<SelectionController?> { null }
 
-/** a page whose videos can be ticked: long press starts it, Back ends it */
 @Composable
 internal fun SelectionScope(app: AppState, ctl: SelectionController, content: @Composable () -> Unit) {
     BackHook(app, ctl.active) { ctl.clear() }
@@ -348,7 +311,6 @@ internal fun SelectionScope(app: AppState, ctl: SelectionController, content: @C
     ) { content() }
 }
 
-/** the bar over a list while videos are ticked: how many, Download, Save to playlist and what the page adds ([extra]) */
 @Composable
 internal fun SelectionBar(app: AppState, ctl: SelectionController, extra: List<Pair<String, (List<Video>) -> Unit>> = emptyList(), standard: Boolean = true) {
     var saving by remember { mutableStateOf<List<Video>?>(null) }
@@ -368,20 +330,16 @@ internal fun SelectionBar(app: AppState, ctl: SelectionController, extra: List<P
     saving?.let { SaveListDialog(app, "", it) { saving = null; ctl.clear() } }
 }
 
-/** Thumbnail with the length badge and a red bar for how much you've watched. */
 @Composable
 fun Thumb(v: Video, app: AppState, modifier: Modifier = Modifier, rounded: Int = 16) {
     val pos = app.store.lib.state.value.pos[v.id]
     Box(modifier.aspectRatio(16f / 9f).clip(RoundedCornerShape(rounded.dp))) {
         if (v.author.endsWith("- Topic") || v.author.endsWith("- 주제")) {
-            // a song's picture is its square cover in grey bars: the cover sharp in the middle, a blur of it behind
-            // (YouTube's 16:9 picture of it: the cover is its middle square; the 4:3 one has bars all round)
             val art = "https://i.ytimg.com/vi/" + v.id + "/mqdefault.jpg"
             Img(art, Modifier.fillMaxSize().graphicsLayer { scaleX = 2.2f; scaleY = 2.2f }.blur(28.dp))
             Box(Modifier.fillMaxSize().background(Color(0x33000000)))
             Img(art, Modifier.fillMaxHeight().aspectRatio(1f).align(Alignment.Center))
         } else if (v.id.startsWith("file-")) {
-            // a video file put in the download folder by hand: no picture of it on YouTube
             Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
                 Icon(Sym.PlayArrow.fill, null, Modifier.size(36.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -393,7 +351,6 @@ fun Thumb(v: Video, app: AppState, modifier: Modifier = Modifier, rounded: Int =
                 contentScale = ContentScale.Crop, onError = { failed = true },
             )
         }
-        // DeArrow's frame laid over YouTube's picture: it shows once it has loaded, and not at all if it can't
         val sec = branded(v, app)?.timeSec?.takeIf { app.store.settings.value.dearrowThumbs && !v.live }
         if (sec != null) AsyncImage(DeArrow.thumbUrl(v.id, sec), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         val selection = LocalVideoSelection.current
@@ -424,7 +381,6 @@ fun Thumb(v: Video, app: AppState, modifier: Modifier = Modifier, rounded: Int =
     }
 }
 
-/** The ⋮ menu of a video: save, add to playlist, not interested, share. */
 @Composable
 fun VideoMenu(v: Video, app: AppState, extra: List<Pair<String, () -> Unit>> = emptyList(), openState: MutableState<Boolean>? = null, showButton: Boolean = true) {
     val opener = openState ?: remember { mutableStateOf(false) }
@@ -440,7 +396,6 @@ fun VideoMenu(v: Video, app: AppState, extra: List<Pair<String, () -> Unit>> = e
                 app.store.setInList("wl", v, !inWl); open = false
             })
             DropdownMenuItem(text = { Text(tr("Save to playlist")) }, leadingIcon = { Icon(Sym.PlaylistPlay.outline, null) }, onClick = { open = false; pick = true })
-            // while a video plays: line this one up after it (#59)
             val pb = app.playback
             if (!pb.music && pb.video?.id != v.id) {
                 DropdownMenuItem(text = { Text(tr("Play next")) }, leadingIcon = { Icon(Sym.PlayCircle.outline, null) }, onClick = { open = false; pb.queueNext(v); app.toast(tr("Plays next")) })
@@ -449,12 +404,10 @@ fun VideoMenu(v: Video, app: AppState, extra: List<Pair<String, () -> Unit>> = e
             DropdownMenuItem(text = { Text(tr("Share")) }, leadingIcon = { Icon(Sym.Share.outline, null) }, onClick = {
                 open = false; app.share(v.title, "https://youtu.be/${v.id}")
             })
-            // saved on this device to watch without internet
             when {
                 app.offline.has(v.id) -> DropdownMenuItem(text = { Text(tr("Remove download")) }, leadingIcon = { Icon(Sym.Close.outline, null) }, onClick = { open = false; app.offline.remove(v.id) })
                 app.offline.downloading(v.id) -> DropdownMenuItem(text = { Text(tr("Cancel download")) }, leadingIcon = { Icon(Sym.Close.outline, null) }, onClick = { open = false; app.offline.cancel(v.id) })
                 !v.live && app.platform.canDownload -> {
-                    // at once with the quality chosen last; "Download options" asks
                     DropdownMenuItem(text = { Text(tr("Download")) }, leadingIcon = { Icon(Sym.Download.outline, null) }, onClick = { open = false; app.offline.start(v, app.store.settings.value.offlineHeight) })
                     DropdownMenuItem(text = { Text(tr("Download options")) }, leadingIcon = { Icon(Sym.Tune.outline, null) }, onClick = { open = false; app.offline.asking = v })
                 }
@@ -475,7 +428,6 @@ fun VideoMenu(v: Video, app: AppState, extra: List<Pair<String, () -> Unit>> = e
     if (pick) PlaylistPicker(v, app) { pick = false }
 }
 
-/** Big card: thumbnail on top, avatar + title + details below (home, subscriptions, search). */
 @Composable
 fun VideoCard(v: Video, app: AppState, queue: List<Video> = emptyList()) {
     if (!app.kidsAllow(v.channelId)) return
@@ -483,8 +435,6 @@ fun VideoCard(v: Video, app: AppState, queue: List<Video> = emptyList()) {
     val menu = remember { mutableStateOf(false) }
     val selection = LocalVideoSelection.current
     val selectable = LocalSelectable.current
-    // as the web app 1.0 draws them: a rounded picture (on a phone inside the page's 12dp margin,
-    // one video per row), the avatar lined up with its edge, a bold title, the rows well apart
     val phone = LocalCompact.current
     Column(Modifier.fillMaxWidth()
         .let { if (selection == null) it.warmOnPress(app, v) else it }
@@ -492,7 +442,6 @@ fun VideoCard(v: Video, app: AppState, queue: List<Video> = emptyList()) {
             if (selection == null) app.watch(v, queue) else if (selection.allows(v)) selection.toggle(v)
         }.padding(bottom = if (phone) 22.dp else 32.dp)
         .let { m -> if (app.store.settings.value.dimWatched && app.current == Screen.Subs && app.store.lib.state.value.hist.any { it.id == v.id }) m.alpha(0.45f) else m }) {
-        // a phone: the picture square and from edge to edge of the screen, as YouTube's
         if (selection != null || !app.store.settings.value.hideThumbs) Thumb(v, app, Modifier.fillMaxWidth(), rounded = if (phone) 0 else 16)
         Row(Modifier.padding(top = if (phone) 10.dp else 12.dp).padding(horizontal = if (phone) 12.dp else 0.dp)) {
             if (v.channelId.isNotEmpty()) {
@@ -511,7 +460,6 @@ fun VideoCard(v: Video, app: AppState, queue: List<Video> = emptyList()) {
     }
 }
 
-/** Compact row: small thumbnail on the left (related videos, playlists, history). */
 @Composable
 fun VideoRow(v: Video, app: AppState, queue: List<Video> = emptyList(), extra: List<Pair<String, () -> Unit>> = emptyList(), thumbWidth: Dp = 168.dp, big: Boolean = false, onClick: (() -> Unit)? = null) {
     if (!app.kidsAllow(v.channelId)) return
@@ -519,14 +467,12 @@ fun VideoRow(v: Video, app: AppState, queue: List<Video> = emptyList(), extra: L
     val menu = remember { mutableStateOf(false) }
     val selection = LocalVideoSelection.current
     val selectable = LocalSelectable.current
-    // a narrow column (a small window, a split screen): the picture gives way so the title stays readable
     androidx.compose.foundation.layout.BoxWithConstraints { val tw = minOf(thumbWidth, maxWidth * 0.42f)
     Row(
         Modifier.fillMaxWidth().let { if (onClick == null) it.warmOnPress(app, v) else it }.tvClickable(RoundedCornerShape(16.dp), onLongClick = if (selection == null) ({ val sel = selectable; if (sel != null) sel.begin(v) else menu.value = true }) else null) {
             if (selection != null) selection.toggle(v) else if (onClick != null) onClick() else app.watch(v, queue)
         }.padding(horizontal = 12.dp, vertical = 6.dp),
     ) {
-        // big: YouTube's search results on a computer, a large picture and a larger title beside it
         if (!app.store.settings.value.hideThumbs) Thumb(v, app, Modifier.width(tw), rounded = if (big) 18 else 12)
         Column(Modifier.weight(1f).padding(start = if (big) 16.dp else 10.dp)) {
             val title = titleOf(v, app)
@@ -546,7 +492,6 @@ fun ChannelRow(c: Channel, app: AppState) {
         Modifier.fillMaxWidth().tvClickable(RoundedCornerShape(16.dp)) { app.go(Screen.Channel(c.id, c.name)) }.padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // the picture at the start (it sat alone in the middle of a thumbnail's width)
         Avatar(c.avatar, if (LocalCompact.current) 56 else 88)
         Column(Modifier.weight(1f).padding(start = 14.dp, end = 8.dp)) {
             Text(c.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -557,7 +502,6 @@ fun ChannelRow(c: Channel, app: AppState) {
     }
 }
 
-/** A playlist drawn as a video card: the big picture (with its count) and below it the name and details */
 @Composable
 fun PlaylistCard(p: Playlist, app: AppState) {
     val phone = LocalCompact.current
@@ -593,7 +537,6 @@ fun PlaylistRow(p: Playlist, app: AppState) {
     Row(
         Modifier.fillMaxWidth().tvClickable(RoundedCornerShape(16.dp)) { app.go(Screen.Playlist(p.id, p.title)) }.padding(horizontal = 12.dp, vertical = 6.dp),
     ) {
-        // with thumbnails off the box stays (it carries the video count) but is left plain
         Box(Modifier.width(if (app.store.settings.value.hideThumbs) 72.dp else 168.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(12.dp))) {
             if (!app.store.settings.value.hideThumbs) Img(p.thumb, Modifier.fillMaxSize())
             else Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant))
@@ -615,9 +558,7 @@ fun PlaylistRow(p: Playlist, app: AppState) {
 
 @Composable
 fun SubscribeButton(cid: String, name: String, thumb: String, app: AppState, modifier: Modifier = Modifier) {
-    // collected, so the button turns over the moment you press it (it used to wait for the page to reload)
     val subbed = cid in app.store.lib.state.collectAsState().value.subs
-    // from the bright pill to the grey one (and back) in a short fade, not a jump
     val c = MaterialTheme.colorScheme
     val bg by animateColorAsState(if (subbed) c.surfaceVariant else c.primary, tween(Motion.MEDIUM))
     val fg by animateColorAsState(if (subbed) c.onSurface else c.onPrimary, tween(Motion.MEDIUM))
@@ -658,7 +599,6 @@ fun Empty(msg: String) {
 
 private fun idOf(x: Any?): Any? = (x as? Item)?.id ?: (x as? app.tubehaus.engine.Comment)?.id ?: x
 
-/** Loads a first page, then more pages as the end of the list comes into view. */
 class Pager<T>(private val first: suspend () -> Page<T>, private val more: suspend (String) -> Page<T>) {
     val items = androidx.compose.runtime.mutableStateListOf<T>()
     var next by mutableStateOf<String?>(null)
@@ -699,7 +639,6 @@ fun <T> rememberPager(key: Any?, first: suspend () -> Page<T>, more: suspend (St
     return p
 }
 
-/** A responsive list of items: one column on a phone, a grid of cards on a wide window. */
 @Composable
 fun ItemGrid(
     items: List<Item>,
@@ -710,11 +649,8 @@ fun ItemGrid(
     onEnd: (suspend () -> Unit)? = null,
     rows: Boolean = false,
     header: (@Composable () -> Unit)? = null,
-    /** with rows: one column of large rows down the middle, as YouTube lists search results on a computer */
     wideRows: Boolean = false,
-    /** the cards look on Home: the first video large */
     hero: Boolean = false,
-    /** pulled down (touch), or its tab tapped again at the top: a fresh list */
     refresh: (suspend () -> Unit)? = null,
 ) {
     val look = LocalLook.current
@@ -727,7 +663,6 @@ fun ItemGrid(
         }
     }
     val list = items.distinctBy { it.id }
-    // TV: the first card takes the remote's focus when the list arrives, so the arrows work at once
     val tv = LocalPlatform.current.tv
     val first = remember { FocusRequester() }
     var focused by remember { mutableStateOf(false) }
@@ -735,7 +670,6 @@ fun ItemGrid(
         if (list.isNotEmpty() && !focused) { delay(150); focused = runCatching { first.requestFocus() }.isSuccess }
     }
     val big = rows && wideRows
-    // the cards already shown: those arrive once, not again each time they scroll back into view
     val seen = remember { HashSet<Any>() }
     if (list.isEmpty() && loading && header == null) { Skeleton(rows, wideRows); return }
     Refreshable(app, refresh, atTop = { state.firstVisibleItemIndex == 0 && state.firstVisibleItemScrollOffset == 0 }, toTop = {
@@ -743,7 +677,6 @@ fun ItemGrid(
         state.animateScrollToItem(0)
     }) {
     androidx.compose.foundation.layout.BoxWithConstraints(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-    // the large rows' picture shrinks with the window, so a narrow one still leaves room for the title
     val bigThumb = when { maxWidth > 900.dp -> 360.dp; maxWidth > 640.dp -> 246.dp; else -> 168.dp }
     LazyVerticalGrid(
         columns = if (big) GridCells.Fixed(1) else if (rows) GridCells.Adaptive(560.dp) else if (tv) GridCells.Fixed(4)
@@ -759,7 +692,6 @@ fun ItemGrid(
             Box((if (tv && it.id == list[0].id) Modifier.focusRequester(first) else Modifier).arrive(it.id, i, seen)) {
                 when (it) {
                     is Video -> if (rows) VideoRow(it, app, thumbWidth = if (big) bigThumb else 168.dp, big = big)
-                        // TV: the big-screen card, which grows in a white frame when chosen
                         else if (tv) TvCard(it, app, Modifier.fillMaxWidth().padding(bottom = 30.dp))
                         else if (LocalVideoSelection.current != null) VideoCard(it, app)
                         else if (hero && i == 0) HeroCard(it, app)
@@ -777,11 +709,6 @@ fun ItemGrid(
     }
 }
 
-/**
- * A list that can be made fresh, as YouTube's: pulled down from the top on a touch screen it reloads
- * (a spinner comes down with the finger); its tab tapped again glides it back to the top, or reloads
- * it when it is already there.
- */
 @Composable
 fun Refreshable(app: AppState, refresh: (suspend () -> Unit)?, atTop: () -> Boolean, toTop: suspend () -> Unit, content: @Composable () -> Unit) {
     val scope = rememberCoroutineScope()
@@ -804,11 +731,6 @@ fun Refreshable(app: AppState, refresh: (suspend () -> Unit)?, atTop: () -> Bool
     } else content()
 }
 
-/**
- * What the web app shows while a page loads: soft grey shapes where the pictures and the lines of text
- * will be, a light sweeping across them, instead of a spinner. rows: the list form (a picture on the
- * left); wide: the one large column of search results on a computer.
- */
 @Composable
 fun Skeleton(rows: Boolean = false, wide: Boolean = false) {
     val phone = LocalCompact.current
@@ -854,7 +776,6 @@ fun Skeleton(rows: Boolean = false, wide: Boolean = false) {
     }
 }
 
-/** a grey stand-in with a light sweeping across it, for what is still loading (see [Skeleton]) */
 @Composable
 fun Modifier.bone(shape: Shape = RoundedCornerShape(6.dp)): Modifier {
     val sweep by rememberInfiniteTransition().animateFloat(
@@ -869,7 +790,6 @@ fun Modifier.bone(shape: Shape = RoundedCornerShape(6.dp)): Modifier {
     }
 }
 
-/** a video still loading: a full-width card ([big], phones) or a row with a picture on the left */
 @Composable
 fun BoneVideo(big: Boolean, thumb: Dp = 168.dp) {
     if (big) Column(Modifier.fillMaxWidth().padding(bottom = 20.dp)) {
@@ -890,7 +810,6 @@ fun BoneVideo(big: Boolean, thumb: Dp = 168.dp) {
     }
 }
 
-/** a comment still loading */
 @Composable
 fun BoneComment() {
     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp)) {
@@ -908,13 +827,9 @@ fun SectionTitle(text: String, modifier: Modifier = Modifier) {
     Text(text, style = MaterialTheme.typography.titleLarge, modifier = modifier.padding(horizontal = 16.dp, vertical = 12.dp))
 }
 
-// ---------------------------------------------------------------- rounded, tonal pieces
-// The quieter look of music apps such as Flow: soft grey boxes with big round corners instead of
-// lines and outlines, pill-shaped buttons, icons in circles.
 
 private val PillShape = RoundedCornerShape(50)
 
-/** a pill-shaped button: grey, or [filled] with the text colour (the main action, such as Play all) */
 @Composable
 fun PillButton(
     label: String, icon: androidx.compose.ui.graphics.vector.ImageVector? = null, filled: Boolean = false,
@@ -936,7 +851,6 @@ fun PillButton(
     }
 }
 
-/** a round grey button with an icon; [on] tints it teal (shuffle or repeat switched on) */
 @Composable
 fun RoundIcon(
     icon: androidx.compose.ui.graphics.vector.ImageVector, label: String?, size: Dp = 44.dp, on: Boolean = false,
@@ -951,14 +865,9 @@ fun RoundIcon(
     }
 }
 
-/** a small label in the accent colour above a group of rows ("Your content", "Playlists") */
 @Composable
 fun GroupLabel(text: String) = SectionLabel(text, Modifier.padding(start = 4.dp))
 
-/**
- * rows as one segmented group: the group's outer corners large, each row its own
- * piece with small corners, 2 dp apart
- */
 @Composable
 fun RowGroup(modifier: Modifier = Modifier, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
     Column(
@@ -967,7 +876,6 @@ fun RowGroup(modifier: Modifier = Modifier, content: @Composable androidx.compos
     )
 }
 
-/** a row of a [RowGroup]: the icon, a title, a line under it, a count, an arrow */
 @Composable
 fun GroupRow(
     icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, sub: String = "", trailing: String = "",
@@ -979,7 +887,6 @@ fun GroupRow(
             .tvClickable(RoundedCornerShape(12.dp), onClick = onClick).padding(horizontal = 18.dp, vertical = if (sub.isEmpty()) 18.dp else 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // black or white by the page, never the accent
         Icon(icon, null, Modifier.size(24.dp), tint = c.onSurface)
         Column(Modifier.weight(1f).padding(start = 18.dp, end = 8.dp)) {
             Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -990,7 +897,6 @@ fun GroupRow(
     }
 }
 
-/** a shelf's title, with its icon; when it opens a page, the whole line does, with an arrow at the end */
 @Composable
 fun ShelfTitle(text: String, icon: androidx.compose.ui.graphics.vector.ImageVector? = null, onMore: (() -> Unit)? = null, end: (@Composable () -> Unit)? = null) {
     Row(
@@ -1005,7 +911,6 @@ fun ShelfTitle(text: String, icon: androidx.compose.ui.graphics.vector.ImageVect
     }
 }
 
-/** a search box as a grey pill, without the outline */
 @Composable
 fun SearchField(
     value: String, onChange: (String) -> Unit, placeholder: String, modifier: Modifier = Modifier,
@@ -1033,19 +938,13 @@ fun SearchField(
     )
 }
 
-/**
- * The top of a list of videos (a playlist, Watch later, liked videos): its picture large and
- * rounded, the name, a line about it, Play all and Shuffle, and whatever else [more] adds.
- */
 @Composable
 fun ListHeader(
     cover: String, title: String, line: String, enabled: Boolean, play: () -> Unit, shuffle: () -> Unit,
-    /** the panel down the left of a wide window (see [SplitList]) */
     panel: Boolean = false,
     more: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {},
 ) {
     if (panel) {
-        // as YouTube's website: a tall card with the cover's colours, soft, behind the cover and the words
         Box(Modifier.fillMaxSize().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceContainer)) {
             Backdrop(cover.ifEmpty { null }, Modifier.matchParentSize())
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp)) {
@@ -1095,11 +994,6 @@ fun ListHeader(
     }
 }
 
-/**
- * A playlist's page: on a wide window the cover, title and buttons stay in a panel on the left while
- * the videos scroll on the right, as on YouTube's website; narrower, the header scrolls away at the
- * top of the list. [list] gets whether it should put the header in itself.
- */
 @Composable
 fun SplitList(side: @Composable () -> Unit, list: @Composable (headerInList: Boolean) -> Unit) {
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -1111,10 +1005,6 @@ fun SplitList(side: @Composable () -> Unit, list: @Composable (headerInList: Boo
     }
 }
 
-/**
- * The web's cardIn: a card rises 16dp into place, fades in and grows to its size, the first dozen one
- * after another (30 ms apart), each card once (seen holds the ones that have arrived). Not on a TV.
- */
 @Composable
 fun Modifier.arrive(key: Any, order: Int, seen: MutableSet<Any>): Modifier {
     if (LocalPlatform.current.tv) return this
@@ -1141,16 +1031,12 @@ fun Narrow(content: @Composable () -> Unit) {
 }
 
 
-// ---------------------------------------------------------------------- the looks (Settings → Design)
 
-/** Design 2 (glass): a small see-through card, two a row on a phone */
 @Composable
 fun GlassCard(v: Video, app: AppState, queue: List<Video> = emptyList(), solid: Boolean = false) {
-    // the opaque box around every video made the lists heavy: a plain card on a phone
     if (solid && LocalCompact.current) { VideoCard(v, app, queue); return }
     if (!app.kidsAllow(v.channelId)) return
     val menu = remember { mutableStateOf(false) }
-    // solid: the big cards look, an opaque rounded box with the channel's picture; else see-through glass
     val shape = RoundedCornerShape(if (solid) 24.dp else 18.dp)
     val c = MaterialTheme.colorScheme
     val calm = app.store.settings.value.calm
@@ -1173,7 +1059,6 @@ fun GlassCard(v: Video, app: AppState, queue: List<Video> = emptyList(), solid: 
             Column(Modifier.weight(1f)) {
                 Text(titleOf(v, app), fontSize = if (solid) 15.sp else 13.sp, fontWeight = if (solid) FontWeight.Bold else FontWeight.SemiBold,
                     lineHeight = if (solid) 20.sp else 17.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                // the channel, views and age, as on the classic card
                 Text(v.details(app, calm), style = if (solid) MaterialTheme.typography.bodySmall else MaterialTheme.typography.labelSmall,
                     color = c.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
             }
@@ -1182,7 +1067,6 @@ fun GlassCard(v: Video, app: AppState, queue: List<Video> = emptyList(), solid: 
     }
 }
 
-/** Design 1 (cards): Home's first video, large, its title over the picture */
 @Composable
 fun HeroCard(v: Video, app: AppState, queue: List<Video> = emptyList()) {
     if (!app.kidsAllow(v.channelId)) return
@@ -1191,7 +1075,6 @@ fun HeroCard(v: Video, app: AppState, queue: List<Video> = emptyList()) {
     val calm = app.store.settings.value.calm
     val shape = RoundedCornerShape(26.dp)
     Box(
-        // a phone: the picture as it is; a computer: a wide banner cut from it, so it doesn't fill the window
         Modifier.fillMaxWidth().padding(horizontal = if (phone) 12.dp else 5.dp).padding(bottom = 18.dp, top = 4.dp)
             .aspectRatio(if (phone) 16f / 9f else 2.6f)
             .clip(shape).tvClickable(shape, onLongClick = { menu.value = true }) { app.watch(v, queue) },
@@ -1213,7 +1096,6 @@ fun HeroCard(v: Video, app: AppState, queue: List<Video> = emptyList()) {
     }
 }
 
-/** Design 1 (cards): the videos you stopped in the middle of, in a row that scrolls sideways */
 @Composable
 fun ContinueRow(app: AppState, forYou: Boolean = true) {
     val lib by app.store.lib.state.collectAsState()
@@ -1237,7 +1119,6 @@ fun ContinueRow(app: AppState, forYou: Boolean = true) {
             val v = left[i]
             Column(Modifier.width(220.dp).clip(RoundedCornerShape(18.dp)).tvClickable(RoundedCornerShape(18.dp)) { app.watch(v) }) {
                 Thumb(v, app, Modifier.fillMaxWidth(), rounded = 18)
-                // kept clear of the card's rounded bottom corners, which cut off the start of the last line
                 Text(titleOf(v, app), style = MaterialTheme.typography.labelLarge, maxLines = 2, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(top = 6.dp, start = 4.dp, end = 4.dp, bottom = 10.dp))
             }
@@ -1247,11 +1128,6 @@ fun ContinueRow(app: AppState, forYou: Boolean = true) {
         modifier = Modifier.padding(start = if (phone) 16.dp else 4.dp, bottom = 8.dp))
 }
 
-/**
- * Back closes this first while [enabled] (a panel, the lyrics...), then goes back as usual. Hooks
- * stack: the newest one gets Back first, and one that is off lets it through, so a panel left open
- * on a page that is no longer in front never swallows a press.
- */
 @Composable
 fun BackHook(app: AppState, enabled: Boolean, onBack: () -> Unit) {
     val on by androidx.compose.runtime.rememberUpdatedState(enabled)
@@ -1263,10 +1139,6 @@ fun BackHook(app: AppState, enabled: Boolean, onBack: () -> Unit) {
     }
 }
 
-/**
- * One piece of a segmented group (Material 3 Expressive): rounded large at the group's
- * outer corners and small between pieces, 2 dp apart, on the raised surface colour.
- */
 @Composable
 fun Segment(first: Boolean, last: Boolean, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     val big = 24.dp
@@ -1275,18 +1147,12 @@ fun Segment(first: Boolean, last: Boolean, modifier: Modifier = Modifier, conten
     Box(modifier.fillMaxWidth().padding(top = if (first) 0.dp else 2.dp).clip(shape).background(MaterialTheme.colorScheme.surfaceContainer)) { content() }
 }
 
-/** a section's name over its group: small, bold, in the accent colour */
 @Composable
 fun SectionLabel(t: String, modifier: Modifier = Modifier) {
     Text(t, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
         modifier = modifier.padding(start = 24.dp, end = 24.dp, top = 20.dp, bottom = 8.dp))
 }
 
-/**
- * Starts fetching a video's streams the moment a finger rests on its card,
- * so the player has them by the time the tap ends. A touch that turns into a scroll asks nothing:
- * the finger has to stay put for a moment first. Not on a metered connection.
- */
 @Composable
 fun Modifier.warmOnPress(app: AppState, v: Video): Modifier {
     if (v.live || v.short || v.id.isEmpty()) return this

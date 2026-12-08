@@ -23,15 +23,6 @@ import app.tubehaus.engine.Sys
 import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
 
-/**
- * Optional: keeps the library in step with a TubeHaus server (the self-hosted web version), so
- * the phone, the TV, the computer and the web share subscriptions, history and playlists.
- *
- * The server is the source of truth. A change made here goes to it within seconds (and waits in
- * a queue while offline, see [Store.queue]); the server's library is fetched each time the app
- * opens and every five minutes, which also brings over what other devices changed or removed.
- * Nothing here runs unless the user connects a server in Settings.
- */
 class ServerSync(
     private val store: Store,
     private val scope: CoroutineScope,
@@ -39,9 +30,7 @@ class ServerSync(
     private val onReconnect: () -> Unit,
     private val afterSync: () -> Unit,
 ) {
-    /** what Settings shows: null while not connected, "" when the last sync worked, else why it didn't */
     val problem = MutableStateFlow<String?>(null)
-    /** when the server's library last arrived, epoch ms */
     val syncedAt = MutableStateFlow(0L)
 
     private val mutex = Mutex()
@@ -63,7 +52,6 @@ class ServerSync(
                 wasOffline = !it
             }
         }
-        // with a server connected, videos play through it (ServerVideo)
         store.settings.value.let {
             ServerVideo.set(it.server, it.serverUser, it.serverPass, it.serverToken)
             Net.setCustomCerts(it.serverCerts, it.server)
@@ -83,7 +71,6 @@ class ServerSync(
         }
     }
 
-    /** now, in the background: when the app comes to the front, after an import, "Sync now" */
     fun refreshSoon() {
         if (connected) scope.launch { runCatching { sync() } }
     }
@@ -120,7 +107,6 @@ class ServerSync(
             else Net.post("${settings.server}/api/p/yt/$path", body.toString(), headers(settings)),
         )
 
-    /** sends the changes that are waiting, then (if [pull]) takes the server's library */
     suspend fun sync(pull: Boolean = true) = mutex.withLock {
         if (!online.value) return@withLock
         val base = store.settings.value.server.ifEmpty { return@withLock }
@@ -141,13 +127,10 @@ class ServerSync(
             val answer = try {
                 Net.post("$base/api/p${op.path}", op.body.toString(), headers())
             } catch (e: HttpError) {
-                // the server refused this one change (a playlist deleted elsewhere, an old server without
-                // that endpoint): drop it rather than block everything after it; a login or server problem stops here
                 if (e.code !in 400..499 || e.code == 401 || e.code == 403 || e.code == 429) throw e
                 null
             }
             if (op.path == "/yt/pl/new" && answer != null) {
-                // older servers choose the playlist ID themselves: follow theirs
                 val mine = op.body["id"].str
                 val theirs = runCatching { storeJson.parseToJsonElement(answer).at("id").str }.getOrNull()
                 if (mine != null && theirs != null && theirs != mine) store.renamePlaylistId(mine, theirs)
@@ -159,8 +142,6 @@ class ServerSync(
     private suspend fun pull(base: String) {
         val text = Net.get("$base/api/p/yt/export?format=tubehaus", headers())
         val lib = storeJson.decodeFromString(Library.serializer(), text)
-        // a change made while it was on its way goes first; the next sync brings it back
-        // the groups stay: the server doesn't keep them
         if (store.queue.value.isEmpty()) store.lib.update { cur -> lib.copy(groups = cur.groups, profile = lib.profile ?: cur.profile) }
         pullMusic(base)
         syncedAt.value = Sys.nowMs()
@@ -168,8 +149,6 @@ class ServerSync(
 
     private var musicSent = false
 
-    /** the music tab's lists: this device's go up once (the server keeps its own first), then the server's come down;
-     *  an older server without them is left alone */
     private suspend fun pullMusic(base: String) {
         try {
             if (!musicSent) {
@@ -185,7 +164,6 @@ class ServerSync(
         }
     }
 
-    /** the whole library to the server, which merges it with its own (adds, never removes) */
     private suspend fun pushAll(base: String, s: Settings) {
         val l = store.lib.value
         if (l.subs.isEmpty() && l.hist.isEmpty() && l.wl.isEmpty() && l.likes.isEmpty() && l.playlists.isEmpty()) return
@@ -194,11 +172,10 @@ class ServerSync(
         try {
             Net.post("$base/api/p/yt/import", body.toString(), headers(s))
         } catch (e: HttpError) {
-            if (e.code != 400) throw e     // 400: nothing the server didn't have already
+            if (e.code != 400) throw e
         }
     }
 
-    /** after importing a file here: send it all over, then take the merged library back */
     fun importedLocally() {
         if (!connected) return
         scope.launch {
@@ -209,22 +186,12 @@ class ServerSync(
         }
     }
 
-    /**
-     * Checks the server, merges this device's library into it, then takes the merged library.
-     * Returns null when it worked, or a short reason: "address", "login", "public", "notTubeHaus", "cert", "network: <why>".
-     */
     suspend fun connect(address: String, user: String, pass: String): String? {
         val base = normalize(address) ?: return "address"
-        // the certificates the user added vouch for this address from the first request on (not only once it is saved)
         Net.setCustomCerts(store.settings.value.serverCerts, base)
         return connectAs(base, store.settings.value.copy(server = base, serverUser = user.trim(), serverPass = pass, serverToken = ""))
     }
 
-    /**
-     * Signing in on the server's own page in the browser, for single sign-on (Authentik, ...): the
-     * server gives a code, [show] opens its page (and shows the code to check), someone signed in
-     * there presses Allow, and this device gets a sign-in of its own. Ten minutes at most.
-     */
     suspend fun connectInBrowser(address: String, name: String, show: (url: String, code: String) -> Unit): String? {
         val base = normalize(address) ?: return "address"
         Net.setCustomCerts(store.settings.value.serverCerts, base)
@@ -268,10 +235,8 @@ class ServerSync(
             return reason(e)
         }
         val h = runCatching { storeJson.parseToJsonElement(health) as JsonObject }.getOrNull()
-            // a web page instead of JSON: not TubeHaus, or a login page the app can't fill in
             ?: return "notTubeHaus"
         if (h["ok"] != JsonPrimitive(true)) return "notTubeHaus"
-        // public instances keep libraries in each visitor's browser, not on the server
         if (h.at("public").bool) return "public"
         return mutex.withLock {
             try {
@@ -295,13 +260,11 @@ class ServerSync(
         }
     }
 
-    /** another person on this device: their server (or none), nothing of the last one's sync state */
     fun personChanged() {
         problem.value = if (store.settings.value.server.isEmpty()) null else ""
         syncedAt.value = 0
     }
 
-    /** this device keeps its copy of the library and goes back to being on its own */
     fun disconnect() {
         store.settings.update { it.copy(server = "", serverUser = "", serverPass = "", serverToken = "") }
         store.queue.update { emptyList() }
@@ -313,17 +276,14 @@ class ServerSync(
         e is HttpError && (e.code == 401 || e.code == 403) -> "login"
         e is HttpError && e.code == 404 -> "notTubeHaus"
         e is kotlinx.serialization.SerializationException -> "notTubeHaus"
-        // the server's certificate isn't one the device (or the certificates added for it) trusts
         causes(e).any { c -> c::class.simpleName.orEmpty().let { "SSLHandshake" in it || "CertPath" in it || "CertificateException" in it } ||
             c.message.orEmpty().let { "Trust anchor" in it || "certification path" in it || "not trusted" in it } } -> "cert"
-        // what went wrong, shown under the message (a name that doesn't resolve, a refused connection, a timeout)
         else -> "network: " + causes(e).last().let { (it::class.simpleName ?: "") + (it.message?.let { m -> ": " + m.take(140) } ?: "") }
     }
 
     private fun causes(e: Throwable): List<Throwable> = generateSequence(e) { it.cause.takeIf { c -> c !== it } }.take(8).toList()
 
     companion object {
-        /** "tube.example.com" or "https://tube.example.com/" → "https://tube.example.com"; null when it isn't an address */
         fun normalize(raw: String): String? {
             var u = raw.trim().trimEnd('/')
             if (u.isEmpty() || ' ' in u) return null

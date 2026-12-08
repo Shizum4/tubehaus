@@ -98,9 +98,7 @@ import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 
-// ---------------------------------------------------------------------------------------------- pieces
 
-/** a song's cover, square; a video's picture has black bars above and below, which are cut off */
 @Composable
 fun SongCover(s: Song, modifier: Modifier = Modifier, round: Int = 6) {
     Box(modifier.aspectRatio(1f).clip(RoundedCornerShape(round.dp))) {
@@ -111,7 +109,6 @@ fun SongCover(s: Song, modifier: Modifier = Modifier, round: Int = 6) {
 
 private fun Song.line(): String = listOf(artist, album, if (lengthSec > 0) duration(lengthSec) else "").filter { it.isNotEmpty() }.joinToString(" • ")
 
-/** one song in a list: its cover (or its number on an album), title, artist; a menu with the queue and links */
 @Composable
 fun SongRow(app: AppState, s: Song, number: Int? = null, playing: Boolean = false, onRemove: (() -> Unit)? = null, onClick: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
@@ -146,7 +143,6 @@ fun SongRow(app: AppState, s: Song, number: Int? = null, playing: Boolean = fals
     }
 }
 
-/** an album, a playlist or an artist in a row of cards; artists are round */
 @Composable
 private fun CardTile(c: MusicCard, onClick: () -> Unit) {
     val round = c.kind == "artist"
@@ -170,7 +166,6 @@ private fun CardShelf(app: AppState, title: String, cards: List<MusicCard>) {
     }
 }
 
-/** where a card goes: an album, an artist, a playlist */
 fun openCard(app: AppState, c: MusicCard) {
     when {
         c.kind == "artist" || c.id.startsWith("UC") -> app.go(Screen.Artist(c.id, c.title))
@@ -181,16 +176,12 @@ fun openCard(app: AppState, c: MusicCard) {
 
 private fun CardMeta.card() = MusicCard(id, title, subtitle, art, kind)
 
-// ---------------------------------------------------------------------------------------------- the tab
 
-/** quick picks are a radio of the last song; asked once per song, not each time the tab opens */
 private var picksFor = ""
 private var picks: List<Song> = emptyList()
-/** the last search's results, kept while you go into an album and come back */
 private var lastTerm = ""
 private var lastResults: MusicResults? = null
 
-/** The music tab: a search over songs, artists and albums; what you played and opened. */
 @Composable
 fun MusicScreen(app: AppState) {
     var q by rememberSaveable { mutableStateOf(lastTerm) }
@@ -243,7 +234,6 @@ private fun MusicResultsList(app: AppState, r: MusicResults) {
         if (r.albums.isNotEmpty()) item { CardShelf(app, tr("Albums"), r.albums) }
         if (r.songs.isNotEmpty()) {
             item { SectionTitle(tr("Songs")) }
-            // a song from a search: it, then songs like it
             itemsIndexed(r.songs, key = { _, s -> "s" + s.id }) { _, s -> SongRow(app, s) { app.playback.playRadio(s) } }
         }
     }
@@ -267,7 +257,6 @@ private fun MusicHome(app: AppState, recent: List<Song>, opened: List<MusicCard>
         else -> tr("Music for tonight")
     }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
-        // the greeting and the search box: side by side on a wide screen, one over the other on a phone
         item {
             val greet: @Composable () -> Unit = {
                 Column {
@@ -276,7 +265,6 @@ private fun MusicHome(app: AppState, recent: List<Song>, opened: List<MusicCard>
                         modifier = Modifier.padding(top = 4.dp))
                 }
             }
-            // a narrow window is a phone here too: side by side, the greeting would wrap under the box
             androidx.compose.foundation.layout.BoxWithConstraints { val narrow = phone || maxWidth < 640.dp
             if (narrow) Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 10.dp)) {
                 greet()
@@ -319,7 +307,6 @@ private fun MusicHome(app: AppState, recent: List<Song>, opened: List<MusicCard>
                     Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
             }
         }
-        // YouTube's own music shelves (videos), as at the bottom of the web's music page
         item {
             HomeSection(tr("Music videos on YouTube"))
             Row(
@@ -336,7 +323,6 @@ private fun MusicHome(app: AppState, recent: List<Song>, opened: List<MusicCard>
     }
 }
 
-/** a section's heading with a quiet note after it (a count, "based on ...") and buttons at the end */
 @Composable
 private fun HomeSection(title: String, note: String = "", end: (@Composable () -> Unit)? = null) {
     Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 22.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -349,7 +335,6 @@ private fun HomeSection(title: String, note: String = "", end: (@Composable () -
     }
 }
 
-/** songs four to a column, the columns side by side and swiped across (the web's .m-quick) */
 @Composable
 private fun QuickGrid(app: AppState, songs: List<Song>, play: (Int) -> Unit) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -367,10 +352,6 @@ private fun QuickGrid(app: AppState, songs: List<Song>, play: (Int) -> Unit) {
     }
 }
 
-/**
- * The songs played last as big square tiles, two rows of them, as music apps open with; the first
- * tile shuffles them all.
- */
 @Composable
 private fun SpeedDial(app: AppState, recent: List<Song>) {
     BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
@@ -414,7 +395,6 @@ private fun DialTile(app: AppState, s: Song?, recent: List<Song>) {
     }
 }
 
-// ---------------------------------------------------------------------------------------------- album, artist
 
 private val albums = HashMap<String, AlbumPage>()
 private val artists = HashMap<String, ArtistPage>()
@@ -470,7 +450,6 @@ fun ArtistScreen(app: AppState, id: String, name: String) {
     var page by remember(id) { mutableStateOf(artists[id]) }
     var failed by remember(id) { mutableStateOf(false) }
     var attempt by remember { mutableStateOf(0) }
-    // the artist page has no song list of its own: its shuffle mix stands in
     var songs by remember(id) { mutableStateOf(artists[id]?.songs ?: emptyList()) }
     var aboutOpen by remember(id) { mutableStateOf(false) }
     LaunchedEffect(id, attempt) {
@@ -535,19 +514,11 @@ fun ArtistScreen(app: AppState, id: String, name: String) {
     }
 }
 
-// ---------------------------------------------------------------------------------------------- now playing
 
-/** the lyrics of the songs heard this session (LRCLIB is asked once per song) */
 private val lyricsCache = HashMap<String, Lyrics.Found?>()
-/** lyrics were opened this session: from then on the next songs' are looked up too, for the mini player's line */
 private var lyricsWanted by mutableStateOf(false)
 private var lyricsCached by mutableStateOf(0)
 
-/**
- * The music mini player's second line: the line being sung, sliding up as the next one
- * comes; the artist when there are no timed lyrics (or lyrics were never opened, so nothing is asked
- * for that wasn't before).
- */
 @Composable
 fun MiniLyricLine(app: AppState, s: Song, fallback: String, modifier: Modifier = Modifier) {
     LaunchedEffect(s.id, lyricsWanted) {
@@ -571,7 +542,6 @@ fun MiniLyricLine(app: AppState, s: Song, fallback: String, modifier: Modifier =
     }
 }
 
-/** What plays as music: the cover (or the video), the controls, the lyrics and what comes next. */
 @Composable
 fun NowPlayingScreen(app: AppState) {
     val pb = app.playback
@@ -583,11 +553,8 @@ fun NowPlayingScreen(app: AppState) {
         }
         return
     }
-    // as on the web: "Up next" and "Lyrics" under the song; on a phone a tab opens in place of the cover,
-    // and the same tab again goes back to it
     var tab by rememberSaveable { mutableStateOf(0) }
     var panel by rememberSaveable { mutableStateOf(false) }
-    // Back (the gesture or the key) puts the lyrics or the queue away first, then leaves
     var wideNow by remember { mutableStateOf(false) }
     BackHook(app, panel && !wideNow && app.current is Screen.NowPlaying) { panel = false }
     val c = MaterialTheme.colorScheme
@@ -595,17 +562,13 @@ fun NowPlayingScreen(app: AppState) {
     val d = LocalDensity.current
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     val fling = with(d) { 900.dp.toPx() }
-    // pulled down: the page follows the finger and leaves past a fifth of the screen (or flung)
     val drop = remember { Animatable(0f) }
-    // the cover swiped sideways: the next song from the right, the last one from the left
     val skip = remember { Animatable(0f) }
     var tall by remember { mutableStateOf(1f) }
     var wide by remember { mutableStateOf(1f) }
-    // the songs either side, drawn beside the cover so a swipe pulls the neighbour in
     val prevSong = pb.songs.getOrNull(pb.songAt - 1)
     val nextSong = pb.songs.getOrNull(pb.songAt + 1)
     LaunchedEffect(s.id) {
-        // the neighbour already sits in the middle: the new song's cover is the same picture
         if (kotlin.math.abs(skip.value) > 1f) skip.snapTo(0f)
     }
     fun dropEnd(vy: Float) = scope.launch {
@@ -622,9 +585,7 @@ fun NowPlayingScreen(app: AppState) {
             val was = s.id
             haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.GestureThresholdActivate)
             skip.animateTo(dir * wide, tween(220, easing = Motion.emphasizedOut), initialVelocity = vx)
-            // a swipe back is always the song before (the button restarts a song a few seconds in)
             if (dir < 0) pb.skipNext() else pb.playSongAt(pb.songAt - 1)
-            // nothing came (no next song): the cover comes back
             delay(700)
             if (pb.song?.id == was) skip.animateTo(0f, spring(dampingRatio = 0.85f, stiffness = 420f))
         } else skip.animateTo(0f, spring(dampingRatio = 0.8f, stiffness = 600f), initialVelocity = vx)
@@ -653,7 +614,6 @@ fun NowPlayingScreen(app: AppState) {
                 if (sideways == null) sideways = kotlin.math.abs(acc.x) > kotlin.math.abs(acc.y)
                 track.addPosition(ch.uptimeMillis, acc)
                 scope.launch {
-                    // no song that way: the cover gives a little, then springs back
                     val to = skip.value + delta.x
                     val free = if (to < 0) nextSong != null || pb.next != null else prevSong != null
                     if (sideways == true) skip.snapTo((skip.value + delta.x * (if (free) 1f else 0.3f)).coerceIn(-wide, wide))
@@ -668,7 +628,6 @@ fun NowPlayingScreen(app: AppState) {
         )
     }
     val st by app.player.state.collectAsState()
-    // paused: the cover sinks back a little, as music apps do
     val rest by animateFloatAsState(if (st.playing || st.buffering) 1f else 0.9f, spring(dampingRatio = 0.7f, stiffness = 300f))
     val coverLook = Modifier.graphicsLayer {
         translationX = skip.value
@@ -697,7 +656,6 @@ fun NowPlayingScreen(app: AppState) {
                         Box(Modifier.weight(1f)) { if (tab == 0) QueuePanel(app) else LyricsPanel(app, s) }
                     }
                 } else Column(Modifier.fillMaxSize().padding(bottom = 10.dp)) {
-                    // the cover and the one-line song trade places with a short fade
                     androidx.compose.animation.AnimatedContent(panel, Modifier.let { if (!panel) it.weight(1f) else it }.fillMaxWidth(),
                         transitionSpec = {
                             (androidx.compose.animation.fadeIn(tween(Motion.MEDIUM, delayMillis = 60)) + androidx.compose.animation.scaleIn(tween(Motion.MEDIUM, easing = Motion.emphasizedIn), initialScale = 0.94f)) togetherWith
@@ -709,7 +667,6 @@ fun NowPlayingScreen(app: AppState) {
                     Box(Modifier.padding(horizontal = 20.dp, vertical = 4.dp)) {
                         NowTabs(if (panel) tab else -1) { t -> if (panel && t == tab) panel = false else { tab = t; panel = true } }
                     }
-                    // the lyrics straight on the page, as music apps show them; the queue in a soft card
                     if (panel) Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).clip(RoundedCornerShape(24.dp))
                         .background(if (tab == 0) c.background.copy(alpha = 0.55f) else Color.Transparent).padding(6.dp)) { if (tab == 0) QueuePanel(app) else LyricsPanel(app, s) }
                 }
@@ -718,7 +675,6 @@ fun NowPlayingScreen(app: AppState) {
     }
 }
 
-/** the player's top: down to leave, "Now playing" and where it came from, and the menu */
 @Composable
 private fun NowTop(app: AppState, s: Song, drag: Modifier) {
     val pb = app.playback
@@ -750,16 +706,11 @@ private fun NowTop(app: AppState, s: Song, drag: Modifier) {
     }
 }
 
-/**
- * The cover, shrunk to a few pixels and blurred, behind the whole screen and fading into the
- * background: each song tints the page with its own colours.
- */
 @Composable
 private fun CoverGlow(s: Song) {
     val url = s.art.ifEmpty { s.cover }
     if (url.isEmpty()) return
     val ctx = coil3.compose.LocalPlatformContext.current
-    // its own key, so the tiny picture never stands in for the sharp cover (or the other way round)
     val req = remember(url) { coil3.request.ImageRequest.Builder(ctx).data(url).size(32, 32).memoryCacheKey("$url#glow").build() }
     val bg = MaterialTheme.colorScheme.background
     coil3.compose.AsyncImage(req, null, Modifier.fillMaxSize().graphicsLayer { alpha = 0.85f }.blur(40.dp),
@@ -767,7 +718,6 @@ private fun CoverGlow(s: Song) {
     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(bg.copy(alpha = 0.1f), bg.copy(alpha = 0.55f), bg.copy(alpha = 0.92f)))))
 }
 
-/** "Up next" and "Lyrics" as one segmented bar (the web's .mf-tabs); -1: neither chosen */
 @Composable
 private fun NowTabs(at: Int, pick: (Int) -> Unit) {
     val c = MaterialTheme.colorScheme
@@ -783,7 +733,6 @@ private fun NowTabs(at: Int, pick: (Int) -> Unit) {
     }
 }
 
-/** the cover, the title, the seek bar and the buttons; small: one line above the lyrics or the queue */
 @Composable
 private fun SongPanel(app: AppState, s: Song, big: Boolean, cover: Modifier = Modifier, peek: (@Composable (androidx.compose.ui.unit.Dp) -> Unit)? = null) {
     val pb = app.playback
@@ -811,7 +760,6 @@ private fun SongPanel(app: AppState, s: Song, big: Boolean, cover: Modifier = Mo
         }
         return
     }
-    // the cover as big as fits with everything under it; on a short window the rest scrolls
     BoxWithConstraints(Modifier.widthIn(max = 520.dp)) {
     val side = minOf(maxWidth - 48.dp, maxHeight - 340.dp, 400.dp).coerceAtLeast(140.dp)
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -824,7 +772,6 @@ private fun SongPanel(app: AppState, s: Song, big: Boolean, cover: Modifier = Mo
             peek?.invoke(side)
             SongCover(s, Modifier.size(side).then(cover), round = 24)
         }
-        // the title on the left and the heart on the right, as music apps have it
         Row(Modifier.fillMaxWidth().padding(top = 20.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f).padding(end = 12.dp)) {
                 Text(s.title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -833,12 +780,8 @@ private fun SongPanel(app: AppState, s: Song, big: Boolean, cover: Modifier = Mo
             }
             RoundIcon(if (liked) Sym.Favorite.fill else Sym.Favorite.outline, tr("Like"), 48.dp, tint = if (liked) Red else Color.Unspecified) { like() }
         }
-        // seek bar: dragging moves the thumb; the song jumps when it is let go
         var drag by remember { mutableStateOf<Float?>(null) }
         val dur = st.durationMs.coerceAtLeast(1)
-        // a thin line with a round handle that grows while held, as YouTube Music's (Material's new
-        // slider, with its tall bar of a handle and a gap in the line, looked out of place here);
-        // white on the dark page (black on the light one), the rest a faint line
         Track(
             value = (st.positionMs.toFloat() / dur).coerceIn(0f, 1f), color = c.onBackground,
             onDrag = { drag = it }, onDone = { app.player.seekTo((it * dur).toLong()); drag = null },
@@ -851,7 +794,6 @@ private fun SongPanel(app: AppState, s: Song, big: Boolean, cover: Modifier = Mo
             Spacer(Modifier.weight(1f))
             Text(if (st.durationMs > 0) durationMs(st.durationMs) else "", style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
         }
-        // the five buttons in one row, as on the web: shuffle, previous, the big round play, next, repeat
         Row(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 8.dp), horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically) {
             RoundIcon(Sym.Shuffle.fill, tr("Shuffle"), on = pb.shuffle) { pb.toggleShuffle() }

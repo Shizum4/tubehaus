@@ -4,13 +4,6 @@ import kotlinx.coroutines.delay
 import kotlin.concurrent.Volatile
 import kotlin.random.Random
 
-/**
- * When YouTube says "too many requests" (429) or "busy" (503): wait and ask again, longer the
- * second time and never on a fixed beat (1-2 s, then 3-6 s), and hold the other YouTube requests
- * for that long too, so a burst (a page of results, a channel's tabs) doesn't keep knocking.
- * Two retries at most: someone is waiting, and a longer block isn't something waiting fixes.
- * The Apple TV app has the same rule in Swift (tvos/Sources/Engine.swift).
- */
 object Backoff {
     @Volatile private var coolUntil = 0L
     private const val RETRIES = 2
@@ -18,7 +11,6 @@ object Backoff {
 
     fun busy(code: Int) = code == 429 || code == 503
 
-    /** waits out a pause another request was told to take */
     suspend fun cool() {
         val w = coolUntil - Sys.nowMs()
         if (w > 0) delay(minOf(w, MAX_HOLD_MS))
@@ -31,7 +23,6 @@ object Backoff {
         delay(p)
     }
 
-    /** [block] throws [HttpError] on a non-2xx answer (Net.get/post) */
     suspend fun <T> retry(block: suspend () -> T): T {
         var attempt = 0
         while (true) {
@@ -45,7 +36,6 @@ object Backoff {
         }
     }
 
-    /** [block] gives the HTTP status with the answer (Net.raw) */
     suspend fun <T> retryStatus(block: suspend () -> Pair<Int, T>): Pair<Int, T> {
         var attempt = 0
         while (true) {

@@ -1,10 +1,3 @@
-# TubeHaus as a Flatpak: the desktop app (its own Java runtime inside, from the Gradle build) and the
-# libmpv it plays with, so nothing has to be installed on the system.
-#
-# Built in CI (.github/workflows/flatpak.yml): the app is built with Gradle first and put in ./app, then
-#   flatpak-builder --user --install build io.github.biolend83.TubeHaus.yml
-# The mpv part follows Flathub's own io.mpv.Mpv, cut down to what TubeHaus uses: libmpv only (no mpv
-# command), drawing into the app's window in software, sound through PulseAudio/PipeWire.
 id: io.github.biolend83.TubeHaus
 runtime: org.freedesktop.Platform
 runtime-version: '26.08'
@@ -14,11 +7,9 @@ command: tubehaus
 finish-args:
   - --share=network
   - --share=ipc
-  # the window is AWT (Compose for Desktop), which speaks X11 (XWayland on Wayland)
   - --socket=x11
   - --socket=pulseaudio
   - --device=dri
-  # saving a video or a transcript where you choose
   - --filesystem=xdg-download
   - --env=LC_NUMERIC=C
 
@@ -43,7 +34,6 @@ modules:
         tag: 0.17.5
         commit: 4a05d8127f525943ebf45fdc6497c9e665947f0d
 
-  # YouTube's formats only: VP9 and AV1 (dav1d), H.264 (built in), Opus and AAC (built in)
   - name: ffmpeg
     config-opts:
       - --disable-debug
@@ -111,7 +101,6 @@ modules:
       - install -Dm644 io.github.biolend83.TubeHaus.metainfo.xml /app/share/metainfo/io.github.biolend83.TubeHaus.metainfo.xml
       - install -Dm644 icon.png /app/share/icons/hicolor/512x512/apps/io.github.biolend83.TubeHaus.png
     sources:
-      # the app as Gradle builds it (desktop/build/compose/binaries/main-release/app/TubeHaus), put here by CI
       - type: dir
         path: app
         dest: app

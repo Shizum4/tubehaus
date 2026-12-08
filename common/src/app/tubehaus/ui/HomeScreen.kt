@@ -49,7 +49,6 @@ import app.tubehaus.rec.Learn
 import app.tubehaus.rec.Profiles
 import kotlinx.coroutines.launch
 
-/** Remembered across visits to the tab so going back to Home doesn't reshuffle it. */
 private object HomeCache {
     val items = mutableStateListOf<Item>()
     var at = 0L
@@ -57,7 +56,6 @@ private object HomeCache {
     var recent = ""
 }
 
-/** what the chips over the home feed (drawn with the top tabs, one row) ask the feed to do */
 object HomeCtl {
     var show: (Boolean) -> Unit = {}
     var fresh: () -> Unit = {}
@@ -94,7 +92,6 @@ fun HomeScreen(app: AppState) {
 
 @Composable
 private fun HomeContent(app: AppState) {
-    // kids mode: the new videos of the picked channels
     if (app.store.settings.value.kids) { SubsScreen(app); return }
     if (app.store.settings.value.homeOff) {
         FeedOff(tr("The home feed is off"), tr("Search for what you came for, or open your subscriptions.")) {
@@ -156,10 +153,8 @@ private fun HomeContent(app: AppState) {
                 }
             }
         }
-        // coming back from a video leaves the feed as it was; a new one only after a long time away
         if (HomeCache.items.isEmpty() || Sys.nowMs() - HomeCache.at > 2 * 60 * 60_000) load(false)
     }
-    // the chip already chosen, tapped again, brings a fresh feed (as does the refresh at the end)
     HomeCtl.fresh = { app.rec.clearCache(); scope.launch { load(false) }; Unit }
     HomeCtl.show = { discover ->
         if (app.discover == discover) HomeCtl.fresh()
@@ -177,7 +172,6 @@ private fun HomeContent(app: AppState) {
             hero = LocalLook.current == 1 && !app.discover,
             refresh = { app.rec.clearCache(); load(false) },
             header = {
-                // the chips (All, Discover, the region...) are in the one row of tabs above the page
                 if (app.discover) Text(tr("Videos from topics you don't usually watch. Your likes aren't used here."),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
@@ -190,19 +184,13 @@ private fun HomeContent(app: AppState) {
 
 fun profileLabel(name: String) = name.ifEmpty { tr("Main") }
 
-/** Imports a profile file; shows what it was added as, or returns null (nothing said) when it isn't one. */
 fun importProfile(app: AppState, text: String): String? =
     Profiles.import(app.store, text, tr("Imported"))?.also { n ->
         app.toast(tr("Imported the profile “{p}”").replace("{p}", n))
     }
 
-/** the home feed is built again next time (after a profile changed elsewhere) */
 fun clearHome() = HomeCache.items.clear()
 
-/**
- * Taste profiles (rec/Profiles): a chip with the one in use, the others and a new one in its menu.
- * With only the main profile it is just the icon.
- */
 @Composable
 fun ProfilePicker(app: AppState, changed: () -> Unit) {
     val s by app.store.settings.state.collectAsState()
@@ -230,14 +218,12 @@ fun ProfilePicker(app: AppState, changed: () -> Unit) {
     }
 }
 
-/** The region the feeds come from, switched from Home: a few common ones, or any two letters in Settings. */
 @Composable
 fun RegionPicker(app: AppState, changed: () -> Unit) {
     val s by app.store.settings.state.collectAsState()
     var open by remember { mutableStateOf(false) }
     val now = s.region.ifEmpty { app.platform.deviceRegion() }.uppercase()
     Box {
-        // a short chip: the globe and the two letters (the full name is in the menu)
         Chip(false, onClick = { open = true }, label = now, icon = Sym.Public.outline)
         DropdownMenu(open, onDismissRequest = { open = false }) {
             val common = listOf("US", "GB", "CA", "AU", "IN", "DE", "FR", "ES", "IT", "NL", "TR", "BR", "MX", "JP", "KR", "ID")
@@ -253,7 +239,6 @@ fun RegionPicker(app: AppState, changed: () -> Unit) {
     }
 }
 
-/** What a page shows when its feed is switched off in Settings → Focus. */
 @Composable
 fun FeedOff(title: String, sub: String, actions: @Composable () -> Unit) {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -266,7 +251,6 @@ fun FeedOff(title: String, sub: String, actions: @Composable () -> Unit) {
     }
 }
 
-/** First start: a few topics give the recommender something to begin with. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TopicPicker(app: AppState, done: () -> Unit) {
@@ -321,10 +305,6 @@ fun LanguagePicker(app: AppState) {
     }
 }
 
-/**
- * First start, right after the language: bring the subscriptions over from YouTube or another app.
- * Each source says in one line where its export is; one button opens the file, whatever it came from.
- */
 @Composable
 fun Welcome(app: AppState) {
     fun finish() = app.store.settings.update { it.copy(welcomed = true) }
@@ -364,12 +344,10 @@ fun Welcome(app: AppState) {
     }
 }
 
-/** Android only lets an app open YouTube links once it is allowed in "Open by default": a card asks for it until it is (or is dismissed) */
 @Composable
 private fun LinkPrompt(app: AppState) {
     val hidden = app.store.settings.state.collectAsState().value.linkPromptHidden
     var needed by remember { mutableStateOf(app.platform.linkSettings && !app.platform.linksAllowed) }
-    // after the page is left with the switch on, the card goes by itself
     LaunchedEffect(needed) { while (needed) { kotlinx.coroutines.delay(1500); if (app.platform.linksAllowed) needed = false } }
     if (!needed || hidden) return
     androidx.compose.material3.Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {

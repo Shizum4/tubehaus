@@ -82,16 +82,8 @@ import app.tubehaus.rec.Learn
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.delay
 
-/** a video left for another page (its channel) is paused, and plays on when you come back to it */
 private object TvWatchState { var pausedByLeaving = false }
 
-/**
- * The player on a TV, filling the screen and answering the remote as TV apps do:
- * - nothing on the picture while it plays; any key brings the controls back
- * - OK pauses and plays; left and right jump (held, faster and further) with the picture at that point
- * - on the controls: the time bar on top, the buttons under it, and down again the videos up next
- * - Back closes the open panel, then the controls, then the video
- */
 @Composable
 fun TvWatch(app: AppState) {
     val pb = app.playback
@@ -123,20 +115,16 @@ fun TvWatch(app: AppState) {
     var nextFocused by remember { mutableStateOf(false) }
     val backFocus = remember { FocusRequester() }
     var backFocused by remember { mutableStateOf(false) }
-    // the page of the settings panel: "" its list, or quality, speed, captions...
     val setPage = remember { mutableStateOf("") }
-    // where the focus should go once the controls are drawn: 1 the time bar, 2 settings, 3 up next
     var want by remember { mutableIntStateOf(0) }
 
     DisposableEffect(Unit) {
         if (TvWatchState.pausedByLeaving) { TvWatchState.pausedByLeaving = false; if (pb.video != null && !player.state.value.ended) player.play() }
         onDispose {
-            // back to the pages: the video stops (the TV has no small player); to its channel: it waits
             if (app.stack.none { it is Screen.Watch }) pb.close()
             else { player.pause(); TvWatchState.pausedByLeaving = true }
         }
     }
-    // the controls fade away after a while of playing untouched
     LaunchedEffect(shown, poke, st.playing, settings, scrub, nextOpen) {
         if (shown && st.playing && !settings && scrub == null && !nextOpen) {
             delay(5000)
@@ -155,7 +143,6 @@ fun TvWatch(app: AppState) {
             want = 0
         }
     }
-    // the settings panel takes the cursor straight away (its back button), and again after picking a page in it
     LaunchedEffect(settings, setPage.value) {
         if (settings) {
             for (i in 0 until 30) {
@@ -165,7 +152,6 @@ fun TvWatch(app: AppState) {
             }
         } else setPage.value = ""
     }
-    // a jump with left or right lands a moment after the last press, so presses add up first
     LaunchedEffect(scrubPoke) {
         if (scrub != null) {
             delay(800)
@@ -235,14 +221,12 @@ fun TvWatch(app: AppState) {
             },
     ) {
         player.View(Modifier.fillMaxSize())
-        // the picture itself holds the focus while the controls are away
         Box(
             Modifier.fillMaxSize().focusRequester(rootFocus)
                 .onKeyEvent { e ->
                     if (e.type != KeyEventType.KeyDown) return@onKeyEvent false
                     when (e.key) {
                         Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
-                            // a sponsor pill on screen: OK skips it, as its button says
                             if (pb.skippable != null && st.playing) pb.skipSegment() else toggle()
                             reveal(); true
                         }
@@ -259,7 +243,6 @@ fun TvWatch(app: AppState) {
         }
         SponsorPill(app, lifted = shown)
 
-        // the top: what is playing
         AnimatedVisibility(shown && v != null, Modifier.align(Alignment.TopStart).fillMaxWidth(), enter = fadeIn(tween(Motion.MEDIUM)), exit = fadeOut(tween(Motion.MEDIUM))) {
             val d = pb.details
             Column(
@@ -276,7 +259,6 @@ fun TvWatch(app: AppState) {
             }
         }
 
-        // the bottom: the time bar, the buttons, and under them the videos up next
         AnimatedVisibility(
             shown, Modifier.align(Alignment.BottomStart).fillMaxWidth(),
             enter = fadeIn(tween(Motion.MEDIUM)) + slideInVertically(tween(Motion.MEDIUM)) { it / 6 },
@@ -293,7 +275,6 @@ fun TvWatch(app: AppState) {
                             Key.DirectionLeft -> { scrubBy(-1); true }
                             Key.DirectionRight -> { scrubBy(1); true }
                             Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> { if (scrub != null) commitScrub() else toggle(); true }
-                            // down: to play/pause, the first button, wherever the bar's mark is
                             Key.DirectionDown -> { runCatching { playFocus.requestFocus() }; true }
                             else -> false
                         }
@@ -302,7 +283,6 @@ fun TvWatch(app: AppState) {
                 Row(
                     Modifier.fillMaxWidth().padding(start = 48.dp, end = 48.dp, top = 18.dp)
                         .onPreviewKeyEvent { e ->
-                            // down from the buttons opens the row of videos up next
                             if (e.type == KeyEventType.KeyDown && e.key == Key.DirectionDown && upNext.isNotEmpty() && !nextOpen) { nextOpen = true; want = 3; true } else false
                         }
                         .focusGroup(),
@@ -329,7 +309,6 @@ fun TvWatch(app: AppState) {
                     }
                     TvRoundButton(Sym.Settings.fill, tr("Settings"), Modifier.focusRequester(settingsFocus).onFocusChanged { settingsFocused = it.isFocused }, on = settings) { settings = !settings }
                     Spacer(Modifier.weight(1f))
-                    // the channel: its page, and subscribing
                     val cid = v?.channelId?.ifEmpty { pb.details?.channelId } ?: ""
                     if (cid.isNotEmpty()) {
                         val name = v?.author?.ifEmpty { pb.details?.author } ?: ""
@@ -358,10 +337,8 @@ fun TvWatch(app: AppState) {
             }
         }
 
-        // the end of a video without autoplay: watch again, or the next one
         if (st.ended && !shown) LaunchedEffect(Unit) { reveal(1) }
 
-        // a video that won't play: why, and trying again
         pb.error?.let { msg ->
             Column(Modifier.align(Alignment.Center).widthIn(max = 640.dp).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(msg, color = Color.White, fontSize = 18.sp, lineHeight = 26.sp)
@@ -372,7 +349,6 @@ fun TvWatch(app: AppState) {
             }
         }
 
-        // the settings: quality, speed, captions, audio... in a panel from the right
         AnimatedVisibility(
             settings, Modifier.align(Alignment.CenterEnd).fillMaxHeight(),
             enter = slideInHorizontally(tween(Motion.MEDIUM)) { it } + fadeIn(),
@@ -382,11 +358,9 @@ fun TvWatch(app: AppState) {
                 androidx.compose.material3.MaterialTheme(colorScheme = androidx.compose.material3.darkColorScheme()) {
                     Column(
                         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 24.dp)
-                            // the cursor stays in the panel until it's closed
                             .focusProperties { onExit = { cancelFocusChange() } }
                             .focusRequester(panelFocus).focusGroup(),
                     ) {
-                        // back: from a page (quality, speed...) to the list, from the list out of the panel
                         Row(Modifier.padding(start = 16.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                             TvPill(
                                 "←  " + tr("Back"), false,
@@ -402,7 +376,6 @@ fun TvWatch(app: AppState) {
     }
 }
 
-/** captions on or off: the track in your language, or YouTube's translation of one */
 fun toggleCaptions(app: AppState, st: PlayerState) {
     val player = app.player
     if (st.captions != null) {
@@ -414,11 +387,6 @@ fun toggleCaptions(app: AppState, st: PlayerState) {
     }
 }
 
-/**
- * The time bar: thin while the buttons are chosen, thick with a white knob when it is; left and
- * right move a mark along it with the picture at that point above, and the video jumps there a
- * moment later (or at once with OK).
- */
 @Composable
 private fun TvSeekBar(app: AppState, st: PlayerState, scrub: Long?, modifier: Modifier, onKey: (Key) -> Boolean) {
     val src = remember { MutableInteractionSource() }
@@ -434,7 +402,6 @@ private fun TvSeekBar(app: AppState, st: PlayerState, scrub: Long?, modifier: Mo
             .focusable(interactionSource = src),
     ) {
         BoxWithConstraints(Modifier.fillMaxWidth().height(if (scrub != null) 150.dp else 0.dp)) {
-            // the picture at the mark, above it
             val board = app.playback.storyboard
             if (scrub != null) {
                 val w = 200.dp
@@ -467,7 +434,6 @@ private fun TvSeekBar(app: AppState, st: PlayerState, scrub: Long?, modifier: Mo
             Box(Modifier.fillMaxWidth().height(h).clip(RoundedCornerShape(h)).background(Color(0x4DFFFFFF)))
             Box(Modifier.fillMaxWidth(buf).height(h).clip(RoundedCornerShape(h)).background(Color(0x66FFFFFF)))
             Box(Modifier.fillMaxWidth(f).height(h).clip(RoundedCornerShape(h)).background(Red))
-            // the chapters' gaps
             for (c in app.playback.chapters.drop(1)) if (dur > 0) {
                 Box(Modifier.offset(x = maxWidth * (c.startMs.toFloat() / dur)).width(3.dp).height(h).background(Color(0xCC000000)))
             }
@@ -481,7 +447,6 @@ private fun TvSeekBar(app: AppState, st: PlayerState, scrub: Long?, modifier: Mo
     }
 }
 
-/** a round button on the player: white with a black icon when the remote is on it, its name below */
 @Composable
 private fun TvRoundButton(icon: ImageVector, label: String, modifier: Modifier = Modifier, on: Boolean = false, onClick: () -> Unit) {
     val src = remember { MutableInteractionSource() }
@@ -500,7 +465,6 @@ private fun TvRoundButton(icon: ImageVector, label: String, modifier: Modifier =
     }
 }
 
-/** a word button on the player (subscribe, try again) */
 @Composable
 private fun TvPill(label: String, on: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val src = remember { MutableInteractionSource() }
@@ -515,7 +479,6 @@ private fun TvPill(label: String, on: Boolean, modifier: Modifier = Modifier, on
     }
 }
 
-/** the channel's picture and name on the player; OK opens its page */
 @Composable
 private fun TvChannelChip(name: String, pic: String, subs: String, onClick: () -> Unit) {
     val src = remember { MutableInteractionSource() }

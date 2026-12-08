@@ -116,23 +116,15 @@ fun WatchScreen(app: AppState) {
     val set = app.store.settings.value
     val token = pb.details?.commentsToken?.takeIf { !set.hideComments }
     val hasRelated = !set.hideRelated || pb.queue.isNotEmpty()
-    // the comments open beside (wide) or under (phone) the video, which keeps playing
     var side by remember(v.id) { mutableStateOf(if (hasRelated && set.sideTab != "comments") "next" else "comments") }
     var commentsOpen by remember(v.id) { mutableStateOf(false) }
-    // the transcript: a tab beside the video (wide) or a panel over the space under it (phone)
     var transcriptOpen by remember(v.id) { mutableStateOf(false) }
     var descOpen by remember(v.id) { mutableStateOf(false) }
     val hasCaptions = !pb.stream?.captions.isNullOrEmpty()
-    // TV: the video plays on this page, beside what's next; OK on the video fills the screen
-    // and Back comes back here (it used to fill the screen by itself, which got in the way)
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        // the 2.0 design: the video's colours, soft, behind the top of the page
         val tablet = app.platform.touch
-        // a tablet held upright stacks like a phone (the video across the top, everything under it);
-        // side by side would leave the video small in the middle of a tall screen
         val wide = maxWidth > 840.dp && !(tablet && maxHeight > maxWidth)
         val narrow = maxWidth < 600.dp
-        // tablets and TVs: a narrower panel, so the video gets most of the width
         val sideWidth = if (tablet || app.platform.tv) minOf(380.dp, maxWidth * 0.32f) else minOf(420.dp, maxWidth * 0.4f)
         LaunchedEffect(pb.commentsAsked, token) {
             if (pb.commentsAsked && token != null) {
@@ -148,21 +140,14 @@ fun WatchScreen(app: AppState) {
             if (wide) { side = "transcript"; transcriptOpen = true } else { commentsOpen = false; transcriptOpen = true }
         }
         if (wide) {
-            // theater mode (the desktop, T): the video across the window on black, all the rest under it (#119)
             val theater = set.theater && !tablet
             val tallest = maxHeight * 0.78f
             Column(Modifier.fillMaxSize()) {
-            // the video fits the height first, narrower with black at the sides in a wide window: at the full
-            // width it stood out of this box above and below, and the row under it took the clicks meant
-            // for the lower half of the player's buttons
             if (theater) Box(Modifier.fillMaxWidth().heightIn(max = tallest).background(Color.Black), contentAlignment = Alignment.Center) {
                 PlayerBox(app, size = Modifier.aspectRatio(16f / 9f, matchHeightConstraintsFirst = true))
             }
-            // tablets and the desktop: the video and its details on the left; up next or the comments on the right
             Row(Modifier.fillMaxWidth().weight(1f)) {
                 if (tablet) {
-                    // tablets: the video as large as the screen allows, with only its title under it;
-                    // the description, buttons and channel move into the panel (Details)
                     Column(Modifier.weight(1f).fillMaxHeight().padding(12.dp), verticalArrangement = Arrangement.Center) {
                         PlayerBox(app, sideGestures = true)
                         if (set.underVideo != 2) Text(titleOf(v, app), style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis,
@@ -178,8 +163,6 @@ fun WatchScreen(app: AppState) {
                     if (hasRelated) add("next" to if (listed(app)) pb.panelTitle else tr("Up next"))
                     if (token != null) add("comments" to tr("Comments"))
                     if (tablet && set.underVideo != 2) add("details" to tr("Details"))
-                    // the transcript as a tab next to the others; alone (up next and comments hidden) only
-                    // when asked for, or it would fill the side of every video with no way to close it
                     if (hasCaptions && (isNotEmpty() || transcriptOpen)) add("transcript" to tr("Transcript"))
                 }
                 if (tabs.isNotEmpty()) {
@@ -202,9 +185,6 @@ fun WatchScreen(app: AppState) {
             }
             }
         } else {
-            // phones: pull the video down and the whole page follows the finger, shrinking toward the
-            // corner as it goes, as YouTube's page folds into its mini player; let go past a quarter
-            // of the screen (or with a flick) and it drops into the mini player, otherwise it springs back
             val scope = rememberCoroutineScope()
             val pull = remember(v.id) { Animatable(0f) }
             val tall = constraints.maxHeight.toFloat().coerceAtLeast(1f)
@@ -230,13 +210,10 @@ fun WatchScreen(app: AppState) {
                     LazyColumn(Modifier.fillMaxSize()) {
                         under(app, v, openDescription = { commentsOpen = false; transcriptOpen = false; descOpen = true })
                         if (token != null) item { CommentsTeaser(token, pb.details?.commentsCount.orEmpty()) { commentsOpen = true } }
-                        // phones: full-width cards; an upright tablet: rows with a larger picture
                         if (narrow) related(app, localRelated, big = true) else related(app, localRelated, big = false, thumb = 240.dp)
                         if (listed(app) && !pb.listPanel) item { Spacer(Modifier.height(72.dp)) }
                     }
                     PlaylistLayer(app)
-                    // the comments slide up over the space under the video, as on YouTube, and back
-                    // down when closed; the video keeps playing above
                     androidx.compose.animation.AnimatedVisibility(
                         commentsOpen && token != null,
                         enter = androidx.compose.animation.slideInVertically(tween(Motion.MEDIUM, easing = Motion.emphasizedIn)) { it } +
@@ -259,7 +236,6 @@ fun WatchScreen(app: AppState) {
                             TranscriptPanel(app) { transcriptOpen = false }
                         }
                     }
-                    // the description as on a phone: over the space under the video, which stays in sight
                     androidx.compose.animation.AnimatedVisibility(
                         descOpen,
                         enter = androidx.compose.animation.slideInVertically(tween(Motion.MEDIUM, easing = Motion.emphasizedIn)) { it } +
@@ -278,9 +254,7 @@ fun WatchScreen(app: AppState) {
 @Composable
 private fun PlayerBox(
     app: AppState, sideGestures: Boolean = false, onPull: ((Float) -> Unit)? = null, onPullEnd: ((Float) -> Unit)? = null,
-    // in the phone's watch sheet: the sheet sizes the box (it shrinks into the mini player) and moves it
     sheet: Modifier? = null, controls: Boolean = true,
-    // the box's size in place of the full width at 16:9 (theater mode fits it to a height)
     size: Modifier? = null,
 ) {
     val pb = app.playback
@@ -288,12 +262,9 @@ private fun PlayerBox(
     val touch = app.platform.touch
     Box(
         (sheet ?: size ?: Modifier.fillMaxWidth().aspectRatio(16f / 9f)).background(Color.Black)
-            // touch screens: swipe the video down to keep it playing in the mini player and go back,
-            // up to watch it full screen (#64)
             .pointerInput(touch, sheet != null, app.playerLocked) {
                 if (!touch || sheet != null || app.playerLocked) return@pointerInput
                 var pulled = 0f
-                // how fast the finger was moving when it let go (pixels a second), for a flick
                 var speed = 0f
                 var last = 0L
                 detectVerticalDragGestures(
@@ -304,7 +275,6 @@ private fun PlayerBox(
                         if (last != 0L && t > last) speed = 0.6f * speed + 0.4f * (dy * 1000f / (t - last))
                         last = t
                         pulled += dy
-                        // the page follows the finger down (not up: up is full screen)
                         if (onPull != null && (pulled > 0f || dy < 0f)) onPull(if (pulled > 0f) dy else 0f)
                     },
                     onDragCancel = { onPullEnd?.invoke(0f) },
@@ -333,7 +303,6 @@ private fun PlayerBox(
             }
             else -> VideoArea(app, Modifier.fillMaxSize(), sideGestures = sideGestures, controls = controls)
         }
-        // while loading there are no controls yet: keep a way back
         if (controls && !app.connect.following && (pb.error != null || pb.loading || st.videoId != v?.id)) {
             IconButton(onClick = { app.back() }, modifier = Modifier.align(Alignment.TopStart)) {
                 Icon(Sym.ArrowBack.fill, tr("Back"), tint = Color.White)
@@ -343,7 +312,6 @@ private fun PlayerBox(
     if (sheet == null) PlayerNotes(app)
 }
 
-/** what the player has to say under the video: an error, or no sound */
 @Composable
 private fun PlayerNotes(app: AppState) {
     val st by app.player.state.collectAsState()
@@ -368,9 +336,6 @@ private fun Info(app: AppState, v: Video, flush: Boolean = false, openDescriptio
         d?.publishedText?.takeIf { has("date") },
     ).filter { it.isNotEmpty() }.joinToString("  ")
     val desc = pb.stream?.description?.takeIf { has("description") } ?: ""
-    // a computer (not a phone or a tablet) lays it out as YouTube's website does: a larger title, a
-    // larger channel line, and the views, date and the start of the description in a grey box below
-    // flush: beside the up-next panel, where the page's margin already lines it up with the video
     val desk = !LocalCompact.current && !app.platform.touch
     val phone = app.platform.name == "android" && LocalCompact.current
     Column(Modifier.padding(horizontal = if (flush) 0.dp else 12.dp, vertical = 10.dp)) {
@@ -380,7 +345,6 @@ private fun Info(app: AppState, v: Video, flush: Boolean = false, openDescriptio
                     maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
             }
         } else {
-            // the title and one quiet line under it; either opens the description
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { if (openDescription != null) openDescription() else sheet = true }) {
                 if (has("title")) Text(titleOf(v, app), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -424,8 +388,6 @@ private fun Info(app: AppState, v: Video, flush: Boolean = false, openDescriptio
             if (showSub) SubscribeButton(v.channelId, v.author, d?.avatar?.ifEmpty { null } ?: v.avatar, app)
         }
         Actions(app, v, ::has, phone, compactChannel)
-        // a computer opens the description in place, as YouTube's website does (a sheet from the bottom
-        // in the middle of a wide window looked like a phone's); "Show less" folds it back
         if (desk && (line.isNotEmpty() || desc.isNotEmpty())) Column(
             Modifier.fillMaxWidth().padding(top = 14.dp).clip(RoundedCornerShape(12.dp))
                 .background(MaterialTheme.colorScheme.surfaceContainer)
@@ -452,23 +414,19 @@ private fun Info(app: AppState, v: Video, flush: Boolean = false, openDescriptio
     if (sheet) DescriptionSheet(app, v, viewsText) { sheet = false }
 }
 
-/** The description in a sheet from the bottom: the title, the channel, likes, views and date, then the full text. */
 @Composable
 private fun DescriptionSheet(app: AppState, v: Video, viewsText: String, onClose: () -> Unit) {
-    // open all the way at once, as the player's settings sheet does
     ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)) {
         DescriptionBody(app, v, viewsText, onClose)
     }
 }
 
-/** The description over the space under the video on a phone, as the comments: the video keeps playing above. */
 @Composable
 private fun DescriptionPanel(app: AppState, v: Video, handle: Modifier, onClose: () -> Unit) {
     val d = app.playback.details
     val viewsText = d?.viewsText?.takeIf { it.isNotEmpty() } ?: v.views.takeIf { it > 0 }?.let { tr("{n} views").replace("{n}", compact(it)) } ?: ""
     Column(Modifier.fillMaxSize()) {
-        // the same small grip as the comments' panel; the header drags it down
         Box(Modifier.fillMaxWidth().then(handle).padding(top = 8.dp), contentAlignment = Alignment.Center) {
             Box(Modifier.size(width = 36.dp, height = 4.dp).clip(RoundedCornerShape(2.dp)).background(MaterialTheme.colorScheme.outline))
         }
@@ -477,7 +435,6 @@ private fun DescriptionPanel(app: AppState, v: Video, handle: Modifier, onClose:
             IconButton(onClick = onClose) { Icon(Sym.Close.fill, tr("Close")) }
         }
         HorizontalDivider()
-        // the time links jump in the video and leave the panel open, the video being in sight
         DescriptionBody(app, v, viewsText, onClose, Modifier.padding(top = 12.dp), closeOnTime = false)
     }
 }
@@ -490,7 +447,6 @@ private fun DescriptionBody(app: AppState, v: Video, viewsText: String, onClose:
     run {
         LazyColumn(Modifier.fillMaxWidth().then(modifier).padding(horizontal = 16.dp)) {
             item {
-                // the title can be copied too, as the description under it (#72)
                 SelectableInSheet(app) { Text(v.title, style = MaterialTheme.typography.titleLarge) }
                 if (v.author.isNotEmpty()) Row(
                     Modifier.padding(vertical = 12.dp).clip(RoundedCornerShape(8.dp))
@@ -500,13 +456,11 @@ private fun DescriptionBody(app: AppState, v: Video, viewsText: String, onClose:
                     Avatar(d?.avatar?.ifEmpty { null } ?: v.avatar.ifEmpty { null } ?: app.store.lib.value.subs[v.channelId]?.thumb ?: "", 28)
                     Text(v.author, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(start = 10.dp))
                 }
-                // likes, views and the date side by side, the numbers large
                 val stats = listOfNotNull(
                     d?.likesText?.takeIf { it.isNotEmpty() && !calm }?.let { it to tr("Likes") },
                     (if (v.views > 0) compact(v.views) else viewsText).takeIf { it.isNotEmpty() && !calm }?.let { it to tr("Views") },
                     d?.publishedText?.takeIf { it.isNotEmpty() }?.let { it to tr("Uploaded") },
                 )
-                // each in a card of its own, side by side as one segmented group
                 if (stats.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(vertical = 8.dp).height(IntrinsicSize.Min).clip(RoundedCornerShape(20.dp)),
                     horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                     for ((big, small) in stats) Column(
@@ -518,7 +472,6 @@ private fun DescriptionBody(app: AppState, v: Video, viewsText: String, onClose:
                         Text(small, style = MaterialTheme.typography.labelMedium, color = accent, maxLines = 1)
                     }
                 }
-                // links open, #tags search, and a time like 3:25 jumps there in the video
                 if (desc.isNotEmpty()) SelectableInSheet(app) {
                     LinkedText(desc, app,
                         Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 32.dp)
@@ -526,13 +479,11 @@ private fun DescriptionBody(app: AppState, v: Video, viewsText: String, onClose:
                         onTime = { s -> app.player.seekTo(s * 1000L); if (closeOnTime) onClose() })
                 }
             }
-            // the chapters as cards in a row, as under YouTube's description; a tap jumps there
             if (app.playback.chapters.isNotEmpty()) item { ChapterCards(app, Modifier.padding(bottom = 32.dp)) { if (closeOnTime) onClose() } }
         }
     }
 }
 
-/** The chapters as cards in a row, as under YouTube's description; a click jumps there. */
 @Composable
 private fun ChapterCards(app: AppState, modifier: Modifier, after: () -> Unit) {
     val chapters = app.playback.chapters
@@ -551,9 +502,6 @@ private fun ChapterCards(app: AppState, modifier: Modifier, after: () -> Unit) {
     }
 }
 
-/**
- * Watch actions kept by Settings → Under the video. Compact screens put the channel in the same row.
- */
 @Composable
 private fun Actions(app: AppState, v: Video, has: (String) -> Boolean, phone: Boolean, channel: (@Composable () -> Unit)?) {
     val pb = app.playback
@@ -568,11 +516,9 @@ private fun Actions(app: AppState, v: Video, has: (String) -> Boolean, phone: Bo
     val canDownload = has("download") && !v.live && app.platform.canDownload
     val hasTranscript = !pb.stream?.captions.isNullOrEmpty() && !app.platform.tv
     val calm = app.store.settings.value.calm
-    // the dislike count YouTube hides: Return YouTube Dislike's estimate
     var votes by remember(v.id) { mutableStateOf<Dislikes.Votes?>(null) }
     val showVotes = app.store.settings.value.showDislikes && !calm
     if (showVotes) LaunchedEffect(v.id) { votes = Dislikes.votes(v.id) }
-    // the thumb pops when you press it, as on YouTube: squeezed, then springing past its size and back
     val scope = rememberCoroutineScope()
     val upPop = remember { Animatable(1f) }
     val downPop = remember { Animatable(1f) }
@@ -596,7 +542,6 @@ private fun Actions(app: AppState, v: Video, has: (String) -> Boolean, phone: Bo
                     if (!liked) { Learn.nudgeChannel(app.store, v.channelId, v.author, 1.0); pop(upPop) }
                 }.padding(start = 12.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(if (liked) Sym.ThumbUp.fill else Sym.ThumbUp.outline, tr("Like"), Modifier.size(20.dp).graphicsLayer { scaleX = upPop.value; scaleY = upPop.value; rotationZ = (1f - upPop.value) * -40f })
-                    // YouTube's count; where the channel hides it, the estimate
                     val n = pb.details?.likesText?.takeIf { !calm && it.any(Char::isDigit) }
                         ?: votes?.likes?.takeIf { showVotes && it > 0 }?.let(::compact) ?: pb.details?.likesText?.takeIf { !calm } ?: ""
                     if (n.isNotEmpty()) Text(n, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 6.dp))
@@ -654,11 +599,6 @@ private fun Actions(app: AppState, v: Video, has: (String) -> Boolean, phone: Bo
     if (connect) HikariConnectDialog(app) { connect = false }
 }
 
-/** Download → the percentage while it saves → Downloaded (it plays without internet) */
-/**
- * The download button: one tap saves it at once with the quality chosen last, a long press asks for the
- * settings (quality, audio track, captions). While it downloads a circle fills, and a check marks it saved.
- */
 @Composable
 private fun DownloadChip(app: AppState, v: Video, iconOnly: Boolean = false) {
     val saved by app.offline.saved.collectAsState()
@@ -690,7 +630,6 @@ private fun DownloadChip(app: AppState, v: Video, iconOnly: Boolean = false) {
     }
 }
 
-/** A grey pill, 36dp tall: an icon and a short label */
 @Composable
 private fun Chip(icon: ImageVector, label: String, iconOnly: Boolean = false, onClick: () -> Unit) {
     Row(
@@ -703,7 +642,6 @@ private fun Chip(icon: ImageVector, label: String, iconOnly: Boolean = false, on
     }
 }
 
-/** What sits under the video, by Settings → Under the video: everything, only the title, or nothing. */
 private fun LazyListScope.under(app: AppState, v: Video, flush: Boolean = false, openDescription: (() -> Unit)? = null) {
     when (app.store.settings.value.underVideo) {
         0 -> { item { Info(app, v, flush, openDescription) }; item { SmartCard(app, v) } }
@@ -714,16 +652,13 @@ private fun LazyListScope.under(app: AppState, v: Video, flush: Boolean = false,
     }
 }
 
-/** The comments with a title and a close button: under the video on a phone, beside it in full screen. */
 @Composable
 fun CommentsPanel(app: AppState, token: String, info: Details? = app.playback.details, handle: Modifier = Modifier, onClose: () -> Unit) {
     Column(Modifier.fillMaxSize()) {
-        // a phone: a small grip on top, as YouTube's sheet; the header drags the panel down
         if (handle != Modifier) Box(Modifier.fillMaxWidth().then(handle).padding(top = 8.dp), contentAlignment = Alignment.Center) {
             Box(Modifier.size(width = 36.dp, height = 4.dp).clip(RoundedCornerShape(2.dp)).background(MaterialTheme.colorScheme.outline))
         }
         Row(Modifier.fillMaxWidth().then(handle).padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            // YouTube's count takes in the replies, which sit under their comments: said so, or the list looks short
             val count = info?.takeIf { it.commentsToken == token }?.commentsCount?.takeIf { it.isNotEmpty() }?.let { "$it · " + tr("incl. replies") } ?: ""
             Text(tr("Comments"), style = MaterialTheme.typography.titleMedium)
             Text(count, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -735,10 +670,8 @@ fun CommentsPanel(app: AppState, token: String, info: Details? = app.playback.de
     }
 }
 
-/** A scrolling list of comments that loads the next page by itself when you reach the end. */
 @Composable
 private fun Comments(app: AppState, token: String, info: Details? = app.playback.details) {
-    // "Top" and "Newest", as YouTube offers them; each is its own list
     val sorts = info?.takeIf { it.commentsToken == token }?.commentSorts ?: emptyList()
     var sorted by remember(token) { mutableStateOf(token) }
     val pager = rememberPager(sorted, { YouTube.comments(sorted) }, { YouTube.comments(it) })
@@ -755,14 +688,12 @@ private fun Comments(app: AppState, token: String, info: Details? = app.playback
         if (pager.items.isEmpty() && pager.started && !pager.loading) item { Empty(tr("No comments")) }
         items(pager.items, key = { "c" + it.id }) { CommentView(app, it) }
         if (pager.next != null) item("more") {
-            // reaching the end asks for the next page
             LaunchedEffect(pager.items.size) { pager.loadMore() }
             Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(24.dp)) }
         }
     }
 }
 
-/** big: phones show related videos as full-width cards, wide screens as rows with larger pictures */
 @Composable
 private fun offlineRelated(app: AppState): List<Video>? {
     val online by app.platform.online.collectAsState()
@@ -790,7 +721,6 @@ private fun LazyListScope.related(app: AppState, local: List<Video>?, big: Boole
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 SectionTitle(tr("Up next"), Modifier.weight(1f))
-                // "Repeat playlist" (#91): after the last video the list starts again
                 IconButton(onClick = { pb.loopList = !pb.loopList }, modifier = Modifier.padding(end = 8.dp)) {
                     Icon(if (pb.loopList) Sym.Repeat.fill else Sym.Repeat.outline, tr("Repeat playlist"),
                         tint = if (pb.loopList) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
@@ -798,7 +728,6 @@ private fun LazyListScope.related(app: AppState, local: List<Video>?, big: Boole
             }
         }
         items(queue, key = { "q" + it.id }) { v ->
-            // the handle at the end drags a video to another place in the queue (#85); the menu moves it one step
             val at = queue.indexOfFirst { it.id == v.id }
             var dy by remember(v.id) { mutableStateOf(0f) }
             var rowH by remember { mutableStateOf(1) }
@@ -849,7 +778,6 @@ private fun LazyListScope.related(app: AppState, local: List<Video>?, big: Boole
     }
 }
 
-/** A card under the buttons: "Comments" and two lines of the first one; a tap opens them all. */
 @Composable
 private fun CommentsTeaser(token: String, count: String, open: () -> Unit) {
     val pager = rememberPager(token, { YouTube.comments(token) }, { YouTube.comments(it) })
@@ -881,7 +809,6 @@ private fun CommentView(app: AppState, c: Comment, reply: Boolean = false) {
     Row(Modifier.fillMaxWidth().padding(start = if (reply) 52.dp else 12.dp, end = 12.dp, top = 8.dp, bottom = 8.dp)) {
         Avatar(c.avatar, if (reply) 24 else 32, Modifier.clickable { if (c.channelId.isNotEmpty()) app.go(Screen.Channel(c.channelId, c.author)) })
         Column(Modifier.weight(1f).padding(start = 10.dp)) {
-            // as YouTube: the name in the text colour, the time after it in grey
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(c.author, style = MaterialTheme.typography.bodySmall, fontWeight = if (c.byCreator) FontWeight.Bold else FontWeight.Medium,
                     maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
@@ -890,8 +817,6 @@ private fun CommentView(app: AppState, c: Comment, reply: Boolean = false) {
             }
             val translated = app.translations.shownText(c.id)
             SelectionContainer { Text(translated ?: c.text, style = MaterialTheme.typography.bodyMedium) }
-            // as YouTube: Translate and the likes right under the text, then the replies as a small blue
-            // button with an arrow that turns when they open (a full-height text button left a gap above)
             val lang = L.lang
             val canTr = app.platform.canTranslate && remember(c.text, lang) { !needsNoTranslation(c.text, lang) }
             val likes = !calm && c.likes.isNotEmpty()
@@ -899,7 +824,6 @@ private fun CommentView(app: AppState, c: Comment, reply: Boolean = false) {
                 if (canTr) {
                     val scope = rememberCoroutineScope()
                     val busy = app.translations.busy(c.id)
-                    // plain text, not a TextButton: its minimum width would push the word off the comment's left edge
                     Text(
                         tr(when { busy -> "Translating…"; translated != null -> "Show original"; else -> "Translate" }),
                         style = MaterialTheme.typography.labelLarge, color = Blue,
@@ -940,39 +864,24 @@ private fun CommentView(app: AppState, c: Comment, reply: Boolean = false) {
 }
 
 
-// ---------------------------------------------------------------------- the phone's watch sheet
 
-/** the mini player floats: this far in from the sides and up from the tabs, its corners this round */
 private val MINI_SIDE = 8.dp
 private val MINI_GAP = 6.dp
 private val MINI_R = 14.dp
 
-/**
- * Phones: the video page as a sheet over the app, as in YouTube's app. The page under it
- * stays where it was. Pull the video down and it shrinks toward the bottom, following the finger, into
- * the mini player above the tabs; let go and it settles the way it was flung. Tap the mini player or
- * pull it up and it grows back; swipe it sideways and it closes.
- *
- * The video is laid out each frame at its in-between size (not scaled as a picture), so the video
- * surface underneath, a native view on every system, follows it exactly.
- */
 @Composable
 fun WatchSheet(app: AppState, expanded: Boolean, barPx: Int) {
     val pb = app.playback
     val v = pb.video ?: return
     val scope = rememberCoroutineScope()
-    // 0: the whole page; 1: the mini player
     val f = remember { Animatable(if (expanded) 0f else 1f) }
     var held by remember { mutableStateOf(false) }
     val settle = androidx.compose.animation.core.spring<Float>(dampingRatio = 0.9f, stiffness = 420f)
     LaunchedEffect(expanded) { if (!held) f.animateTo(if (expanded) 0f else 1f, settle) }
-    // the mini player swiped sideways
     val swipe = remember(v.id) { Animatable(0f) }
     val list = remember(v.id) { androidx.compose.foundation.lazy.LazyListState() }
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     val d = androidx.compose.ui.platform.LocalDensity.current
-    // the app's root already keeps clear of the status bar (safe drawing padding) except in full screen:
-    // counting it again here left a band as tall as the status bar above the video (#84)
     val statusTop = androidx.compose.foundation.layout.WindowInsets.statusBars.getTop(d)
     val top = if (app.fullscreen) statusTop else 0
     val nav = androidx.compose.foundation.layout.WindowInsets.navigationBars.getBottom(d)
@@ -1003,11 +912,6 @@ fun WatchSheet(app: AppState, expanded: Boolean, barPx: Int) {
             else if (!toMini && app.current !is Screen.Watch) app.go(Screen.Watch(v.id))
         }
 
-        /**
-         * One handler for the whole sheet, so a drag that starts on the open page and ends in the
-         * mini player (or the other way) is one gesture: up and down the sheet follows the finger;
-         * sideways, from the mini player only, it slides away and closes
-         */
         fun Modifier.drag(): Modifier = pointerInput(range, v.id) {
             val track = androidx.compose.ui.input.pointer.util.VelocityTracker()
             var acc = Offset.Zero
@@ -1040,7 +944,6 @@ fun WatchSheet(app: AppState, expanded: Boolean, barPx: Int) {
                                 pb.close()
                             } else swipe.animateTo(0f, androidx.compose.animation.core.spring(dampingRatio = 0.8f, stiffness = 600f), initialVelocity = vel.x)
                         }
-                        // pushed up on the open page: full screen, as before (#64)
                         !fromMini && f.value < 0.01f && acc.y < -60.dp.toPx() -> { held = false; app.setFull(true) }
                         else -> land(vel.y)
                     }
@@ -1050,24 +953,20 @@ fun WatchSheet(app: AppState, expanded: Boolean, barPx: Int) {
 
         val c = MaterialTheme.colorScheme
         val fade = { 1f - kotlin.math.abs(swipe.value) / w * 0.9f }
-        // the page behind the video: fades as the sheet folds away, and holds the touches while open
         if (!mini) Box(
             Modifier.fillMaxSize().graphicsLayer { alpha = (1f - f.value * 1.15f).coerceIn(0f, 1f) }.background(c.background)
                 .pointerInput(Unit) { detectTapGestures { } },
         )
-        // what is under the video: comes along down and fades out early
         if (!mini) Box(
             Modifier.fillMaxSize().padding(top = with(d) { (top + videoH).toDp() })
                 .graphicsLayer { translationY = f.value * range; alpha = (1f - f.value * 2.5f).coerceIn(0f, 1f) },
         ) { PhoneBody(app, v, list) }
-        // the video: its size and place for this frame, worked out while laying out (nothing recomposes)
         val box = Modifier.layout { m, _ ->
             val k = f.value
             val bw = (w + (miniW - w) * k).toInt().coerceAtLeast(1)
             val bh = (videoH + (miniH - videoH) * k).toInt().coerceAtLeast(1)
             val p = m.measure(androidx.compose.ui.unit.Constraints.fixed(bw, bh))
             layout(p.width, p.height) {
-                // in from the side and its left corners rounding as it folds into the floating card
                 p.placeWithLayer((miniLeft * k).toInt(), (top + (miniTop - top) * k).toInt()) {
                     translationX = swipe.value; alpha = fade()
                     if (k > 0f) {
@@ -1102,7 +1001,6 @@ fun WatchSheet(app: AppState, expanded: Boolean, barPx: Int) {
     }
 }
 
-/** Under the video on a phone: the details, the comments' card, what's next; comments and transcript slide up over it. */
 @Composable
 private fun PhoneBody(app: AppState, v: Video, list: androidx.compose.foundation.lazy.LazyListState) {
     val localRelated = offlineRelated(app)
@@ -1111,7 +1009,6 @@ private fun PhoneBody(app: AppState, v: Video, list: androidx.compose.foundation
     val token = pb.details?.commentsToken?.takeIf { !set.hideComments }
     var commentsOpen by remember(v.id) { mutableStateOf(false) }
     var transcriptOpen by remember(v.id) { mutableStateOf(false) }
-    // the description too slides up over the space under the video, which stays in sight and playing
     var descOpen by remember(v.id) { mutableStateOf(false) }
     val hasCaptions = !pb.stream?.captions.isNullOrEmpty()
     LaunchedEffect(pb.commentsAsked, token) {
@@ -1127,13 +1024,10 @@ private fun PhoneBody(app: AppState, v: Video, list: androidx.compose.foundation
         pb.transcriptAsked = false
         commentsOpen = false; descOpen = false; transcriptOpen = true
     }
-    // Back closes an open panel before it folds the video away; only while the video page is in
-    // front (folded into the mini player, its panels are put away and Back is the page's)
     val front = app.current is Screen.Watch
     LaunchedEffect(front) { if (!front) { commentsOpen = false; transcriptOpen = false; descOpen = false } }
     BackHook(app, front && (commentsOpen || transcriptOpen || descOpen)) { commentsOpen = false; transcriptOpen = false; descOpen = false }
     Box(Modifier.fillMaxSize().riseIn(v.id)) {
-        // the last rows clear of the navigation bar, which the page runs under
         LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = androidx.compose.foundation.layout.WindowInsets.navigationBars.asPaddingValues()) {
             item { PlayerNotes(app) }
             under(app, v, openDescription = { commentsOpen = false; transcriptOpen = false; descOpen = true })
@@ -1174,7 +1068,6 @@ private fun PhoneBody(app: AppState, v: Video, list: androidx.compose.foundation
     }
 }
 
-/** A panel over the space under the video that its top pulls down: it follows the finger and closes past a quarter (or flung). */
 @Composable
 private fun PullDown(onClose: () -> Unit, content: @Composable (grip: Modifier) -> Unit) {
     val scope = rememberCoroutineScope()
@@ -1205,12 +1098,9 @@ private fun PullDown(onClose: () -> Unit, content: @Composable (grip: Modifier) 
     }
 }
 
-// ---------------------------------------------------------------- playlist panel
 
-/** a named list is playing (Watch later, a playlist): the page shows its panel, as YouTube's does */
 private fun listed(app: AppState) = app.playback.panelTitle.isNotEmpty()
 
-/** the panel over the space under the video, or folded to a bar at the bottom */
 @Composable
 private fun BoxScope.PlaylistLayer(app: AppState) {
     if (!listed(app)) return
@@ -1227,7 +1117,6 @@ private fun BoxScope.PlaylistLayer(app: AppState) {
     ) { PlaylistBar(app) { pb.listPanel = true } }
 }
 
-/** YouTube's playlist panel: the list's name and where you are in it, repeat, shuffle and more, then the videos with the playing one shaded */
 @Composable
 private fun PlaylistPanel(app: AppState, onFold: (() -> Unit)?) {
     val pb = app.playback
@@ -1239,7 +1128,6 @@ private fun PlaylistPanel(app: AppState, onFold: (() -> Unit)?) {
     var menu by remember { mutableStateOf(false) }
     var save by remember { mutableStateOf(false) }
     val ctl = remember { SelectionController() }
-    // videos saved with only their id (imported lists): what is on screen is asked for, a few at a time
     val filled = remember { androidx.compose.runtime.mutableStateMapOf<String, Video>() }
     val asked = remember { HashSet<String>() }
     LaunchedEffect(state, all) {
@@ -1259,7 +1147,6 @@ private fun PlaylistPanel(app: AppState, onFold: (() -> Unit)?) {
     SelectionScope(app, ctl) {
     Column(Modifier.fillMaxSize().background(c.background).navigationBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            // the name and the count take the room, so the X sits at the far end, over the ⋮ below
             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                 Text(pb.panelTitle, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false))
@@ -1281,7 +1168,6 @@ private fun PlaylistPanel(app: AppState, onFold: (() -> Unit)?) {
                 androidx.compose.material3.DropdownMenu(menu, { menu = false }) {
                     androidx.compose.material3.DropdownMenuItem(text = { Text(tr("Save to playlist")) }, leadingIcon = { Icon(Sym.PlaylistPlay.outline, null) },
                         onClick = { menu = false; save = true })
-                    // every downloaded video of the list: kept after watching, or removed with the setting
                     val st by app.store.settings.state.collectAsState()
                     val saved = all.filter { app.offline.has(it.id) }
                     if (st.removeWatched && saved.isNotEmpty()) {
@@ -1310,13 +1196,11 @@ private fun PlaylistPanel(app: AppState, onFold: (() -> Unit)?) {
     if (save) SaveListDialog(app, pb.panelTitle, all) { save = false }
 }
 
-/** the whole list into the download queue, saved to the folder shown in Downloads */
 private fun downloadAll(app: AppState, videos: List<Video>) {
     val n = app.offline.startAll(videos, app.store.settings.value.offlineHeight)
     app.toast(if (n == 0) tr("Nothing new to download") else tr("{n} videos queued").replace("{n}", "$n") + " · " + app.offline.folder)
 }
 
-/** Save to playlist for a whole list: into one of your playlists, or a new one named like the list */
 @Composable
 internal fun SaveListDialog(app: AppState, name: String, videos: List<Video>, dismiss: () -> Unit) {
     val lib by app.store.lib.state.collectAsState()
@@ -1339,7 +1223,6 @@ internal fun SaveListDialog(app: AppState, name: String, videos: List<Video>, di
     if (making) NameDialog(tr("New playlist"), name, { making = false }) { n -> into(app.store.newPlaylist(n, null)) }
 }
 
-/** the folded panel: what plays next and where in the list, a tap brings the panel back */
 @Composable
 private fun PlaylistBar(app: AppState, open: () -> Unit) {
     val pb = app.playback

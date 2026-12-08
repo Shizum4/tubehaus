@@ -17,10 +17,6 @@ import app.tubehaus.engine.Sys
 import app.tubehaus.engine.hex
 import kotlin.random.Random
 
-// Import and export, so your data is never stuck in the app. The same formats the TubeHaus
-// server reads and writes: a full TubeHaus backup, Invidious' export, the CSV Google Takeout
-// uses for subscriptions and OPML; on import also NewPipe, FreeTube (profiles, playlists, history)
-// and Takeout's history (JSON or HTML) and playlists (one CSV per playlist).
 
 private val UCID = Regex("UC[\\w-]{22}")
 private val VID = Regex("[\\w-]{11}")
@@ -34,7 +30,6 @@ data class Imported(
     val likes: List<Meta> = emptyList(),
     val dislikes: List<String> = emptyList(),
     val pos: Map<String, List<Long>> = emptyMap(),
-    /** subscription groups: name → channel ids */
     val groups: List<Pair<String, List<String>>> = emptyList(),
 ) {
     val empty get() = subs.isEmpty() && hist.isEmpty() && playlists.isEmpty() && wl.isEmpty() && likes.isEmpty()
@@ -103,10 +98,6 @@ object Transfer {
         )
     }
 
-    /**
-     * A FreeTube video: a playlist item or a history entry. FreeTube keeps times in milliseconds
-     * (older exports have some in seconds).
-     */
     private fun freeTube(e: JsonElement, atMs: Long?): Meta? {
         val id = e.at("videoId").str?.takeIf { VID.matches(it) } ?: return null
         fun sec(t: Long?) = t?.let { if (it > 100_000_000_000L) it / 1000 else it } ?: 0
@@ -121,10 +112,6 @@ object Transfer {
     private fun unhtml(s: String) = s.replace("&quot;", "\"").replace("&#39;", "'").replace("&lt;", "<")
         .replace("&gt;", ">").replace("&nbsp;", " ").replace("&amp;", "&").trim()
 
-    /**
-     * Takeout's watch-history.html (what Takeout gives unless JSON is picked): one cell per video,
-     * newest first. The dates are written in the account's language, so only the order is kept.
-     */
     private fun takeoutHtml(text: String): List<Meta> {
         val t = Sys.nowMs() / 1000
         val video = Regex("""href="https://(?:www|music)\.youtube\.com/watch\?v=([\w-]{11})[^"]*">([\s\S]*?)</a>""")
@@ -137,15 +124,10 @@ object Transfer {
         }.take(20000).toList().mapIndexed { i, m -> m.copy(at = t - i) }
     }
 
-    /** the words Takeout puts after a playlist's name in its file name ("Cats-videos.csv") */
     private val TAKEOUT_SUFFIXES = listOf("-videos", "-video", "-동영상", "-vidéos", "-vídeos", "-videó", "-動画", "-视频", "-影片", "-видео", "-filmy")
     private val LIKED = setOf("liked videos", "좋아요 표시한 동영상", "vidéos j'aime", "videos que me gustan", "mag ich-videos", "高く評価した動画")
     private val LATER = setOf("watch later", "나중에 볼 동영상", "à regarder plus tard", "ver más tarde", "später ansehen", "後で見る")
 
-    /**
-     * One Takeout playlist CSV: rows of video ID and the time it was added. The title comes from
-     * the older files' header (a Title column) or else the file name.
-     */
     private fun takeoutPlaylist(text: String, name: String): Pair<String, List<Meta>>? {
         val rows = text.lines().map { l -> l.split(',').map { it.trim().trim('"') } }
         val date = Regex("""^\d{4}-\d{2}-\d{2}""")
@@ -164,10 +146,6 @@ object Transfer {
         return title.trim().take(150) to items
     }
 
-    /**
-     * Recognises the file by its content ([name], the file's name, only names a Takeout playlist);
-     * returns format = null when nothing is in it.
-     */
     fun parse(raw: String, name: String = ""): Imported {
         val text = raw.trimStart('﻿').trim()
         val subs = LinkedHashMap<String, Sub>()
@@ -175,8 +153,6 @@ object Transfer {
             if (cid != null && UCID.matches(cid) && cid !in subs) subs[cid] = Sub((name ?: "").ifEmpty { cid }.take(200), (thumb ?: "").take(500))
         }
         val data = runCatching { storeJson.parseToJsonElement(text) }.getOrNull()
-        // FreeTube's .db exports: one JSON object per line, each a profile (its subscriptions), a
-        // playlist or a watched video; playlists exported before 0.20 are one JSON array
         val rows: List<JsonElement>? = when {
             data == null && text.startsWith("{") ->
                 text.lineSequence().mapNotNull { l -> l.trim().takeIf { it.startsWith("{") }?.let { runCatching { storeJson.parseToJsonElement(it) }.getOrNull() } }.toList()
@@ -249,7 +225,6 @@ object Transfer {
         if (data is JsonArray && data.firstOrNull() is JsonObject) {
             val f = data.first() as JsonObject
             if ("titleUrl" in f || "header" in f) {
-                // Google Takeout watch-history.json
                 val hist = data.take(20000).mapNotNull { x ->
                     val id = Regex("[?&]v=([\\w-]{11})").find(x.at("titleUrl").str ?: "")?.groupValues?.get(1) ?: return@mapNotNull null
                     val ch = x.at("subtitles.0")
@@ -294,11 +269,6 @@ object Transfer {
         return Imported(null)
     }
 
-    /**
-     * PocketTube's backup (youtube_subscription_manager_<date>.json): one key per group with its
-     * channel ids; a group over 250 channels comes in several "_ysm_" pieces, joined again here.
-     * Its own settings (other keys) are skipped. Null when the file isn't that.
-     */
     private fun pocketTube(data: JsonElement?): List<Pair<String, List<String>>>? {
         if (data !is JsonObject || "format" in data || "subscriptions" in data) return null
         val groups = LinkedHashMap<String, MutableList<String>>()
@@ -312,7 +282,6 @@ object Transfer {
         return groups.map { (k, v) -> k to v.distinct() }.takeIf { it.isNotEmpty() }
     }
 
-    /** Merges an import into the library without losing anything already there. */
     fun merge(store: Store, p: Imported): ImportResult {
         val t = Sys.nowMs() / 1000
         var n = ImportResult(p.format ?: "?", 0, 0, 0, 0)
@@ -334,7 +303,6 @@ object Transfer {
                 pls["HP" + Random.nextBytes(8).hex()] = PlaylistData(title.ifEmpty { "Imported" }, items.take(5000), t)
                 n = n.copy(playlists = n.playlists + 1, videos = n.videos + items.size)
             }
-            // groups: a new name is added, one already there gets the channels it didn't have
             val groups = l.groups.toMutableList()
             for ((name, ids) in p.groups) {
                 val i = groups.indexOfFirst { it.name == name }

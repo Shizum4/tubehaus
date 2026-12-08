@@ -20,13 +20,6 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlin.coroutines.resume
 
-/**
- * yt-dlp's EJS solver (assets yt.solver.*.min.js, see common/ejs) in a WebView that is never shown
- * and loads nothing from the network: the phone's own JavaScript engine reads YouTube's player
- * script once (a second or two) and then answers its challenges in a fraction of one. Made only
- * when a video needs it (the TV client), and dropped when the solver fails, so a broken WebView
- * never keeps the other videos from playing.
- */
 class WebSolver(private val context: Context) : JsSolver {
     private var web: WebView? = null
     private var libLoaded = false
@@ -46,7 +39,7 @@ class WebSolver(private val context: Context) : JsSolver {
                 }
                 loadDataWithBaseURL(null, "<html><body></body></html>", "text/html", "utf-8", null)
             }
-        }.getOrNull() ?: return null       // no WebView on this device (some TV boxes)
+        }.getOrNull() ?: return null
         if (withTimeoutOrNull(10_000) { ready.await() } == null) { w.destroy(); return null }
         web = w; libLoaded = false
         return w
@@ -59,7 +52,6 @@ class WebSolver(private val context: Context) : JsSolver {
         }
     }
 
-    /** evaluateJavascript hands back its result as JSON: a string comes quoted */
     private fun unquote(r: String?): String? = r?.takeIf { it != "null" }?.let { runCatching { Json.parseToJsonElement(it).jsonPrimitive.content }.getOrNull() }
 
     private fun asset(name: String) = context.assets.open(name).use { it.readBytes().decodeToString() }
@@ -94,7 +86,6 @@ class WebSolver(private val context: Context) : JsSolver {
         runCatching {
             val out = HashMap<String, String>()
             val responses = Json.parseToJsonElement(r).jsonObject["responses"]!!.jsonArray
-            // the answers come in the order asked: n first (when asked), then sig
             val types = buildList { if (n.isNotEmpty()) add("n"); if (sig.isNotEmpty()) add("sig") }
             responses.forEachIndexed { i, resp ->
                 val data = (resp.jsonObject["data"] as? JsonObject) ?: return@forEachIndexed

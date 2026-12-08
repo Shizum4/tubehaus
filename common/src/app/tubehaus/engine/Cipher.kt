@@ -4,28 +4,11 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlin.concurrent.Volatile
 
-/**
- * Runs yt-dlp's EJS solver (common/ejs) on YouTube's player script. Supplied by the platform:
- * Android a hidden WebView; elsewhere none yet, and the videos that need it stay unplayable there.
- */
 interface JsSolver {
-    /** reads a player script, ready to answer its challenges; false when it couldn't */
     suspend fun load(playerJs: String): Boolean
-    /** each challenge's answer, keyed "n:<challenge>" and "sig:<challenge>"; null when it failed */
     suspend fun solve(n: List<String>, sig: List<String>): Map<String, String>?
 }
 
-/**
- * The web player's challenges, for the clients whose stream links come locked: each link's
- * signature ("s", scrambled) and its "n" parameter (without the right answer YouTube slows the
- * download to a crawl or refuses it). The answers come from the player script YouTube's own pages
- * use, run by [JsSolver]; the script changes every week or two, so its id is checked every few
- * hours and a new one is loaded when it appears.
- *
- * Needed by the TV client only, which is the one that still serves what the token-free clients
- * call "not available": videos made for kids, and some labels' music videos (found in a
- * extractor, which uses the same client for them).
- */
 object Cipher {
     @Volatile var solver: JsSolver? = null
     private val lock = Mutex()
@@ -37,7 +20,6 @@ object Cipher {
 
     val available: Boolean get() = solver != null
 
-    /** the player's signature timestamp, with its script loaded in the solver; null when there is none */
     suspend fun ready(): Int? = lock.withLock {
         val s = solver ?: return@withLock null
         val now = Sys.nowMs() / 1000
@@ -49,7 +31,6 @@ object Cipher {
         if (id == null) return@withLock if (player != null) sts else null
         checkedAt = now
         if (id == player) return@withLock sts
-        // the TV player: since 2026-11 the main web player can't be solved outside a browser (yt-dlp moved the same way)
         val js = runCatching { Net.get("https://www.youtube.com/s/player/$id/tv-player-ias.vflset/tv-player-ias.js", mapOf("User-Agent" to UA)) }.getOrNull()
             ?: runCatching { Net.get("https://www.youtube.com/s/player/$id/player_ias.vflset/en_US/base.js", mapOf("User-Agent" to UA)) }.getOrNull()
             ?: return@withLock if (player != null) sts else null
@@ -60,10 +41,6 @@ object Cipher {
         sts
     }
 
-    /**
-     * Unlocks a TV answer's formats in place of their "signatureCipher" and "n": each format's
-     * playable URL by its index in [formats]; formats it couldn't unlock are left out.
-     */
     suspend fun urls(formats: List<kotlinx.serialization.json.JsonElement>): Map<Int, String> {
         val s = solver ?: return emptyMap()
         class Locked(val i: Int, val base: String, val sp: String, val sig: String?)
@@ -88,13 +65,11 @@ object Cipher {
         return out
     }
 
-    /** how long the link waits behind the start ad the answer placed (YouTube refuses it until then; about 0.8 of the skip offset) */
     fun prerollMs(d: kotlinx.serialization.json.JsonElement?): Long =
         d.at("adPlacements").arr.filter { it.at("adPlacementRenderer.config.adPlacementConfig.kind").str == "AD_PLACEMENT_KIND_START" }
             .maxOfOrNull { p -> (p.at("adPlacementRenderer.renderer.instreamVideoAdRenderer.skipOffsetMilliseconds").str?.toLongOrNull()?.let { it * 8 / 10 } ?: 8000L) }
             ?.coerceAtMost(8000L) ?: 0L
 
-    /** [url] with its [key] parameter set to [value] */
     private fun withParam(url: String, key: String, value: String): String {
         val base = url.substringBefore('?')
         val parts = url.substringAfter('?', "").split('&').filter { it.isNotEmpty() && it.substringBefore('=') != key }

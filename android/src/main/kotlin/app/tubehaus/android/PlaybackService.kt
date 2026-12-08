@@ -11,10 +11,6 @@ import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
 
-/**
- * Puts the app's one player in a media session: notification, lock screen, headset buttons, background play,
- * and Android Auto, which browses the lists [CarLibrary] gives it.
- */
 @OptIn(UnstableApi::class)
 class PlaybackService : MediaLibraryService() {
     private var session: MediaLibrarySession? = null
@@ -27,7 +23,6 @@ class PlaybackService : MediaLibraryService() {
         )
         setMediaNotificationProvider(DefaultMediaNotificationProvider.Builder(this).build().apply { setSmallIcon(R.drawable.ic_notification) })
         val car = CarLibrary(this)
-        // Keep full-size video thumbnails out of the platform media session's Binder metadata.
         val artworkLoader = CacheBitmapLoader(
             DataSourceBitmapLoader(
                 checkNotNull(DataSourceBitmapLoader.DEFAULT_EXECUTOR_SERVICE.get()),
@@ -45,7 +40,6 @@ class PlaybackService : MediaLibraryService() {
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? = session
 
     override fun onTaskRemoved(rootIntent: Intent?) {
-        // swiped away from recents while paused: nothing left to do
         val p = session?.player
         if (p == null || !p.playWhenReady || p.mediaItemCount == 0) {
             p?.stop()
@@ -54,7 +48,7 @@ class PlaybackService : MediaLibraryService() {
     }
 
     override fun onDestroy() {
-        session?.run { release() }   // the player itself belongs to the app and stays
+        session?.run { release() }
         session = null
         super.onDestroy()
     }

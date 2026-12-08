@@ -10,16 +10,9 @@ import java.io.File
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
-/** how far the shown position may drift from the real one before Control Center is told again (ms) */
 private const val DRIFT_MS = 1500L
 private const val RESOURCE = "/nowplaying/libnowplaying.dylib"
 
-/**
- * What plays, for macOS Control Center and the keyboard's media keys (title, artist, cover, position)
- * and their buttons (play, pause, previous, next, the position bar), as the iPad's MediaControls does.
- * Apple's MediaPlayer is reached through a small Swift library (desktop/nowplaying/NowPlaying.swift,
- * built into the jar by Gradle) loaded into this process; without it (not a Mac, no swiftc) nothing happens.
- */
 class MacMediaControls(private val app: AppState, private val dir: File) {
     private interface Lib : Library {
         fun np_start(cb: Command)
@@ -27,15 +20,12 @@ class MacMediaControls(private val app: AppState, private val dir: File) {
         fun np_clear()
     }
 
-    /** a button pressed in Control Center: see NowPlaying.swift for the codes */
     fun interface Command : Callback {
         fun invoke(code: Int, seconds: Double)
     }
 
     private var lib: Lib? = null
-    // JNA keeps only a weak reference to a callback: held here for as long as the app runs
     private val command = Command { code, seconds -> app.scope.launch { pressed(code, seconds) } }
-    /** what was told last, and the position then (ms), to tell again only after a change, a seek or a stall */
     private var toldKey: Any? = null
     private var toldPos = 0L
     private var toldAt = 0L
@@ -46,7 +36,6 @@ class MacMediaControls(private val app: AppState, private val dir: File) {
         l.np_start(command)
         val pb = app.playback
         app.scope.launch {
-            // the video's own words come in after the stream (details), so they are watched too
             val what = snapshotFlow { listOf(pb.video, pb.song, pb.music, pb.details) }
             combine(app.player.state, what) { s, _ -> s }.collect { show(it) }
         }
@@ -55,7 +44,6 @@ class MacMediaControls(private val app: AppState, private val dir: File) {
     private fun load(): Lib? = runCatching {
         if (!isMac) return null
         val bytes = javaClass.getResourceAsStream(RESOURCE)?.use { it.readBytes() } ?: return null
-        // copied again when this build's library differs from the one left by an earlier build
         val f = File(dir, "libnowplaying.dylib")
         if (!f.isFile || !f.readBytes().contentEquals(bytes)) {
             dir.mkdirs()

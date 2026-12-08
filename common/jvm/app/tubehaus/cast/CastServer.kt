@@ -19,16 +19,6 @@ import java.util.concurrent.ConcurrentHashMap
 import kotlin.concurrent.thread
 import kotlin.math.min
 
-/**
- * A small web server on the local network that the TV plays from. The TV can't fetch the
- * streams itself: YouTube gave them to this device's address, a connected TubeHaus server
- * wants its login, saved videos are files here, and the TV's player (a web page) needs CORS
- * headers YouTube doesn't send. So the TV gets addresses on this device, and this fetches
- * each piece for it (in 10 MB ranges, which YouTube serves at full speed).
- *
- * Every address is a random-looking key (a hash of what it stands for), so nothing else on
- * the network can guess one; they are forgotten when casting stops.
- */
 internal object CastServer {
     private const val CHUNK = 10L shl 20
 
@@ -37,20 +27,17 @@ internal object CastServer {
     private val items = ConcurrentHashMap<String, Item>()
     @Volatile private var server: ServerSocket? = null
 
-    /** http://<this device on the TV's network>:<port>, the start of every address handed to [device] */
     fun base(device: String): String {
         val ip = DatagramSocket().use { it.connect(InetAddress.getByName(device), 8009); it.localAddress.hostAddress }
         return "http://$ip:${port()}".also { currentBase = it }
     }
 
-    /** an address on [base] that serves [url] (YouTube, the TubeHaus server, or a file: of a saved video) */
     fun proxy(base: String, url: String): String {
         val k = key(url)
         items[k] = Item(url = url)
         return "$base/u/$k"
     }
 
-    /** an address on [base] that serves [text] as [type]; [ext] only makes the address readable */
     fun text(base: String, text: String, type: String, ext: String): String {
         val k = key(text)
         items[k] = Item(text = text, type = type)
@@ -75,7 +62,6 @@ internal object CastServer {
         return s.localPort
     }
 
-    // ------------------------------------------------------------------ HTTP
 
     private fun serve(c: Socket) {
         try {
@@ -100,7 +86,6 @@ internal object CastServer {
                 out.flush()
             }
         } catch (_: IOException) {
-            // the TV closed the connection (a seek, another quality): nothing to do
         }
     }
 
@@ -129,7 +114,6 @@ internal object CastServer {
 
     private fun handle(method: String, path: String, h: Map<String, String>, out: OutputStream) {
         if (method == "OPTIONS") {
-            // the TV's player asks before sending a Range header from its page
             head(out, 204, listOf(
                 "Access-Control-Allow-Methods" to "GET, HEAD, OPTIONS",
                 "Access-Control-Allow-Headers" to (h["access-control-request-headers"] ?: "Range, Content-Type"),
@@ -154,7 +138,6 @@ internal object CastServer {
         }
     }
 
-    /** "bytes=a-b" as (a, b or null); null for none, or the rare "bytes=-n" (taken as the whole) */
     private fun range(r: String?): Pair<Long, Long?>? {
         val v = r?.removePrefix("bytes=")?.substringBefore(',')?.trim() ?: return null
         val a = v.substringBefore('-').toLongOrNull() ?: return null
@@ -204,14 +187,13 @@ internal object CastServer {
         throw last ?: IOException("fetch failed")
     }
 
-    /** YouTube (or the TubeHaus server), in 10 MB pieces handed on as one response */
     private fun remote(url: String, rangeHeader: String?, headOnly: Boolean, out: OutputStream) {
         val r = range(rangeHeader)
         val from = r?.first ?: 0L
         var piece = try { fetch(url, from, if (r?.second != null) min(r.second!!, from + CHUNK - 1) else from + CHUNK - 1) } catch (e: IOException) {
             head(out, if (e.message == "HTTP 416") 416 else 404, listOf("Content-Length" to "0")); return
         }
-        val whole = piece.code == 200          // the other end ignored the range: this is the whole file
+        val whole = piece.code == 200
         val total = if (whole) piece.body?.contentLength()?.takeIf { it >= 0 }
             else piece.header("Content-Range")?.substringAfterLast('/')?.toLongOrNull()
         val end = min(r?.second ?: Long.MAX_VALUE, (total ?: Long.MAX_VALUE) - 1)
@@ -249,7 +231,6 @@ internal object CastServer {
 
     private fun isPlaylist(url: String) = ".m3u8" in url || "/hls_playlist/" in url || "/hls_variant/" in url
 
-    /** a live stream's HLS playlist, its every address turned into one of ours */
     private fun playlist(url: String, headOnly: Boolean, out: OutputStream) {
         val text = try {
             Net.client.newCall(Request.Builder().url(url).build()).execute().use { r ->
@@ -271,6 +252,5 @@ internal object CastServer {
         if (!headOnly) out.write(b)
     }
 
-    /** the [base] last handed out: a playlist's addresses are rewritten onto it */
     @Volatile var currentBase: String? = null
 }

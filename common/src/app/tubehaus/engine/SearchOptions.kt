@@ -3,24 +3,13 @@ package app.tubehaus.engine
 import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
 
-/**
- * YouTube's search filters, as in its Filters panel: what kind of result, when it was uploaded,
- * how long it is, live only, and the order. [params] writes them the way YouTube's own search
- * sends them (a small protobuf message: sort = 1, filters = 2 {upload date = 1, type = 2,
- * duration = 3, live = 8}).
- */
 data class SearchOptions(
-    /** 0 any, 1 videos, 2 channels, 3 playlists, 4 movies */
     val type: Int = 0,
-    /** 0 any, 1 last hour, 2 today, 3 this week, 4 this month, 5 this year */
     val date: Int = 0,
-    /** 0 any, 1 under 4 minutes, 3 4-20 minutes, 2 over 20 minutes */
     val duration: Int = 0,
-    /** 0 relevance, 2 upload date, 3 view count, 1 rating */
     val sort: Int = 0,
     val live: Boolean = false,
 ) {
-    /** how many of the filters (other than the type) are set: shown on the Filters button */
     val count: Int get() = listOf(date != 0, duration != 0, sort != 0, live).count { it }
 
     @OptIn(ExperimentalEncodingApi::class)

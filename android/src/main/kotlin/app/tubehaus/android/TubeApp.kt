@@ -64,7 +64,6 @@ class TubeApp : Application() {
 
 val Context.tube: TubeApp get() = applicationContext as TubeApp
 
-/** the release key's certificate (TubeHaus-release-*.apk); TubeHaus-*.apk is signed with a debug key */
 private const val RELEASE_KEY_SHA256 = "2d827d6ab148e56e3b45d6b84ec6e7cf8e36a4c6bb90babbb994f2fb7dfea595"
 
 class AndroidPlatform(private val app: Application) : Platform {
@@ -95,13 +94,9 @@ class AndroidPlatform(private val app: Application) : Platform {
         app.packageManager.getPackageInfo(app.packageName, 0).versionName.orEmpty()
     }
 
-    // the TV client's locked links (videos made for kids...): opened by yt-dlp's solver in a hidden WebView
     init {
         Cipher.solver = WebSolver(app)
-        // what nothing else plays: SABR (BotGuard and the n solver in a hidden page), its formats kept in the cache while they play
         Sabr.dir = java.io.File(app.cacheDir, "sabr").apply { deleteRecursively() }
-        // V8 with its JIT where the app carries it (arm64): no WebView, and faster than one; else the hidden WebView
-        // (QuickJS only interprets, many times slower on a phone); QuickJS where neither is there
         val load = { name: String -> runCatching { app.assets.open(name).use { it.readBytes().decodeToString() } }.getOrNull() }
         val cache = java.io.File(app.cacheDir, "sabr-js")
         val web = runCatching { android.webkit.WebView.getCurrentWebViewPackage() != null }.getOrDefault(false)
@@ -117,7 +112,6 @@ class AndroidPlatform(private val app: Application) : Platform {
         }.getOrDefault(false)
     }
 
-    /** the certificate this copy is signed with is the release key's (its SHA-256, as apksigner prints it) */
     override val releaseKey: Boolean by lazy {
         runCatching {
             val pm = app.packageManager
@@ -131,7 +125,6 @@ class AndroidPlatform(private val app: Application) : Platform {
     }
     override val dataDir: Path = File(app.filesDir, "tubehaus").toOkioPath()
     override val cacheDir: Path = app.cacheDir.toOkioPath()
-    /** a TV says so by its UI mode (Android TV, Google TV) or the leanback feature */
     private val isTv: Boolean by lazy {
         (app.getSystemService(Context.UI_MODE_SERVICE) as UiModeManager).currentModeType == Configuration.UI_MODE_TYPE_TELEVISION ||
             app.packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
@@ -140,21 +133,18 @@ class AndroidPlatform(private val app: Application) : Platform {
         Runtime.getRuntime().maxMemory() <= 300L * 1024 * 1024 ||
             (app.getSystemService(android.content.Context.ACTIVITY_SERVICE) as android.app.ActivityManager).isLowRamDevice
     }
-    // Settings → TV mode can force it either way (a TV box that doesn't say it is one)
     override val tv: Boolean
         get() = when (runCatching { (app as TubeApp).state.store.settings.value.tvMode }.getOrDefault(0)) {
             1 -> true
             2 -> false
             else -> isTv
         }
-    // a TV has a remote, not a touch screen: it gets the wide layout and the keyboard player
     override val touch: Boolean get() = !tv
     private val playerLazy = lazy {
         AndroidPlayer.longBuffer = runCatching { (app as TubeApp).state.store.settings.value.longBuffer }.getOrDefault(false)
         AndroidPlayer(app).also { it.onScreen(appOnScreen) }
     }
     val androidPlayer by playerLazy
-    /** the app is on the phone's screen (#129: the picture with Android Auto connected); never makes the player itself */
     var appOnScreen = true
         set(v) { field = v; if (playerLazy.isInitialized()) androidPlayer.onScreen(v) }
     override val player: VideoPlayer get() = androidPlayer
@@ -190,7 +180,6 @@ class AndroidPlatform(private val app: Application) : Platform {
         )
     }
 
-    /** lets multicast packets in while looking for Cast devices (Android drops them otherwise) */
     private val multicastLock by lazy {
         (app.applicationContext.getSystemService(Context.WIFI_SERVICE) as android.net.wifi.WifiManager)
             .createMulticastLock("tubehaus-cast").apply { setReferenceCounted(false) }
@@ -203,7 +192,6 @@ class AndroidPlatform(private val app: Application) : Platform {
         )
     }
 
-    /** nearby devices: lets the other devices' hellos in, as for Cast */
     private val nearLock by lazy {
         (app.applicationContext.getSystemService(Context.WIFI_SERVICE) as android.net.wifi.WifiManager)
             .createMulticastLock("tubehaus-near").apply { setReferenceCounted(false) }
@@ -212,7 +200,6 @@ class AndroidPlatform(private val app: Application) : Platform {
         NearLan { on -> runCatching { if (on) nearLock.acquire() else nearLock.release() } }
     }
 
-    /** set by the activity: runs file pickers and full screen, which need an Activity */
     var activity: MainActivity? = null
 
     override fun share(title: String, url: String): Boolean {
@@ -286,13 +273,11 @@ class AndroidPlatform(private val app: Application) : Platform {
 
     override fun setFullscreen(on: Boolean) {
         activity?.setFullscreen(on)
-        // brightness set by the gesture lasts while in full screen; out of it the system's applies again
         if (!on) activity?.window?.let { w -> w.attributes = w.attributes.apply { screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE } }
     }
 
     private val audio by lazy { app.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
 
-    /** this window's brightness; until the gesture sets one it follows the system setting */
     private val haptics by lazy { Haptics(app) }
     override fun vibrate(type: androidx.compose.ui.hapticfeedback.HapticFeedbackType) = haptics.play(type)
 
@@ -318,7 +303,6 @@ class AndroidPlatform(private val app: Application) : Platform {
         audio.setStreamVolume(AudioManager.STREAM_MUSIC, (v.coerceIn(0f, 1f) * max).roundToInt(), 0)
     }
 
-    /** downloads the APK into the cache and hands it to the system installer (same signing key, so it updates in place) */
     override fun installUpdate(url: String, progress: (Float) -> Unit, done: (Boolean) -> Unit): Boolean {
         val main = Handler(Looper.getMainLooper())
         Thread {
@@ -361,7 +345,6 @@ class AndroidPlatform(private val app: Application) : Platform {
         return true
     }
 
-    /** Roboto, YouTube's own type face: one variable font file for every weight (assets: common/fonts); Pretendard if it won't load */
     override val font: androidx.compose.ui.text.font.FontFamily? by lazy {
         fun family(file: String, weights: List<Int>) = androidx.compose.ui.text.font.FontFamily(weights.map { w ->
             androidx.compose.ui.text.font.Font(file, app.assets, androidx.compose.ui.text.font.FontWeight(w),
@@ -374,7 +357,6 @@ class AndroidPlatform(private val app: Application) : Platform {
     override fun wallpaperColors(dark: Boolean): ColorScheme? =
         if (Build.VERSION.SDK_INT < 31) null else if (dark) dynamicDarkColorScheme(app) else dynamicLightColorScheme(app)
 
-    /** YTDLnis and Seal take a shared link and download it; the first one installed gets it */
     override fun externalDownload(url: String): Boolean {
         val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, url)
         val pm = app.packageManager

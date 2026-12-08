@@ -21,7 +21,6 @@ import okhttp3.Request
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
-/** The default route can remain connected after it loses upstream internet access. */
 internal class InternetStatus(context: Context) {
     private val manager = context.getSystemService(ConnectivityManager::class.java)
     private val main = Handler(Looper.getMainLooper())

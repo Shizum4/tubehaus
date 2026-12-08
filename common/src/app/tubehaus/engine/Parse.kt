@@ -4,9 +4,6 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 
-// Turns the many shapes YouTube uses for "a video in a list" into Video / Channel / Playlist.
-// Old renderers (videoRenderer, channelRenderer...) and the newer view models
-// (lockupViewModel, shortsLockupViewModel) are both still in use, sometimes in one response.
 
 private val ITEM_KEYS = setOf(
     "videoRenderer", "compactVideoRenderer", "gridVideoRenderer", "playlistVideoRenderer",
@@ -16,13 +13,10 @@ private val ITEM_KEYS = setOf(
 
 private val ID = Regex("[\\w-]{11}")
 private val UC = Regex("UC[\\w-]{22}")
-/** "1.2M views", "조회수 79만회", "12K watching" */
 private val VIEWS = Regex("(?i)\\bviews?\\b|\\bwatching\\b|조회수|시청 ?중|vues?\\b|visualiza|просмотр|व्यू|ditonton|görüntüleme|ভিউ|观看|回視聴|Aufrufe")
-/** "3 days ago", "3일 전", "Streamed 2 weeks ago" */
 private val SCHEDULED = Regex("(?i)scheduled|premieres?|upcoming|waiting|예정|公開予定|programado|prévu|geplant")
 private val AGO = Regex("(?i)\\bago\\b|전\$|^streamed|스트리밍|^il y a|^há |назад|पहले|yang lalu|önce|আগে|前\$|^hace |^vor ")
 
-/** Every item below [root], in order, without duplicates. */
 fun parseItems(root: JsonElement?): List<Item> {
     if (root == null) return emptyList()
     val out = LinkedHashMap<String, Item>()
@@ -41,7 +35,6 @@ fun parseItems(root: JsonElement?): List<Item> {
     return out.values.toList()
 }
 
-/** The last "load more" token below [root] (the one that continues this list). */
 fun continuationOf(root: JsonElement?): String? {
     if (root == null) return null
     val renderers = root.findAll("continuationItemRenderer") + root.findAll("continuationItemViewModel")
@@ -61,7 +54,7 @@ fun parseItem(kind: String, v: JsonElement): Item? = try {
         else -> null
     }
 } catch (e: Exception) {
-    null       // one odd item must never sink the whole list
+    null
 }
 
 fun https(u: String?): String = when {
@@ -70,7 +63,6 @@ fun https(u: String?): String = when {
     else -> u
 }
 
-/** The largest image in a {thumbnails:[...]} or {sources:[...]} list. */
 fun bestImage(e: JsonElement?): String {
     val list = e?.findFirst("thumbnails")?.arr?.takeIf { it.isNotEmpty() } ?: e?.findFirst("sources")?.arr ?: return ""
     return https(list.maxByOrNull { (it.at("width").int ?: 0) }?.at("url").str)
@@ -94,7 +86,6 @@ private fun videoRenderer(v: JsonElement): Video? {
         viewsText = views,
         views = countOf(views),
         publishedText = v.at("publishedTimeText").text ?: "",
-        // a stream or premiere that has not started: when it will (a time in the future)
         publishedAt = v.at("upcomingEventData.startTime").str?.toLongOrNull() ?: 0,
         live = live,
         short = v.at("navigationEndpoint.reelWatchEndpoint") != null || "SHORTS" in overlays,
@@ -105,7 +96,6 @@ private fun videoRenderer(v: JsonElement): Video? {
 
 private fun lockup(v: JsonElement): Item? {
     val id = v.at("contentId").str ?: return null
-    // an ad among the results (search sorted by views has them): no title, nothing to open
     if (v.at("metadata.feedAdMetadataViewModel") != null) return null
     val type = v.at("contentType").str ?: ""
     val meta = v.at("metadata.lockupMetadataViewModel")
@@ -120,14 +110,11 @@ private fun lockup(v: JsonElement): Item? {
     val channelId = (meta?.findAll("browseId", skip = setOf("menuButton"))?.mapNotNull { it.str } ?: emptyList())
         .firstOrNull { UC.matches(it) } ?: ""
     if (type == "LOCKUP_CONTENT_TYPE_VIDEO" || (type.isEmpty() && ID.matches(id))) {
-        // channel pages show [views, date]; everywhere else [channel] then [views, date]
         val (author, stats) = when {
             rows == null || rows.isEmpty() -> "" to emptyList()
             rows.size == 1 -> "" to rows[0]
             else -> rows[0].first() to rows[1]
         }
-        // where the views and the date sit differs by page and by YouTube's experiments: look for them by
-        // what they say first, by position second
         val parts = rows?.flatten().orEmpty()
         val viewsText = parts.firstOrNull { VIEWS.containsMatchIn(it) } ?: stats.getOrNull(0) ?: ""
         val dateText = parts.firstOrNull { it != viewsText && AGO.containsMatchIn(it) } ?: stats.getOrNull(1)?.takeIf { it != viewsText }
@@ -139,11 +126,9 @@ private fun lockup(v: JsonElement): Item? {
             publishedText = dateText,
             live = live,
             avatar = bestImage(meta?.at("image")),
-            // channel pages put a "Members only" badge in a metadata row of its own
             members = meta?.findAll("badgeStyle")?.any { (it.str ?: "").contains("MEMBERS") } == true,
         )
     }
-    // playlists, mixes, albums, podcasts: all open as a playlist
     return Playlist(
         id = id, title = title,
         thumb = bestImage(image),
@@ -162,7 +147,6 @@ private fun shortsLockup(v: JsonElement): Video? {
 
 private fun channelRenderer(v: JsonElement): Channel? {
     val id = v.at("channelId").str ?: return null
-    // since 2024 "subscriberCountText" holds the @handle and "videoCountText" the subscribers
     val a = v.at("subscriberCountText").text ?: ""
     val b = v.at("videoCountText").text ?: ""
     val handle = listOf(a, b).firstOrNull { it.startsWith("@") } ?: ""
@@ -180,9 +164,7 @@ private fun playlistRenderer(v: JsonElement): Playlist? {
     )
 }
 
-// ---------------------------------------------------------------- channel Home and Posts
 
-/** Where a link in a YouTube text goes, as an address; outside links lose YouTube's redirect page. */
 fun linkOf(e: JsonElement?): String? {
     if (e == null) return null
     e.at("urlEndpoint.url").str?.let { u ->
@@ -203,7 +185,6 @@ fun linkOf(e: JsonElement?): String? {
     }
 }
 
-/** A text's runs joined into one string, with the parts that are links. */
 fun linkedText(e: JsonElement?): Pair<String, List<TextLink>> {
     val runs = e.at("runs").arr
     if (runs.isEmpty()) return (e.text ?: "") to emptyList()
@@ -218,10 +199,6 @@ fun linkedText(e: JsonElement?): Pair<String, List<TextLink>> {
     return sb.toString() to links
 }
 
-/**
- * The rows of a channel's Home tab, from its sections (or the sections a continuation adds):
- * each titled row of videos, shorts or playlists. The featured video is read separately.
- */
 fun parseShelves(sections: List<JsonElement>, channelId: String): List<Shelf> = sections.mapNotNull { s ->
     val c = s.at("itemSectionRenderer.contents.0") ?: s
     val (kind, v) = (c as? JsonObject)?.entries?.firstOrNull()?.let { it.key to it.value } ?: return@mapNotNull null
@@ -229,13 +206,11 @@ fun parseShelves(sections: List<JsonElement>, channelId: String): List<Shelf> = 
     val items = parseItems(v)
     if (items.isEmpty()) return@mapNotNull null
     val title = (v.at("title") ?: v.at("headerRenderer")?.findFirst("title")).text?.trim() ?: ""
-    // "Play all" on a playlist's row, or the tab a row like "Videos" stands for
     val go = (v.at("endpoint") ?: v.at("title"))?.findFirst("browseEndpoint")
     val browse = go.at("browseId").str
     Shelf(title, items, playlistId = browse?.takeIf { it.startsWith("VL") }?.drop(2), tabParams = go.at("params").str?.takeIf { browse == channelId })
 }
 
-/** The posts below [root] (a Posts tab, or a page more of it), each once: a post that shares another holds the original's renderer too. */
 fun parsePosts(root: JsonElement?): List<Post> = root?.findAll("backstagePostRenderer")?.mapNotNull(::post)?.distinctBy { it.id } ?: emptyList()
 
 private fun post(p: JsonElement): Post? = try {
@@ -245,7 +220,6 @@ private fun post(p: JsonElement): Post? = try {
         val att = p.at("backstageAttachment")
         val images = att.at("backstageImageRenderer")?.let { listOf(bestImage(it.at("image"))) }
             ?: att.at("postMultiImageRenderer.images").arr.map { bestImage(it.at("backstageImageRenderer.image")) }
-        // a video or a playlist the post shares
         val shared = if (att != null) parseItems(att) else emptyList()
         val poll = att.at("pollRenderer")
         Post(
@@ -268,10 +242,6 @@ private fun post(p: JsonElement): Post? = try {
     null
 }
 
-/**
- * Chapters written in a description ("0:00 Intro", "1:23 - The part"), as YouTube reads them:
- * at least three, the first at 0:00, in order. Empty when the description has none.
- */
 fun chaptersIn(description: String): List<Chapter> {
     val line = Regex("""^\s*[\[(]?((?:\d{1,2}:)?\d{1,2}:\d{2})[\])]?\s*[-–—:|.]?\s*(.+)$""")
     val out = description.lineSequence().mapNotNull { l ->

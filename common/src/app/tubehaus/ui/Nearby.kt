@@ -39,25 +39,14 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlin.random.Random
 
-/*
- * Nearby devices (Settings → Nearby devices, off until turned on): the TubeHaus apps on the same Wi-Fi
- * find each other and say what they are playing. From here you can carry on with what the TV is
- * playing, send the video you're watching to the computer, or use the phone as the TV's remote.
- * Everything stays on the home network (UDP to the other devices, nothing over the internet), and a
- * device only obeys another after you allowed that one on it, once.
- */
 
 data class NearNow(val id: String, val title: String, val author: String, val posMs: Long, val lenMs: Long, val playing: Boolean)
 data class NearDevice(val id: String, val name: String, val kind: String, val host: String, val port: Int, val now: NearNow?, val seenAt: Long)
 
-/** what a platform supplies for it (Android and the desktop; none on iOS for now) */
 interface Nearby {
-    /** the devices heard lately (not this one) */
     val devices: StateFlow<List<NearDevice>>
-    /** starts listening and saying hello; [message] gets the commands sent here, from a background thread */
     fun start(id: String, name: String, kind: String, message: (fromId: String, fromName: String, msg: Map<String, String>) -> Unit)
     fun stop()
-    /** what this device plays now, sent with its next hello */
     fun announce(now: NearNow?)
     fun send(to: NearDevice, msg: Map<String, String>)
 }
@@ -66,7 +55,6 @@ class NearbyHub(private val app: AppState) {
     private val net get() = app.platform.nearby
     private var running = false
     private var job: Job? = null
-    /** a device not allowed yet asked for something: the question shown, and what it asked */
     var asking by mutableStateOf<Pair<String, String>?>(null)
     private var pending: Map<String, String>? = null
     private val none = MutableStateFlow<List<NearDevice>>(emptyList())
@@ -152,14 +140,12 @@ class NearbyHub(private val app: AppState) {
         net?.send(to, mapOf("c" to c) + extra)
     }
 
-    /** plays [v] there from [posMs], and pauses it here */
     fun sendVideo(to: NearDevice, v: Video, posMs: Long, move: Boolean = true) {
         send(to, "open", mapOf("v" to v.id, "vt" to v.title, "va" to v.author, "ch" to v.channelId, "vp" to "$posMs"))
         if (move) app.player.pause()
         app.toast(tr("Sent to {d}").replace("{d}", to.name))
     }
 
-    /** carries on here with what [d] plays, and pauses it there */
     fun takeOver(d: NearDevice) {
         val now = d.now ?: return
         send(d, "pause")
@@ -168,7 +154,6 @@ class NearbyHub(private val app: AppState) {
     }
 }
 
-/** at the top of both apps: starts or stops it with the setting, and asks before obeying a new device */
 @Composable
 fun NearbyAsk(app: AppState) {
     val on = app.store.settings.state.collectAsState().value.nearby
@@ -186,7 +171,6 @@ fun NearbyAsk(app: AppState) {
 
 private fun kindIcon(kind: String) = when (kind) { "tv" -> Sym.LiveTv; "pc" -> Sym.GridView; else -> Sym.PlayCircle }
 
-/** on Home: what the other devices are playing, to carry on here or to steer from here */
 @Composable
 fun NearbyBanner(app: AppState) {
     if (!app.store.settings.state.collectAsState().value.nearby) return
@@ -220,7 +204,6 @@ fun NearbyBanner(app: AppState) {
     remote?.let { d -> RemoteDialog(app, d.id) { remote = null } }
 }
 
-/** the other device's player, steered from here */
 @Composable
 fun RemoteDialog(app: AppState, id: String, close: () -> Unit) {
     val list by app.near.devices.collectAsState()
@@ -258,7 +241,6 @@ fun RemoteDialog(app: AppState, id: String, close: () -> Unit) {
     )
 }
 
-/** under the video: send it to another device (it carries on there from here) */
 @Composable
 fun SendToDialog(app: AppState, v: Video, close: () -> Unit) {
     val list by app.near.devices.collectAsState()

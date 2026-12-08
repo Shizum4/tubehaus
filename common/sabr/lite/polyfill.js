@@ -1,5 +1,3 @@
-// what QuickJS lacks of a browser's globals, as far as jsdom, googlevideo and BotGuard need them; evaluated before sabr-lite.js.
-// The host gives __now, __rand, __log and a clock: __sleep(ms) (a promise) or __timer(fn, ms).
 (function (g) {
   g.globalThis = g; g.self = g; g.global = g;
   g.WeakRef = g.WeakRef || class { constructor(o) { this._o = o; } deref() { return this._o; } };
@@ -7,7 +5,6 @@
   g.process = g.process || { env: {}, argv: [], platform: "browser", version: "v20.0.0", versions: { node: "20.0.0" }, cwd: () => "/", nextTick: (f, ...a) => Promise.resolve().then(() => f(...a)), on() {}, emit() {}, hrtime: Object.assign(() => [0, 0], { bigint: () => 0n }), memoryUsage: () => ({}) };
   g.console = g.console || { log: (...a) => __log(a.join(" ")), warn: (...a) => __log(a.join(" ")), error: (...a) => __log(a.join(" ")), info() {}, debug() {} };
   let tid = 0; const live = new Set();
-  // the host's clock: __sleep(ms) (a promise, quickjs-kt) or __timer(fn, ms) (a loop of its own)
   const __timerOf = (f, ms) => (typeof __sleep === "function" ? __sleep(Math.max(0, +ms || 0)).then(f) : __timer(f, ms));
   g.setTimeout = (f, ms, ...a) => { const id = ++tid; live.add(id); __timerOf(() => { if (live.delete(id)) typeof f === "function" ? f(...a) : (0, eval)(f); }, ms || 0); return id; };
   g.clearTimeout = (id) => { live.delete(id); };
@@ -20,10 +17,8 @@
   g.performance = g.performance || { now: () => __now() - t0, timeOrigin: Date.now(), mark() {}, measure() {}, getEntriesByName: () => [], getEntriesByType: () => [] };
   g.structuredClone = g.structuredClone || ((x) => (x === undefined ? x : JSON.parse(JSON.stringify(x))));
 
-  // what webidl-conversions (jsdom) reads off the engine: QuickJS has no resizable or growable buffers
   for (const [C, k] of [[g.ArrayBuffer, "resizable"], [g.SharedArrayBuffer, "growable"]]) if (C && !Object.getOwnPropertyDescriptor(C.prototype, k)) Object.defineProperty(C.prototype, k, { get() { return false; }, configurable: true });
   if (!g.SharedArrayBuffer) { g.SharedArrayBuffer = class SharedArrayBuffer { constructor() { throw new TypeError("no SharedArrayBuffer"); } }; Object.defineProperty(g.SharedArrayBuffer.prototype, "growable", { get() { return false; }, configurable: true }); Object.defineProperty(g.SharedArrayBuffer.prototype, "byteLength", { get() { return 0; }, configurable: true }); }
-  // Iterator and its helpers (ES2025): jsdom's tree walking extends Iterator and uses map/filter/find/toArray
   if (typeof g.Iterator === "undefined") {
     const AIP = Object.getPrototypeOf(Object.getPrototypeOf([][Symbol.iterator]()));
     function Iterator() { if (new.target === undefined || new.target === Iterator) throw new TypeError("Iterator is abstract"); }
@@ -47,7 +42,6 @@
     Iterator.from = (o) => { const it = o[Symbol.iterator] ? o[Symbol.iterator]() : o; return it instanceof Iterator ? it : gen(it, () => it.next()); };
     g.Iterator = Iterator;
   }
-  // ---- text
   if (!g.TextEncoder) {
     g.TextEncoder = class { get encoding() { return "utf-8"; } encode(s = "") {
       s = String(s); const out = [];
@@ -86,17 +80,14 @@
     for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i), v = c < 128 ? B64I[c] : -1; if (v < 0) continue; acc = (acc << 6) | v; n += 6;
       if (n >= 8) { n -= 8; out.push((acc >> n) & 255); if (out.length >= 8192) { parts.push(String.fromCharCode.apply(null, out)); out.length = 0; } } }
     parts.push(String.fromCharCode.apply(null, out)); return parts.join(""); });
-  // fast paths the host bridge uses: base64 <-> bytes without a string in between
   g.__b64u8 = (s) => { const u = new Uint8Array((s.length * 3) >> 2); let acc = 0, n = 0, o = 0; for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i), v = c < 128 ? B64I[c] : -1; if (v < 0) continue; acc = ((acc << 6) | v) & 0xffffff; n += 6; if (n >= 8) { n -= 8; u[o++] = (acc >> n) & 255; } } return o === u.length ? u : u.subarray(0, o); };
 
-  // ---- crypto
   g.crypto = g.crypto || {
     getRandomValues(a) { const h = __rand(a.byteLength); const u = new Uint8Array(a.buffer, a.byteOffset, a.byteLength); for (let i = 0; i < u.length; i++) u[i] = parseInt(h.substr(i * 2, 2), 16); return a; },
     randomUUID() { const h = __rand(16); return h.slice(0, 8) + "-" + h.slice(8, 12) + "-4" + h.slice(13, 16) + "-a" + h.slice(17, 20) + "-" + h.slice(20, 32); },
     subtle: {},
   };
 
-  // ---- URL (enough for absolute http(s) URLs and relative ones against them)
   if (!g.URL) {
     class URLSearchParams {
       constructor(q = "") { this._l = []; if (typeof q === "string") { q = q.replace(/^\?/, ""); if (q) for (const p of q.split("&")) { const i = p.indexOf("="); const d = (x) => decodeURIComponent(x.replace(/\+/g, " ")); this._l.push(i < 0 ? [d(p), ""] : [d(p.slice(0, i)), d(p.slice(i + 1))]); } }

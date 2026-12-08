@@ -73,16 +73,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 
-/**
- * ExoPlayer playing YouTube's adaptive streams through a DASH manifest built on the device
- * (see [Dash]), so quality follows the connection and can be pinned from the app.
- * One player for the whole app; [PlaybackService] puts it in a media session for the
- * notification, the lock screen and background play.
- */
 @OptIn(UnstableApi::class)
 class AndroidPlayer(private val ctx: Context) : VideoPlayer {
     companion object {
-        /** Settings → Read further ahead, set before the player is first made */
         @Volatile var longBuffer = false
     }
 
@@ -92,17 +85,11 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
     override val state: StateFlow<PlayerState> = st
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
-    /** a TV (the same test as TubeApp's): only there is the video fitted to the set, see [decodes] and the read-ahead below */
     private val tv: Boolean by lazy {
         (ctx.getSystemService(Context.UI_MODE_SERVICE) as UiModeManager).currentModeType == Configuration.UI_MODE_TYPE_TELEVISION ||
             ctx.packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
     }
 
-    /**
-     * The DASH manifests [item] builds, by the short `hikari-dash:` uri the media item carries instead of the manifest.
-     * The media session copies that uri into the system's media metadata, and System UI reads it on every state change:
-     * a whole manifest there overflowed its Binder buffer, crash-looped it and sent the phone to safe mode.
-     */
     private val manifests: MutableMap<String, String> = java.util.Collections.synchronizedMap(object : LinkedHashMap<String, String>() {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>) = size > 4
     })
@@ -111,19 +98,12 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         manifests[spec.uri.toString()]?.let { spec.withUri(Uri.parse(it)) } ?: spec
     }
 
-    /**
-     * The memory this app may use. The read-ahead lives there: ExoPlayer's usual ~130 MB of video is more than a
-     * small TV (Chromecast with Google TV HD, Fire TV sticks: a 192-256 MB limit) has room for next to the app, and
-     * it crashed after a few minutes of video (#99). So at most a third of it, and such a device counts as [weak].
-     */
     private val heap = Runtime.getRuntime().maxMemory()
     private val weak: Boolean by lazy {
         heap <= 300L * 1024 * 1024 ||
             (ctx.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager).isLowRamDevice
     }
 
-    /** loudness matching, the equalizer and effects (SoundProcessor), between the decoder and the speaker */
-    // one per audio sink: a processor belongs to one chain only
     private val sounds = java.util.concurrent.CopyOnWriteArrayList<SoundProcessor>()
     @Volatile private var soundFx = app.tubehaus.ui.SoundFx()
     override val canSound get() = true
@@ -142,8 +122,6 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         .setHandleAudioBecomingNoisy(true)
         .setSeekBackIncrementMs(10_000)
         .setSeekForwardIncrementMs(10_000)
-        // read far ahead (up to 5 minutes, within ExoPlayer's memory budget) so a slow patch of network doesn't stop the video;
-        // Settings → Read further ahead: up to 20 minutes, with up to 400 MB for it (150 MB on a TV: many have little memory)
         .setLoadControl(
             DefaultLoadControl.Builder()
                 .setBufferDurationsMs(60_000, if (longBuffer) 1_200_000 else 300_000, 1_500, 3_000)
@@ -161,31 +139,24 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
     private var opts = PlayOptions()
     private var caption: Caption? = null
     private var translateTo: String? = null
-    /** the subtitle track inside the media item (shown or not): toggling it never reloads the video */
     private var loadedCaption: Caption? = null
     private var loadedTranslate: String? = null
-    /** a car is connected (Android Auto): no picture is loaded while the app isn't on the phone's screen */
     private var car = false
-    /** the app is on the phone's screen (or in picture-in-picture): the picture is wanted, car or not (#129) */
     private var onScreen = true
     private val noPicture get() = car && !onScreen
-    /** the view on screen, for [frame] */
     private var view: PlayerView? = null
     private var zoomed = false
     override fun setZoom(on: Boolean) {
         zoomed = on
         view?.resizeMode = if (on) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT
     }
-    /** the captions, drawn by a view of ours over the video in place of the PlayerView's own (see [youTubeLook]) */
     private var captions: SubtitleView? = null
 
-    /** codec families this phone decodes in hardware, best first */
     private val codecs: List<String> by lazy {
         val hw = MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos
             .filter { !it.isEncoder && isHardware(it) }
             .flatMap { it.supportedTypes.toList() }.map { it.lowercase() }.toSet()
         buildList {
-            // a weak device decodes AV1 and VP9 in hardware on paper, yet stutters on them (#99): H.264 first there
             if (weak) add("h264")
             if ("video/av01" in hw) add("av1")
             if ("video/x-vnd.on2.vp9" in hw) add("vp9")
@@ -196,17 +167,11 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
 
     private val decoders by lazy { MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.filter { !it.isEncoder } }
 
-    /** the screen in pixels (a TV's panel, not its smaller menu resolution) */
     private val screen by lazy { Util.getCurrentDisplayModeSize(ctx) }
 
-    /**
-     * For a TV: whether the screen shows more than the size below and a hardware decoder takes this size at this
-     * frame rate. Some TVs freeze outright on 8K (or 8K at 60) rather than fail, and software decoding 4K stutters on them.
-     */
     private fun decodes(f: Format): Boolean {
         val type = when (f.codecFamily) { "av1" -> "video/av01"; "vp9" -> "video/x-vnd.on2.vp9"; "h264" -> "video/avc"; else -> return true }
         if (f.width <= 0 || f.height <= 0) return true
-        // the short sides: a 4096x2160 film still counts as 4K, a vertical video by its width
         if (screen.x > 0 && screen.y > 0 && minOf(f.width, f.height) > minOf(screen.x, screen.y)) return false
         return decoders.any { c ->
             isHardware(c) && type in c.supportedTypes.map { it.lowercase() } &&
@@ -217,7 +182,6 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         }
     }
 
-    /** isHardwareAccelerated is Android 10+; before that, the software decoders are the ones named OMX.google.* / c2.android.* */
     private fun isHardware(c: MediaCodecInfo): Boolean =
         if (Build.VERSION.SDK_INT >= 29) c.isHardwareAccelerated
         else c.name.lowercase().let { !it.startsWith("omx.google.") && !it.startsWith("c2.android.") && !it.contains(".sw.") }
@@ -239,12 +203,8 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
             override fun onCues(cueGroup: CueGroup) { captions?.setCues(placed(cueGroup.cues)) }
             override fun onPlayerError(error: PlaybackException) {
                 st.update { it.copy(error = error.message ?: error.errorCodeName) }
-                // stream URLs expire after a few hours: fetch fresh ones and carry on
                 val s = stream ?: return
-                // once per video and few minutes: links refused again right away (a TV answer whose start ad
-                // still holds them, a blocked address) would otherwise load, fail and load again for ever (#101)
                 val now = android.os.SystemClock.elapsedRealtime()
-                // links from the PC server stop answering once off Tailscale (another VPN): fetch them again, from here
                 val serverGone = s.client.startsWith("server") && error.errorCode in listOf(
                     PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED, PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT)
                 if ((error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS || serverGone) && (refreshedId != s.id || now - refreshedAt > 180_000L)) {
@@ -253,7 +213,6 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
                     val pos = lastSeekMs?.takeIf { now - lastSeekAt < 15_000L } ?: exo.currentPosition
                     val play = exo.playWhenReady
                     scope.launch {
-                        // server first when it answers, else this device (YouTube.stream does both)
                         runCatching { YouTube.stream(s.id) }.onSuccess { fresh ->
                             if (stream === s) load(fresh, opts.copy(startMs = pos, autoplay = play))
                         }
@@ -262,9 +221,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
             }
         })
         exo.addAnalyticsListener(object : AnalyticsListener {
-            // YouTube often turns down its machine translations (HTTP 429): then the track as it is
             override fun onLoadError(t: AnalyticsListener.EventTime, info: LoadEventInfo, data: MediaLoadData, error: IOException, wasCanceled: Boolean) {
-                // side-loaded subtitles load as a plain file (track type unknown): tell them by the address
                 val c = loadedCaption ?: return
                 if (loadedTranslate == null || info.dataSpec.uri.toString() != YouTube.captionUrl(c, loadedTranslate)) return
                 caption?.let { setCaptions(it, null) }
@@ -282,7 +239,6 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         val heights = exo.currentTracks.groups.filter { it.type == C.TRACK_TYPE_VIDEO }
             .flatMap { g -> (0 until g.length).map { g.getTrackFormat(it).height } }.filter { it > 0 }.distinct().sorted()
         val pinned = exo.trackSelectionParameters.minVideoHeight.takeIf { it > 0 && it != Int.MAX_VALUE } ?: 0
-        // one adaptation set per container and language (see Dash): one entry per language
         val audio = exo.currentTracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO && it.length > 0 }
         val languages = audio.mapNotNull { g -> g.getTrackFormat(0).let { f -> f.language?.let { l -> l to (f.label ?: l) } } }.distinctBy { it.first }
         val playingLang = audio.firstOrNull { it.isSelected }?.getTrackFormat(0)?.language
@@ -308,7 +264,6 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
     }
 
     override fun load(s: Stream, o: PlayOptions) {
-        // the same video again (fresh stream URLs) keeps the language you picked
         val audioLang = exo.trackSelectionParameters.preferredAudioLanguages.firstOrNull()?.takeIf { stream?.id == s.id }
         pendingSeekMs = null
         lastSeekMs = null
@@ -322,7 +277,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
             .setMinVideoSize(0, 0)
             .setMaxVideoSize(Int.MAX_VALUE, o.maxHeight)
-            .setPreferredAudioLanguage(audioLang)      // null: the original track (the manifest's "main" one)
+            .setPreferredAudioLanguage(audioLang)
             .setPreferredTextLanguage(caption?.lang)
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, caption == null)
             .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, noPicture || o.audioOnly)
@@ -341,22 +296,16 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
                     .setArtworkUri(opts.artwork.takeIf { it.isNotEmpty() }?.let(Uri::parse)).build(),
             )
         if (s.live || s.video.isEmpty()) {
-            // a downloaded video: one file, opened as it is
-            // (or one the connected server keeps, #126)
             if (s.hls?.startsWith("file:") == true || s.hls?.startsWith("content:") == true || app.tubehaus.engine.ServerVideo.isKept(s.hls)) b.setUri(s.hls)
             else b.setUri(s.hls).setMimeType(MimeTypes.APPLICATION_M3U8)
-            // close to the edge, as far behind it as the stream's segments allow (1 s in an ultra-low-latency one, 2 s in a
-            // low one, 5 s otherwise), and a little faster or slower to stay there
             if (s.live) {
                 val (target, min) = when (s.latency) { "ULTRA_LOW" -> 3_000L to 2_000L; "LOW" -> 5_000L to 3_000L; else -> 8_000L to 5_000L }
                 b.setLiveConfiguration(MediaItem.LiveConfiguration.Builder()
                     .setTargetOffsetMs(target).setMinOffsetMs(min).setMinPlaybackSpeed(0.97f).setMaxPlaybackSpeed(1.03f).build())
             }
         } else {
-            // the codec chosen in Settings first, then the best this phone decodes
             val order = if (opts.codec.isNotEmpty()) listOf(opts.codec) + codecs else codecs
             val mpd = if (!tv) Dash.manifest(s, order) else {
-                // on a TV the codec that reaches the highest quality there first (say VP9 at 4K over AV1 that stops at 1080p)
                 val best = if (opts.codec.isNotEmpty()) order else codecs.sortedByDescending { c -> s.video.filter { it.codecFamily == c && it.indexRange != null && decodes(it) }.maxOfOrNull { it.height } ?: 0 }
                 Dash.manifest(s, best, plays = ::decodes)
             }
@@ -410,9 +359,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         this.translateTo = translateTo
         exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
             .setPreferredTextLanguage(c?.lang ?: loadedCaption?.lang).setTrackTypeDisabled(C.TRACK_TYPE_TEXT, c == null).build()
-        // off, or back on with the track that is already loaded: just show or hide it
         if (c == null || (c == loadedCaption && translateTo == loadedTranslate)) { sync(); return }
-        // another track: side-loaded subtitles are part of the media item, so rebuild it where we are
         loadedCaption = c
         loadedTranslate = translateTo
         val pos = exo.currentPosition
@@ -423,16 +370,11 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         sync()
     }
 
-    /**
-     * Android Auto: only the sound is loaded while a car is connected, as nothing shows the picture there; but while
-     * the app is open on the phone (a passenger, or parked) the video plays as usual (#129)
-     */
     fun audioOnly(on: Boolean) {
         car = on
         pictureTracks()
     }
 
-    /** the app came onto the phone's screen or left it */
     fun onScreen(shown: Boolean) {
         if (onScreen == shown) return
         onScreen = shown
@@ -450,7 +392,6 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         sync()
     }
 
-    /** the picture copied off the video surface at 32×18 (the copy scales it), then blurred: scaled up it is a soft wash of colour */
     override suspend fun frame(): ImageBitmap? {
         val surface = view?.videoSurfaceView ?: return null
         if (surface.width == 0 || surface.height == 0) return null
@@ -473,7 +414,6 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         return bmp.asImageBitmap()
     }
 
-    /** one pass of a box blur, across or down */
     private fun blur(src: IntArray, w: Int, h: Int, across: Boolean, r: Int = 2): IntArray {
         val out = IntArray(src.size)
         for (y in 0 until h) for (x in 0 until w) {
@@ -488,12 +428,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         return out
     }
 
-    /**
-     * Captions as YouTube draws them: white on a see-through black box behind each line, a bit
-     * larger than the phone's own caption style, and the video's colours and fonts left out.
-     */
     private fun SubtitleView.youTubeLook() {
-        // Settings → caption size, background (no box: an outline keeps them readable) and position (#54)
         val a = (capBg * 255 / 100).coerceIn(0, 255)
         setStyle(CaptionStyleCompat(android.graphics.Color.WHITE, (a shl 24) or 0x080808, android.graphics.Color.TRANSPARENT,
             if (a == 0) CaptionStyleCompat.EDGE_TYPE_OUTLINE else CaptionStyleCompat.EDGE_TYPE_NONE, android.graphics.Color.BLACK, null))
@@ -511,7 +446,6 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         captions?.let { v -> v.post { v.youTubeLook(); v.setCues(placed(exo.currentCues.cues)) } }
     }
 
-    /** the cues to show: centred, and with captions at the top stacked down from the top edge, one under the other */
     private fun placed(cues: List<Cue>): List<Cue> {
         if (capPos != 2) return cues.map(::centred)
         var line = 1
@@ -521,12 +455,6 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         }
     }
 
-    /**
-     * Placed as on YouTube. Auto-generated captions come pinned to the video's left edge
-     * (align:start position:0%): the lines stay left-aligned but the block sits in the middle.
-     * And WebVTT puts a caption on the very last line, half cut off by the edge: it goes a little
-     * way up instead.
-     */
     private fun centred(c: Cue): Cue {
         val b = c.buildUpon()
         if (c.position != Cue.DIMEN_UNSET || c.size != Cue.DIMEN_UNSET) b.setPosition(Cue.DIMEN_UNSET).setPositionAnchor(Cue.TYPE_UNSET).setSize(Cue.DIMEN_UNSET)
@@ -552,9 +480,6 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         val s by state.collectAsState()
         AndroidView(
             factory = { c ->
-                // Android 14+: a SurfaceView, which follows the page's moves and scale there (and is
-                // the lighter one); older: a TextureView, as a SurfaceView would stay put while the
-                // player folds into the mini player
                 val made = if (android.os.Build.VERSION.SDK_INT >= 34) PlayerView(c)
                     else android.view.LayoutInflater.from(c).inflate(R.layout.player_texture, null) as PlayerView
                 made.apply {
@@ -562,7 +487,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
                     setShowNextButton(false)
                     setShowPreviousButton(false)
                     setShowSubtitleButton(true)
-                    setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)   // the thumbnail shows until the first frame
+                    setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
                     resizeMode = if (zoomed) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT
                     player = exo
                     subtitleView?.visibility = View.GONE
@@ -576,7 +501,6 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
                 }.also { view = it }
             },
             update = { v ->
-                // the controls are drawn in Compose (PlayerControls.kt), the same on every screen
                 v.useController = false
                 if (v.player !== exo) v.player = exo
                 v.keepScreenOn = s.playing

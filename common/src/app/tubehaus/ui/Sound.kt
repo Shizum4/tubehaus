@@ -23,31 +23,19 @@ import androidx.compose.ui.unit.dp
 import app.tubehaus.data.Settings
 import app.tubehaus.engine.Stream
 
-/**
- * The sound: loudness matching (YouTube's own loudness number for each video turns a loud one down), and for
- * those who want them an equalizer, stereo width, balance and a night mode. The player applies a [SoundFx]
- * (Android: an audio processor in ExoPlayer, the desktop: mpv's filters); players that can't leave it.
- */
 data class SoundFx(
-    /** turned up (+) or down (-) by this many dB, before everything else */
     val gainDb: Float = 0f,
-    /** one gain in dB per [SOUND_BANDS]; empty when the equalizer is off */
     val eq: List<Float> = emptyList(),
-    /** 0 mono, 100 as recorded, 200 wider */
     val width: Int = 100,
-    /** -100 all left .. 100 all right */
     val balance: Int = 0,
-    /** quiet parts up, loud parts down */
     val night: Boolean = false,
 ) {
     val neutral: Boolean get() = gainDb == 0f && eq.all { it == 0f } && width == 100 && balance == 0 && !night
-    /** headroom for what the equalizer raises, so a raised band doesn't clip */
     val headroomDb: Float get() = -(eq.maxOrNull() ?: 0f).coerceAtLeast(0f) * 0.75f
 }
 
 val SOUND_BANDS = intArrayOf(31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000)
 
-/** the equalizer's presets (the same as the web's), in the order they are offered; "custom" is any other */
 val SOUND_PRESETS: List<Pair<String, List<Float>>> = listOf(
     "flat" to listOf(0, 0, 0, 0, 0, 0, 0, 0, 0, 0),
     "bass" to listOf(6, 5, 4, 2, 0, 0, 0, 0, 0, 0),
@@ -63,21 +51,17 @@ val SOUND_PRESETS: List<Pair<String, List<Float>>> = listOf(
     "speech" to listOf(-4, -3, -1, 1, 3, 4, 4, 2, 0, -2),
 ).map { (k, v) -> k to v.map { it.toFloat() } }
 
-/** the English name of a preset (translated with tr) */
 fun presetName(k: String): String = when (k) {
     "flat" -> "Flat"; "bass" -> "Bass boost"; "treble" -> "Treble boost"; "vocal" -> "Vocal"; "pop" -> "Pop"
     "rock" -> "Rock"; "jazz" -> "Jazz"; "classical" -> "Classical"; "electronic" -> "Electronic"; "acoustic" -> "Acoustic"
     "hiphop" -> "Hip-hop"; "speech" -> "Speech"; else -> "Custom"
 }
 
-/** the preset these gains are, else "custom" */
 fun presetOf(gains: List<Float>): String = SOUND_PRESETS.firstOrNull { it.second == gains }?.first ?: "custom"
 
-/** the equalizer's gains as set: ten values from -12 to 12 */
 fun eqGains(set: Settings): List<Float> =
     set.eqGains.takeIf { it.size == SOUND_BANDS.size }?.map { it.coerceIn(-12f, 12f) } ?: List(SOUND_BANDS.size) { 0f }
 
-/** what to play [s] with: its loudness turned down to YouTube's level, and the effects (music; videos when asked) */
 fun soundFor(set: Settings, s: Stream?, music: Boolean): SoundFx {
     val loud = s?.loudnessDb
     val gain = if (set.soundNorm && loud != null && loud > 0f) -loud.coerceAtMost(20f) else 0f
@@ -91,10 +75,6 @@ fun soundFor(set: Settings, s: Stream?, music: Boolean): SoundFx {
     )
 }
 
-/**
- * The sound panel: loudness matching, the equalizer (presets and ten bands) and the effects.
- * From Settings → Music and from the player's settings (music and videos).
- */
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @androidx.compose.runtime.Composable
 fun SoundDialog(app: AppState, close: () -> Unit) {

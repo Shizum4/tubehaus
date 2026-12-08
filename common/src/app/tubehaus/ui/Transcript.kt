@@ -39,20 +39,14 @@ import app.tubehaus.engine.Net
 import app.tubehaus.engine.Vtt
 import app.tubehaus.engine.YouTube
 
-/** transcripts already fetched, by their captions' address */
 internal val transcripts = HashMap<String, List<Vtt.Line>>()
 
-/**
- * The video's captions as a transcript: every line with its time, the one being said marked,
- * a search through them; a line takes the video there.
- */
 @Composable
 fun TranscriptPanel(app: AppState, onClose: (() -> Unit)?) {
     val pb = app.playback
     val s = pb.stream
     val st by app.player.state.collectAsState()
     val choice = remember(s) { pb.captionChoice(s) }
-    // a language picked here, else the captions on screen if there are any, else the track the captions button would pick
     var picked by remember(s) { mutableStateOf<Caption?>(null) }
     val cap = picked ?: st.captions ?: choice?.first
     val to = if (picked != null) null else if (st.captions != null) st.captionsTranslated else choice?.second
@@ -66,14 +60,12 @@ fun TranscriptPanel(app: AppState, onClose: (() -> Unit)?) {
         val r = runCatching { Vtt.lines(Net.get(url)) }.getOrNull()
         if (r == null) failed = true else { transcripts[url] = r; lines = r }
     }
-    // a word tapped in "at a glance" arrives already searched for
     var q by remember { mutableStateOf(pb.transcriptSearch.also { pb.transcriptSearch = "" }) }
     val c = MaterialTheme.colorScheme
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(tr("Transcript"), style = MaterialTheme.typography.titleMedium)
-                // the language: any of the video's caption tracks
                 var langs by remember { mutableStateOf(false) }
                 val all = s?.captions ?: emptyList()
                 if (cap != null) Box {
@@ -85,7 +77,6 @@ fun TranscriptPanel(app: AppState, onClose: (() -> Unit)?) {
                     }
                 }
             }
-            // the transcript as a file: text, text with times, SubRip or WebVTT
             var saving by remember { mutableStateOf(false) }
             val got = lines
             if (got != null && got.isNotEmpty() && cap != null) Box {
@@ -120,7 +111,6 @@ fun TranscriptPanel(app: AppState, onClose: (() -> Unit)?) {
                 val term = q.trim()
                 val shown = if (term.isEmpty()) l.withIndex().toList() else l.withIndex().filter { it.value.text.contains(term, ignoreCase = true) }
                 val cur = l.indexOfLast { it.startMs <= st.positionMs + 200 }
-                // follows the video while you are not searching or scrolling yourself
                 LaunchedEffect(cur, term.isEmpty()) {
                     if (term.isEmpty() && cur >= 0 && !list.isScrollInProgress) list.animateScrollToItem((cur - 3).coerceAtLeast(0))
                 }
@@ -155,7 +145,6 @@ fun TranscriptPanel(app: AppState, onClose: (() -> Unit)?) {
 private fun pad(n: Long, w: Int = 2) = n.toString().padStart(w, '0')
 private fun stamp(ms: Long, sep: Char) = "${pad(ms / 3_600_000)}:${pad(ms / 60_000 % 60)}:${pad(ms / 1000 % 60)}$sep${pad(ms % 1000, 3)}"
 
-/** the transcript as a file: (name, text); [fmt] = txt, tt (text with times), srt, vtt */
 fun transcriptFile(lines: List<Vtt.Line>, fmt: String, title: String, lang: String): Pair<String, String> {
     val body = when (fmt) {
         "txt" -> lines.joinToString("\n") { it.text }
@@ -167,7 +156,6 @@ fun transcriptFile(lines: List<Vtt.Line>, fmt: String, title: String, lang: Stri
     return "$base [$lang]${if (fmt == "tt") " (timestamps)" else ""}.${if (fmt == "tt") "txt" else fmt}" to body.trimEnd() + "\n"
 }
 
-/** [text] with every [term] in it in bold */
 private fun highlight(text: String, term: String) = buildAnnotatedString {
     if (term.isEmpty()) { append(text); return@buildAnnotatedString }
     var at = 0

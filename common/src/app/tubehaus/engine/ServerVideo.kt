@@ -7,16 +7,6 @@ import kotlin.concurrent.Volatile
 import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
 
-/**
- * Videos through the connected TubeHaus server. With a server set in Settings the player's
- * streams come from it, not from YouTube on this device: the server asks YouTube from its own
- * address (WARP on the GitHub version) and passes the video through its Invidious, so a device
- * whose network YouTube wants a sign-in on (a VPN, a data-centre address) still plays.
- *
- * It reads the same /api/v1/videos the web player uses (and its cache), and points every
- * stream at the server's proxy, the one the web's DASH manifest uses too. The
- * server's password goes only to the server: [authFor] answers for its own addresses.
- */
 object ServerVideo {
     @Volatile private var base = ""
     @Volatile private var auth: String? = null
@@ -24,7 +14,6 @@ object ServerVideo {
     val on get() = base.isNotEmpty()
     val address get() = base
 
-    /** from Settings: the server's address and its login (empty when it has none) */
     @OptIn(ExperimentalEncodingApi::class)
     fun set(server: String, user: String, pass: String, token: String = "") {
         base = server.trim().trimEnd('/')
@@ -32,7 +21,6 @@ object ServerVideo {
             else if (user.isNotEmpty()) "Basic " + Base64.encode("$user:$pass".encodeToByteArray()) else null
     }
 
-    /** the Authorization header for [url] when it is on the server, else null */
     fun authFor(url: String): String? {
         val b = base
         if (b.isEmpty() || !url.startsWith(b, ignoreCase = true)) return null
@@ -61,8 +49,6 @@ object ServerVideo {
         }
     }
 
-    /** a phone between Wi-Fi and mobile data, or the server getting a fresh WARP address, can drop one
-     *  request: a failed connection is tried twice more before "The server didn't answer" (#94) */
     private suspend fun fetchVideo(url: String): String {
         var last: Exception? = null
         for (wait in listOf(0L, 1500L, 3000L)) {
@@ -70,7 +56,6 @@ object ServerVideo {
             try {
                 return Net.get(url, headers())
             } catch (e: HttpError) {
-                // the server answered: 502/503/504 are its way to YouTube, worth another go; the rest aren't
                 if (e.code !in 502..504) throw e
                 last = e
             } catch (e: kotlinx.coroutines.CancellationException) {
@@ -82,7 +67,6 @@ object ServerVideo {
         throw last ?: Exception("no answer")
     }
 
-    /** the videos the server keeps (#126), read once a minute: id -> its file's name ("<id>.mp4" or "<id>.webm") */
     @Volatile private var kept: Map<String, String> = emptyMap()
     @Volatile private var keptAt = 0L
     @Volatile private var keptBase = ""
@@ -102,11 +86,6 @@ object ServerVideo {
         return kept[id]
     }
 
-    /**
-     * Keeps [v] on the server (#126): the server saves it once, picture and sound in one file (H.264 up to
-     * [height] where it has it, else AV1, else VP9), and from then on every device plays that file. Waits until
-     * it's done; the error is the reason to show.
-     */
     suspend fun keep(v: Video, height: Int) {
         val b = base.ifEmpty { throw YtError("No server") }
         val s = streamFromServer(v.id)
@@ -154,12 +133,10 @@ object ServerVideo {
         }
     }
 
-    /** a server-kept file's address: one file with picture and sound, the way a downloaded video plays */
     fun isKept(url: String?) = url != null && url.startsWith(base) && url.contains("/api/p/yt/saved/file?")
 
     suspend fun stream(id: String): Stream {
         val s = streamFromServer(id)
-        // kept on the server (#126): that file, as long as the server still has it
         val f = (if (s.live) null else runCatching { keptFile(id) }.getOrNull()) ?: return s
         return s.copy(hls = "$base/api/p/yt/saved/file?id=$id", video = emptyList(), audio = emptyList(),
             client = if (f.endsWith(".webm")) "server-kept-webm" else "server-kept")
@@ -208,11 +185,6 @@ object ServerVideo {
         )
     }
 
-    /**
-     * For Apple's player, which plays HLS only: the stream with the server's HLS list of it
-     * (/api/p/hls, made from the same MP4 streams). A server without that list (older than
-     * the app) counts as failing, so the video comes from the device instead.
-     */
     suspend fun streamHls(id: String): Stream {
         val s = stream(id)
         if (s.live || s.client == "server-kept") return s
@@ -228,7 +200,6 @@ object ServerVideo {
         return s.copy(hls = url)
     }
 
-    /** the request headers Apple's player sends for [url]: the server's login on its own addresses */
     fun headersFor(url: String): Map<String, String>? = authFor(url)?.let { mapOf("Authorization" to it) }
 
     private fun serverError(code: Int) = when (code) {
@@ -239,20 +210,11 @@ object ServerVideo {
         else -> "The server answered HTTP $code"
     }
 
-    /**
-     * A caption track from the companion, which fetches it through WARP; Invidious' own
-     * /api/v1/captions asks YouTube from the server's address and comes back empty.
-     */
     private fun captions(b: String, url: String): String {
         val path = url.replace(Regex("^https?://[^/]+"), "")
         return b + if (path.startsWith("/api/v1/captions/")) "/companion$path" else path
     }
 
-    /**
-     * The address of [c] for the player when it is one of the server's, else null. The
-     * companion doesn't translate, so a translation comes from the server's own
-     * (/api/p/sub, the one the web uses).
-     */
     fun captionUrl(c: Caption, to: String?): String? {
         val b = base
         if (b.isEmpty() || !c.url.startsWith("$b/")) return null
@@ -261,15 +223,8 @@ object ServerVideo {
         return "$b/api/p/sub/$id.vtt?tl=$lang"
     }
 
-    /** a path on the server ("/api/...", or a full address of the server's own) as an address the app can open */
     private fun local(b: String, url: String) = b + url.replace(Regex("^https?://[^/]+"), "")
 
-    /**
-     * YouTube's address of a stream turned into the server's proxy for it, the link the web's
-     * DASH manifest has: /companion/videoplayback?<the same query>&host=<YouTube's host>. The
-     * companion fetches it through WARP, the address YouTube gave the stream to (a stream is
-     * locked to the address that asked for it).
-     */
     private fun proxied(b: String, url: String): String {
         if (url.startsWith("/")) return b + url
         val host = url.substringAfter("://").substringBefore('/')
@@ -283,7 +238,6 @@ object ServerVideo {
         return (a.toLongOrNull() ?: return null)..(z.toLongOrNull() ?: return null)
     }
 
-    /** the stream URL's xtags ("acont=original:lang=en-US", percent-encoded) as a map */
     private fun xtags(url: String): Map<String, String> =
         url.substringAfter("xtags=", "").substringBefore('&').replace("%3D", "=", true).replace("%3A", ":", true)
             .split(':').mapNotNull { p -> p.split('=', limit = 2).takeIf { it.size == 2 }?.let { it[0] to it[1] } }.toMap()
@@ -293,8 +247,6 @@ object ServerVideo {
         val type = f.at("type").str ?: return null
         val mime = type.substringBefore(';').trim()
         val size = f.at("size").str?.split('x')
-        // Invidious leaves out which language an audio stream is, so a dubbed video's 30-odd tracks
-        // came as one and the player picked any of them: the language is in the stream URL too
         val tags = if (mime.startsWith("audio")) xtags(url) else emptyMap()
         val lang = tags["lang"]
         val original = tags["acont"] == "original"

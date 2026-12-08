@@ -1,11 +1,3 @@
-// A faster "player" preprocess for the yt-dlp EJS solver (yt.solver.core.min.js), with the same result.
-// The solver parses the whole player (2-3 MB) into a syntax tree and prints it back, which takes most of a minute
-// in QuickJS, only to: drop the player's top-level statements that are plain expressions (not assignments), find
-// the function whose body calls x.set("alr","yes"), and append _result.n/_result.sig. Here a character scanner
-// finds the top-level statements; only the few it cannot classify, and those mentioning "alr"/"yes", go through
-// the parser; everything else is kept as the player's own text. The solver itself then runs on a small player of
-// just the candidates, and its _result lines are moved onto the full text.
-// thFastPre(player, jsc, meriyah) returns the preprocessed player, or null (the caller then uses jsc as is).
 var thFastPre = (function () {
   var KEEP = /^(?:var|let|const|function|class|async|if|for|while|do|try|switch|return|throw|break|continue|debugger|with|else|catch|finally)\b/;
   var REWORD = /(?:^|[^\w$.])(?:return|typeof|instanceof|in|of|new|delete|void|throw|case|do|else|yield|await)$/;
@@ -14,7 +6,7 @@ var thFastPre = (function () {
   var RE = /\/(?:[^\/\\\[\n]|\\.|\[(?:[^\]\\\n]|\\.)*\])+\/[a-z]*/y;
   var HINT = /["'`]alr["'`]\s*,\s*["'`]yes["'`]/;
 
-  function lead(s) { // s without leading spaces and comments
+  function lead(s) {
     var i = 0;
     for (;;) {
       while (i < s.length && /\s/.test(s[i])) i++;
@@ -23,7 +15,7 @@ var thFastPre = (function () {
       else return s.slice(i);
     }
   }
-  function assignment(t) { // t starts with an identifier or member chain followed by an assignment operator
+  function assignment(t) {
     var m = /^[A-Za-z_$][\w$]*/.exec(t); if (!m) return false;
     var i = m[0].length;
     for (;;) {
@@ -35,7 +27,6 @@ var thFastPre = (function () {
     return /^(?:=(?![=>])|(?:[-+*\/%&|^]|\*\*|<<|>>>?|&&|\|\||\?\?)=)/.test(t.slice(i, i + 5));
   }
 
-  // splits body (a function body's text) into top-level statements: [{s, nl}], each s ending with its own ";"
   function split(b) {
     var out = [], st = [], i = 0, n = b.length, seg = 0, nl = false, m;
     function end(at) { out.push({ s: b.slice(seg, at), nl: nl }); seg = at; nl = false; }
@@ -69,7 +60,7 @@ var thFastPre = (function () {
     if (st.length) return null;
     if (seg < n) end(n);
     return out;
-    function regexAt(p) { // a "/" where an expression starts: a regular expression, not a division
+    function regexAt(p) {
       var j = p - 1;
       while (j >= 0 && (b[j] === " " || b[j] === "\n" || b[j] === "\t" || b[j] === "\r")) j--;
       if (j < 0) return true;
@@ -79,7 +70,7 @@ var thFastPre = (function () {
       var k = j; while (k >= 0 && /[\w$]/.test(b[k])) k--;
       return REWORD.test(b.slice(Math.max(0, k), j + 1));
     }
-    function tpl(q) { // from inside a template literal: to after its closing backtick, or into a ${
+    function tpl(q) {
       TPL.lastIndex = q; TPL.exec(b); q = TPL.lastIndex;
       if (b[q] === "`") return q + 1;
       if (b[q] === "$") { st.push("T"); return q + 2; }
@@ -88,8 +79,6 @@ var thFastPre = (function () {
   }
 
   return function (player, jsc, meriyah) {
-    // the two shapes the solver knows: var _yt_player={};(function(g){...})(_yt_player) (the web players; their first
-    // statement, var window=this, goes) and (function(){...}).call(this) (the TV player)
     var web = true, head = /^\s*var\s+_yt_player\s*=\s*\{\}\s*;?\s*\(function\s*\(\s*g\s*\)\s*\{/.exec(player), tail = /\}\s*\)\s*\(\s*_yt_player\s*\)\s*;?\s*$/.exec(player);
     if (!head || !tail) { web = false; head = /^\s*\(function\s*\(\s*\)\s*\{/.exec(player); tail = /\}\s*\)\s*\.\s*call\s*\(\s*this\s*\)\s*;?\s*$/.exec(player); }
     if (!head || !tail) return null;
@@ -119,7 +108,6 @@ var thFastPre = (function () {
       ";\n_result.sig = " + ANY.replace("LIST", function () { return sl.join(", "); }) + ";\n})" + (web ? "(_yt_player)" : ".call(this)") + ";\n";
   };
 
-  // the solver's own: a statement (assignment, declaration or var) of a function whose body has x.set("alr","yes")
   function match(s, meriyah) {
     var ast; try { ast = meriyah.parse(s, { ranges: true }); } catch (e) { return null; }
     for (var k = 0; k < ast.body.length; k++) {
@@ -157,7 +145,6 @@ var URLFN = '({sig, n}) => { const url = (NAME)("https://youtube.com/watch?v=yt-
 var ANY = '((_input) => { const _results = new Set(); const errors = []; for (const _generator of [LIST]) { try { _results.add(_generator(_input)); } catch (e) { errors.push(e); } } ' +
   'if (!_results.size) { throw `no solutions: ${errors.join(", ")}`; } if (_results.size !== 1) { throw `invalid solutions: ${[..._results].map(x => JSON.stringify(x)).join(", ")}`; } ' +
   'return _results.values().next().value; })';
-// jsc with the fast preprocess first; the solver's own whenever the fast one gives nothing or cannot solve an n
 if (typeof jsc === "function" && !jsc.thFast) jsc = (function (full) {
   function fast(input) {
     if (!input || input.type !== "player") return null;

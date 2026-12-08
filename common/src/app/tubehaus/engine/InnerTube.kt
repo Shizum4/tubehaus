@@ -9,29 +9,12 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlin.concurrent.Volatile
 
-/**
- * InnerTube is the JSON API YouTube's own apps talk to. Each request names a "client"
- * (the web site, a TV, the Vision Pro app...) and YouTube answers in that client's format.
- *
- * - Lists (search, related videos, channels, playlists, comments) come from the WEB client.
- * - Video streams come from clients whose player response carries plain, ready-to-play URLs
- *   with no PO token and no JavaScript challenge: VISIONOS first (whole video), ANDROID_VR as
- *   a last resort (YouTube cuts its streams off about a minute in).
- *   (Checked October 2026. Client versions drift; when YouTube stops answering one, the
- *   versions here are the first thing to update.)
- *
- * Every request carries a visitor identity ("visitorData", what a browser keeps in a cookie).
- * Without one YouTube answers most player requests with "Sign in to confirm you're not a bot",
- * even from a home connection. Its bot wall is tied to the visitor, so when every client is
- * walled the identity is replaced once and the request retried.
- */
 data class Client(
     val name: String,
     val version: String,
     val id: Int,
     val userAgent: String,
     val extra: Map<String, Any> = emptyMap(),
-    /** the site it belongs to: YouTube Music answers on its own (music.youtube.com) */
     val host: String = "www.youtube.com",
 )
 
@@ -50,63 +33,40 @@ object Clients {
         "com.google.android.apps.youtube.vr.oculus/1.65.10 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip",
         mapOf("deviceMake" to "Oculus", "deviceModel" to "Quest 3", "androidSdkVersion" to 32, "osName" to "Android", "osVersion" to "12L"),
     )
-    /**
-     * YouTube Studio's iPhone app: plain links like [VISIONOS], H.264 and AAC only (up to 1080p), whole videos.
-     * After VISIONOS when it can't play a video, before ANDROID_VR (cut off a minute in). Added in yt-dlp 2026-11
-     */
     val IOS_PRODUCER = Client(
         "IOS_PRODUCER", "0.147.945", 92,
         "com.google.ios.youtubeproducer/0.147.945 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)",
         mapOf("deviceMake" to "Apple", "deviceModel" to "iPhone16,2", "osName" to "iPhone", "osVersion" to "18.3.2.22D82"),
     )
-    /** YouTube Music's web site: albums and artists (its songs and charts are Premium-only in some countries) */
     val MUSIC = Client(
         "WEB_REMIX", "1.20261104.00.00", 67,
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.0.0 Safari/537.36",
         host = "music.youtube.com",
     )
-    /**
-     * YouTube Music's Android app: the only client its lyrics come with times for (the web site gets
-     * the same lyrics as plain text). Asked for lyrics only, never for a video. No sign-in: lyrics
-     * come to signed-out requests in the countries where YouTube Music is free (not from Korea)
-     */
     val MUSIC_ANDROID = Client(
         "ANDROID_MUSIC", "7.21.50", 21,
         "com.google.android.apps.youtube.music/7.21.50 (Linux; U; Android 14) gzip",
         mapOf("osName" to "Android", "osVersion" to "14", "androidSdkVersion" to 34),
         host = "music.youtube.com",
     )
-    /**
-     * A Samsung TV's YouTube: its links come locked (signature and n, solved by [Cipher]), but it
-     * still serves what the others call "not available" (videos made for kids, some labels)
-     */
     val TV = Client(
         "TVHTML5", "5.20260707", 7,
         "Mozilla/5.0 (SMART-TV; Linux; Tizen 2.4.0) AppleWebKit/538.1 (KHTML, like Gecko) Version/2.4.0 TV Safari/538.1",
         mapOf("osName" to "Tizen", "osVersion" to "2.4.0", "deviceMake" to "Samsung", "deviceModel" to "SmartTV"),
     )
-    /**
-     * YouTube Kids for Android: it serves only what YouTube Kids allows, but those with plain links
-     * (no signature to solve, no start ad to wait out), up to 2160p. The first try for what the others
-     * call "not available" (videos made for kids), before [TV]; the only one where there is no solver
-     */
     val KIDS = Client(
         "ANDROID_KIDS", "7.36.1", 18,
         "com.google.android.apps.youtube.kids/7.36.1 (Linux; U; Android 11) gzip",
         mapOf("androidSdkVersion" to 30, "osName" to "Android", "osVersion" to "11"),
     )
-    /** YouTube's web player through [Sabr]: never called on InnerTube from here, the name marks streams it played */
     val WEB_SABR = Client("WEB_SABR", "2.20261119.01.00", 1, "")
-    /** in the order the player tries them; replaced by the list on GitHub when there is a newer one (Remote) */
     @Volatile var PLAYERS = listOf(VISIONOS, IOS_PRODUCER, ANDROID_VR)
 }
 
 object InnerTube {
-    /** interface language and content region of the requests; set from the app settings */
     @Volatile var hl = "en"
     @Volatile var gl = "US"
 
-    /** where the visitor identity is kept between starts; set by the app */
     @Volatile var identityFile: okio.Path? = null
     @Volatile private var visitorData: String? = null
     private val visitorLock = Mutex()
@@ -117,7 +77,6 @@ object InnerTube {
 
     private fun now() = Sys.nowMs() / 1000
 
-    /** The visitor identity in use: the saved one while it is under a week old, else a new one. */
     suspend fun visitor(): String? {
         visitorData?.let { return it }
         return visitorLock.withLock {
@@ -145,7 +104,6 @@ object InnerTube {
         d.at("responseContext.visitorData").str?.takeIf { it.isNotBlank() }?.also(::save)
     } catch (e: Exception) { null }
 
-    /** Replaces a walled visitor identity. At most twice in six hours, so a walled network can't loop. */
     suspend fun reroll(): Boolean = visitorLock.withLock {
         val t = now()
         rerolls.removeAll { t - it >= REROLL_WINDOW }
@@ -195,8 +153,6 @@ object InnerTube {
             }
         }
         val headers = headers(client, visitor)
-        // an answer now and then arrives cut off (unreadable JSON): asked once more, then an error the callers
-        // handle (the player tries its next client) instead of the parser's message on the screen
         for (attempt in 0..1) {
             val text = try {
                 Backoff.retry { Net.post("https://${client.host}/youtubei/v1/$endpoint?prettyPrint=false", payload.toString(), headers) }
@@ -205,8 +161,6 @@ object InnerTube {
             } catch (e: okio.IOException) {
                 throw YtError("No connection to YouTube", YtError.Kind.NETWORK)
             }
-            // YouTube's answers run to hundreds of kilobytes: read them off the main thread, or a slow TV box
-            // freezes on every page (and Android closes the app as not responding)
             try {
                 return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { parse(text) }
             } catch (e: kotlinx.serialization.SerializationException) {

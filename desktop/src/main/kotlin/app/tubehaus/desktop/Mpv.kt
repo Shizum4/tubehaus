@@ -8,11 +8,6 @@ import com.sun.jna.Pointer
 import com.sun.jna.ptr.DoubleByReference
 import com.sun.jna.ptr.PointerByReference
 
-/**
- * The few libmpv functions the player needs (libmpv-2.dll): the client API (client.h) and the
- * render API (render.h), which hands each video frame to the app instead of opening a window.
- * Handles are opaque pointers, strings are UTF-8.
- */
 @Suppress("FunctionName")
 interface LibMpv : Library {
     fun mpv_create(): Pointer?
@@ -33,7 +28,6 @@ interface LibMpv : Library {
     fun mpv_render_context_render(ctx: Pointer, params: Pointer): Int
     fun mpv_render_context_free(ctx: Pointer)
 
-    /** called on one of mpv's threads when a new frame is due; must not call back into mpv */
     fun interface UpdateCallback : Callback {
         fun invoke(data: Pointer?)
     }
@@ -46,7 +40,6 @@ interface LibMpv : Library {
         const val END_FILE_REASON_EOF = 0
         const val END_FILE_REASON_ERROR = 4
 
-        // render.h
         const val RENDER_PARAM_INVALID = 0
         const val RENDER_PARAM_API_TYPE = 1
         const val RENDER_PARAM_SW_SIZE = 17
@@ -55,10 +48,6 @@ interface LibMpv : Library {
         const val RENDER_PARAM_SW_POINTER = 20
         const val RENDER_UPDATE_FRAME = 1L
 
-        /**
-         * libmpv-2.dll next to the app on Windows; on Linux the system's libmpv (libmpv.so.2), else the one the app
-         * downloaded (MpvDownload); on macOS the one inside the app, else Homebrew's (libmpv.2.dylib)
-         */
         fun load(): LibMpv? {
             for (name in listOfNotNull("mpv-2", "mpv", "libmpv.so.2", "libmpv.so.1", "libmpv.2.dylib", MpvDownload.lib?.absolutePath)) {
                 try {
@@ -72,23 +61,16 @@ interface LibMpv : Library {
 
         private var firstError: String? = null
 
-        /** libmpv was found but mpv_create gave nothing back */
         @Volatile var wontStart = false
 
         private interface CLib : Library { fun setlocale(category: Int, locale: String?): Pointer? }
 
-        /**
-         * libmpv only starts with C's number format (it refuses with "Non-C locale detected"), and
-         * Java switches the process to the system's (en_US.UTF-8, de_DE...) when it starts. Only
-         * numbers change: LC_NUMERIC is 1 in glibc, 4 on macOS. Windows' mpv doesn't check.
-         */
         fun cNumbers() {
             val os = System.getProperty("os.name")
             if (os.startsWith("Windows")) return
             runCatching { Native.load("c", CLib::class.java).setlocale(if (os.startsWith("Mac")) 4 else 1, "C") }
         }
 
-        /** libmpv-2.dll is there but Windows wouldn't load it: one of the DLLs it needs is missing */
         private val dllPresent: Boolean get() =
             System.getProperty("jna.library.path")?.split(java.io.File.pathSeparator)?.any { java.io.File(it, "libmpv-2.dll").exists() } == true
 
@@ -98,7 +80,6 @@ interface LibMpv : Library {
                 os.startsWith("Windows") && dllPresent ->
                     "mpv couldn't start (" + (firstError ?: "unknown error") + "). Updating your graphics driver usually fixes this."
                 os.startsWith("Windows") -> "mpv is missing: put libmpv-2.dll next to TubeHaus"
-                // Homebrew stopped making ready-made packages for Intel Macs (it then builds llvm and rust from source); MacPorts still has them
                 os.startsWith("Mac") && System.getProperty("os.arch") != "aarch64" ->
                     "mpv is missing: install it with MacPorts (sudo port install mpv) or Homebrew (brew install mpv), then open TubeHaus again"
                 os.startsWith("Mac") -> "mpv is missing: install it with Homebrew (brew install mpv), then open TubeHaus again"
@@ -108,7 +89,6 @@ interface LibMpv : Library {
             }
         }
 
-        /** a mpv_render_param array ({int type; void *data} each, ended by INVALID); the caller keeps the data alive */
         fun params(vararg p: Pair<Int, Pointer?>): Memory {
             val m = Memory(16L * (p.size + 1))
             m.clear()

@@ -1,6 +1,5 @@
 package app.tubehaus.engine
 
-/** a check of the SABR way alone (developer builds): the video, a range at the start and in the middle of a video and an audio format, a caption */
 suspend fun sabrCheck(id: String, log: (String) -> Unit) {
     val t = System.currentTimeMillis()
     val s = try { YouTube.sabr(id) } catch (e: Exception) { log("sabr-check failed: $e"); return }

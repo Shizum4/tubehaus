@@ -3,22 +3,17 @@ package app.tubehaus.engine
 import kotlin.math.abs
 import kotlin.math.roundToLong
 
-// Text helpers in plain Kotlin, so the shared code runs on iOS too (no String.format, no java.net).
 
-/** 7 → "07" */
 fun pad2(n: Long): String = n.toString().padStart(2, '0')
 fun pad2(n: Int): String = pad2(n.toLong())
 
-/** one decimal place: 1.25 → "1.3", 3.0 → "3.0" */
 fun oneDecimal(x: Double): String {
     val t = (abs(x) * 10).roundToLong()
     return (if (x < 0 && t != 0L) "-" else "") + "${t / 10}.${t % 10}"
 }
 
-/** bytes as lowercase hex */
 fun ByteArray.hex(): String = joinToString("") { (it.toInt() and 0xff).toString(16).padStart(2, '0') }
 
-/** application/x-www-form-urlencoded, as java.net.URLEncoder does it */
 fun urlEncode(s: String): String = buildString {
     for (b in s.encodeToByteArray()) {
         val c = (b.toInt() and 0xff)
@@ -30,7 +25,6 @@ fun urlEncode(s: String): String = buildString {
     }
 }
 
-/** the reverse: %xx and + decoded as UTF-8 */
 fun urlDecode(s: String): String {
     val out = ArrayList<Byte>(s.length)
     var i = 0

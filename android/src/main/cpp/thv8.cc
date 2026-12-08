@@ -1,6 +1,3 @@
-// V8 for the app's SABR engine (app.tubehaus.android.V8Runtime): one isolate and context per runtime, every call
-// on the runtime's one thread. Host functions: __h(name, ...args) calls V8Runtime.call, __ha(name, ...args) returns
-// a promise that V8Runtime settles later (settle). Values: string, number, boolean, null, Uint8Array <-> byte[].
 #include <jni.h>
 #include <libplatform/libplatform.h>
 #include <v8.h>
@@ -24,7 +21,7 @@ struct Engine {
   v8::Isolate* iso = nullptr;
   v8::ArrayBuffer::Allocator* alloc = nullptr;
   v8::Global<v8::Context> ctx;
-  jobject host = nullptr;  // the V8Runtime (global ref)
+  jobject host = nullptr;
   std::map<int, v8::Global<v8::Promise::Resolver>> pending;
   int next = 1;
 };
@@ -41,7 +38,6 @@ std::string str(v8::Isolate* iso, v8::Local<v8::Value> v) {
 }
 
 jstring jstr(JNIEnv* e, const std::string& s) {
-  // Java's NewStringUTF wants modified UTF-8; go through UTF-16 for anything outside the BMP
   std::u16string w;
   for (size_t i = 0; i < s.size();) {
     unsigned char c = s[i];
@@ -118,7 +114,6 @@ Engine* engineOf(const v8::FunctionCallbackInfo<v8::Value>& info) {
   return static_cast<Engine*>(info.Data().As<v8::External>()->Value());
 }
 
-// a Java exception from a host function becomes a JavaScript one
 bool rethrow(JNIEnv* e, v8::Isolate* iso) {
   if (!e->ExceptionCheck()) return false;
   jthrowable t = e->ExceptionOccurred();
@@ -158,7 +153,6 @@ void hostAsync(const v8::FunctionCallbackInfo<v8::Value>& info) {
 }
 
 void settledCb(const v8::FunctionCallbackInfo<v8::Value>& info) {
-  // __settled(id, error or undefined): a promise the app waits on (V8Runtime.await) has settled
   Engine* g = engineOf(info);
   JNIEnv* e = env();
   e->PushLocalFrame(16);
@@ -179,7 +173,7 @@ std::string describe(v8::Isolate* iso, v8::TryCatch& tc) {
   return m;
 }
 
-}  // namespace
+}
 
 extern "C" {
 
@@ -275,4 +269,4 @@ JNIEXPORT void JNICALL Java_app_tubehaus_android_V8Runtime_destroy(JNIEnv* e, jo
   delete g;
 }
 
-}  // extern "C"
+}

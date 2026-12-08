@@ -36,7 +36,6 @@ import app.tubehaus.data.DayStats
 import app.tubehaus.data.WatchStats
 import app.tubehaus.engine.Sys
 
-// ------------------------------------------------------------------ days as "2026-11-07"
 
 private fun daysFromCivil(y0: Int, m: Int, d: Int): Long {
     val y = if (m <= 2) y0 - 1 else y0
@@ -60,7 +59,6 @@ private fun civil(z0: Long): Triple<Int, Int, Int> {
     return Triple(y, m, d)
 }
 
-/** the day [n] days before [day] */
 fun dayBefore(day: String, n: Int): String {
     val p = day.split('-').mapNotNull { it.toIntOrNull() }
     if (p.size != 3) return day
@@ -68,7 +66,6 @@ fun dayBefore(day: String, n: Int): String {
     return "$y-${m.toString().padStart(2, '0')}-${d.toString().padStart(2, '0')}"
 }
 
-/** 0 Monday ... 6 Sunday */
 private fun weekday(day: String): Int {
     val p = day.split('-').mapNotNull { it.toIntOrNull() }
     if (p.size != 3) return 0
@@ -80,7 +77,6 @@ private val MONTHS = listOf("January", "February", "March", "April", "May", "Jun
 
 private fun DayStats.total() = video + music
 
-/** one month added up, for the recap */
 class MonthSum(val month: String, val video: Long, val music: Long, val started: Int, val days: Int,
                val topChannels: List<Pair<String, Long>>, val topArtists: List<Pair<String, Long>>)
 
@@ -100,7 +96,6 @@ fun monthName(m: String): String {
 
 private fun hm(sec: Long) = minutesText(sec / 60)
 
-/** Settings → Wellbeing → Watch time: today, the last two weeks, who you watched, month by month. */
 @Composable
 fun StatsScreen(app: AppState) {
     val st by app.store.stats.state.collectAsState()
@@ -131,8 +126,6 @@ fun StatsScreen(app: AppState) {
                             Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.Bottom, horizontalAlignment = Alignment.CenterHorizontally) {
                                 val m = (d?.music ?: 0).toFloat() / max
                                 val v = (d?.video ?: 0).toFloat() / max
-                                // the bar stands on the bottom line (the room left over was put under it, so the bars hung
-                                // from the top); a minute or two still shows as a short stub
                                 val total = (m + v).coerceIn(0f, 1f)
                                 if (total > 0f) Column(
                                     Modifier.fillMaxWidth().fillMaxHeight(total).heightIn(min = 4.dp)

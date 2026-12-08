@@ -1,10 +1,5 @@
 package app.tubehaus.engine
 
-/**
- * YouTube's storyboards: sheets of small pictures of a video, one every few seconds, that the
- * seek bar shows while you drag it. The spec is "base url|level|level...", each level
- * "width#height#count#columns#rows#interval ms#name#signature"; the last level has the largest pictures.
- */
 class Storyboard private constructor(
     private val base: String,
     private val level: Int,
@@ -17,7 +12,6 @@ class Storyboard private constructor(
     private val name: String,
     private val sigh: String,
 ) {
-    /** one picture: the sheet it is on and its column and row there */
     data class Frame(val url: String, val col: Int, val row: Int)
 
     fun frame(ms: Long, durationMs: Long): Frame {

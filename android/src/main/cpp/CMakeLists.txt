@@ -1,4 +1,3 @@
-# libthv8.so: the app's JNI bridge linked against a small static V8 (v8-build branch's CI: libv8_monolith.a + include)
 cmake_minimum_required(VERSION 3.22)
 project(thv8 CXX)
 set(CMAKE_CXX_STANDARD 20)

@@ -76,20 +76,13 @@ import app.tubehaus.engine.YouTube
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
-/** tabs whose items are listed one per row (playlists and the like) rather than as video cards */
 private val ROW_TABS = setOf("playlists", "courses", "releases", "podcasts", "search")
 
-/**
- * A channel as on YouTube: banner, name, the start of the description ("...more" opens the rest),
- * its links, then the tabs the channel has (Home, Videos, Shorts, Live, Courses, Playlists, Posts)
- * and a search inside the channel.
- */
 @Composable
 fun ChannelScreen(app: AppState, id: String, name: String) {
     if (!app.kidsAllow(id)) { KidsBlocked(app); return }
     val phone = LocalCompact.current
     var head by remember { mutableStateOf<ChannelPage?>(null) }
-    // the open tab's params; null is the channel's first tab (Home)
     var tab by remember { mutableStateOf<String?>(null) }
     var searching by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf<String?>(null) }
@@ -105,7 +98,6 @@ fun ChannelScreen(app: AppState, id: String, name: String) {
         tab == null -> head?.tabs?.firstOrNull()?.kind ?: "featured"
         else -> tabs.firstOrNull { it.params == tab }?.kind ?: "videos"
     }
-    // the first tab is always asked for as null, so the page that fills the header is the Home one
     fun pick(t: ChannelTab) {
         tab = if (t == head?.tabs?.firstOrNull()) null else t.params
         query = null; searching = false
@@ -188,7 +180,6 @@ fun ChannelScreen(app: AppState, id: String, name: String) {
 
 private fun channelLink(id: String, handle: String) = "https://www.youtube.com/" + (handle.takeIf { it.startsWith("@") } ?: "channel/$id")
 
-/** banner, avatar, name, numbers, "...more", the link line, Subscribe and Share */
 @Composable
 private fun ChannelHeader(app: AppState, id: String, name: String, h: ChannelPage?, onAbout: () -> Unit) {
     val calm = app.store.settings.value.calm
@@ -213,7 +204,6 @@ private fun ChannelHeader(app: AppState, id: String, name: String, h: ChannelPag
                     color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         }
-        // the first line of the description and "...more", which opens everything about the channel
         val first = h?.description?.lineSequence()?.map { it.trim() }?.firstOrNull { it.isNotEmpty() } ?: ""
         if (h != null && (first.isNotEmpty() || h.aboutToken != null)) Row(
             Modifier.fillMaxWidth().padding(horizontal = 8.dp).tvClickable { onAbout() }.padding(horizontal = 8.dp, vertical = 6.dp),
@@ -223,7 +213,6 @@ private fun ChannelHeader(app: AppState, id: String, name: String, h: ChannelPag
                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
             Text((if (first.isNotEmpty()) " " else "") + tr("...more"), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
         }
-        // "jeongmilssaem.com and 4 more links", which opens the same panel
         if (h != null && h.linkText.isNotEmpty()) Row(
             Modifier.fillMaxWidth().padding(horizontal = 8.dp).tvClickable { onAbout() }.padding(horizontal = 8.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -265,7 +254,6 @@ private fun ChannelHeader(app: AppState, id: String, name: String, h: ChannelPag
     }
 }
 
-/** loads the next page when the end of [state]'s list comes into view */
 @Composable
 private fun <T> MoreAtEnd(state: LazyListState, pager: Pager<T>) {
     LaunchedEffect(state, pager.items.size) {
@@ -275,7 +263,6 @@ private fun <T> MoreAtEnd(state: LazyListState, pager: Pager<T>) {
     }
 }
 
-/** The Home tab: the featured video, then the channel's rows ("Videos", "Popular", its playlists...). */
 @Composable
 private fun ChannelHome(app: AppState, id: String, tab: String?, load: suspend () -> ChannelPage, header: @Composable () -> Unit, openTab: (String) -> Unit) {
     var page by remember { mutableStateOf<ChannelPage?>(null) }
@@ -319,7 +306,6 @@ private fun FeaturedVideo(app: AppState, v: Video, text: String) {
     }
 }
 
-/** one row of the Home tab: its title ("Play all" for a playlist), then its items side by side */
 @Composable
 private fun ShelfRow(app: AppState, s: Shelf, openTab: (String) -> Unit) {
     val videos = s.items.filterIsInstance<Video>()
@@ -343,7 +329,6 @@ private fun ShelfRow(app: AppState, s: Shelf, openTab: (String) -> Unit) {
     }
 }
 
-/** a small card in a row: a video, a short (tall), a playlist or a channel */
 @Composable
 private fun Tile(app: AppState, item: Item, queue: List<Video>) {
     val calm = app.store.settings.value.calm
@@ -387,7 +372,6 @@ private fun Tile(app: AppState, item: Item, queue: List<Video>) {
     }
 }
 
-/** The Posts tab: what the channel wrote, with its pictures, polls and shared videos. */
 @Composable
 private fun ChannelPosts(app: AppState, id: String, tab: String?, load: suspend () -> ChannelPage, header: @Composable () -> Unit) {
     val scope = rememberCoroutineScope()
@@ -396,7 +380,6 @@ private fun ChannelPosts(app: AppState, id: String, tab: String?, load: suspend 
     MoreAtEnd(state, pager)
     LazyColumn(Modifier.fillMaxSize(), state) {
         item { header() }
-        // each post once: a pinned post comes back in the next page, and two equal keys close the app
         items(pager.items.distinctBy { it.id }, key = { it.id }) { p -> Narrow { PostCard(app, p) } }
         if (pager.loading) item { Busy() }
         if (pager.items.isEmpty() && !pager.loading && pager.started) item {
@@ -451,10 +434,6 @@ private fun PostCard(app: AppState, p: Post) {
     }
 }
 
-/**
- * What "...more" on a channel opens, as on YouTube: the whole description (its links work), the
- * channel's links, then its address, country, joined date, views, subscribers and videos, and Share.
- */
 @Composable
 private fun ChannelAboutSheet(app: AppState, h: ChannelPage, onClose: () -> Unit) {
     var info by remember { mutableStateOf<ChannelAbout?>(null) }
@@ -524,7 +503,6 @@ private fun InfoRow(icon: ImageVector, text: String, onClick: (() -> Unit)? = nu
     }
 }
 
-/** A playlist: Play all, Shuffle, keep a copy, share. */
 @Composable
 fun PlaylistScreen(app: AppState, id: String, title: String) {
     var head by remember { mutableStateOf<PlaylistPage?>(null) }
@@ -550,7 +528,6 @@ fun PlaylistScreen(app: AppState, id: String, title: String) {
                 panel = panel,
             ) {
                     PillButton(tr("Save to library"), Sym.LibraryAdd.outline, height = 36.dp, enabled = videos.isNotEmpty()) {
-                        // keep a copy on this device (the playlist on YouTube may change or vanish)
                         val pid = app.store.newPlaylist(head?.title ?: title, null)
                         app.store.lib.update { l ->
                             val pl = l.playlists[pid] ?: return@update l

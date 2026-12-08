@@ -1,5 +1,3 @@
-# TubeHaus as a .flatpak file (packaging/flatpak): libmpv inside, so nothing to install on the system.
-# Runs when the Flatpak files change and for each app release, which gets the file attached.
 name: Flatpak
 
 on:
@@ -48,8 +46,6 @@ jobs:
           name: app
       - name: Put the app next to the manifest
         run: mkdir -p packaging/flatpak/app && tar -C packaging/flatpak/app -xf app.tar && ls packaging/flatpak/app
-      # flatpak-builder run directly, the SDK installed for this user next to the build: the action's
-      # update of the image's own SDK failed with "Invalid cross-device link" (2026-11-15)
       - name: Build the Flatpak
         run: |
           flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo

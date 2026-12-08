@@ -3,34 +3,20 @@ package app.tubehaus.engine
 import kotlinx.serialization.json.JsonPrimitive
 import kotlin.concurrent.Volatile
 
-/**
- * The app's one look outside YouTube, at most once a day and only when the setting is on:
- * GitHub, for two public files. Nothing about the user is sent.
- *
- * - clients.json: the InnerTube clients the player asks for streams. YouTube breaks clients
- *   by retiring their versions; with the list fetched here a fix reaches installed apps
- *   without a new release. The last good list is kept, and the built-in one is the fallback.
- * - the releases list: whether a newer version of this app is out.
- */
 object Remote {
     private const val CLIENTS_URL = "https://raw.githubusercontent.com/biolend83/tubehaus/android-app/clients.json"
     private const val RELEASES_URL = "https://api.github.com/repos/biolend83/tubehaus/releases?per_page=30"
-    /** the daily engine check sends its CI token: without one GitHub allows 60 requests an hour per address,
-     *  and WARP's shared addresses run out of them */
     var githubToken: String? = null
     private fun ghHeaders() = mapOf("Accept" to "application/vnd.github+json") +
         (githubToken?.let { mapOf("Authorization" to "Bearer $it") } ?: emptyMap())
     const val DAY = 86_400_000L
 
-    /** where the last good client list is kept; set by the app */
     @Volatile var clientsFile: okio.Path? = null
 
-    /** the list saved by an earlier check, if any; called once at start */
     fun restoreClients() {
         runCatching { clientsFile?.readTextOrNull()?.let(::clients) }?.getOrNull()?.let { Clients.PLAYERS = it }
     }
 
-    /** fetches the client list; keeps the current one when the file is missing or doesn't make sense */
     suspend fun refreshClients() {
         val text = runCatching { Net.get(CLIENTS_URL) }.getOrNull() ?: return
         val list = runCatching { clients(text) }.getOrNull() ?: return
@@ -38,10 +24,6 @@ object Remote {
         runCatching { clientsFile?.writeText(text) }
     }
 
-    /**
-     * {"players": [{"name": "VISIONOS", "version": "1.02", "id": 101, "userAgent": "...",
-     *               "extra": {"deviceMake": "Apple", ...}}, ...]}  (in the order they are tried)
-     */
     private fun clients(text: String): List<Client>? {
         val list = parse(text).at("players").arr.mapNotNull { p ->
             Client(
@@ -58,12 +40,10 @@ object Remote {
         return list.takeIf { it.isNotEmpty() }
     }
 
-    /** [notes]: its "What's new" lines (see [whatsNew]) */
     data class Release(val version: String, val page: String, val download: String?, val notes: List<String> = emptyList())
 
     const val HIKARI_RELEASES = "https://github.com/Shizum4/hikari-updates/releases"
 
-    /** Read the signed APK manifest from GitHub, with the configured PC as a fallback. */
     suspend fun hikariRelease(current: String, server: String, includeCurrent: Boolean = false): Release? {
         val pcOrigin = Regex("""^https?://(?:\[[^]]+]|[^/:?#]+)""").find(server)?.value
         val github = "$HIKARI_RELEASES/latest/download/"
@@ -92,10 +72,8 @@ object Remote {
         return null
     }
 
-    /** one version's "What's new" lines */
     data class Notes(val version: String, val lines: List<String>)
 
-    /** the releases of [tag]'s line on GitHub, newest first, with what each one changed; null when GitHub can't be reached */
     suspend fun releaseNotes(tag: String = "app-v"): List<Notes>? {
         val text = runCatching { Net.get(RELEASES_URL, ghHeaders()) }.getOrNull() ?: return null
         val list = runCatching { parse(text).arr }.getOrNull() ?: return null
@@ -105,11 +83,6 @@ object Remote {
             .sortedByDescending { version(it.version) }
     }
 
-    /**
-     * The "### What's new" part of a release's notes, a line each: "- " for a point, "  - " for
-     * one under it, plain for a line between them. Links keep their text, code marks and
-     * *italics* go; **bold** stays marked for the app to show.
-     */
     fun whatsNew(body: String): List<String> {
         val lines = body.replace("\r", "").lines()
         val start = lines.indexOfFirst { it.trimStart().startsWith("#") && it.contains("What's new", ignoreCase = true) }
@@ -125,7 +98,6 @@ object Remote {
             when {
                 point && indent >= 2 -> out += "  - $text"
                 point -> out += "- $text"
-                // a line carried on from the point above
                 indent >= 2 && out.isNotEmpty() -> out[out.lastIndex] = out.last() + " " + text
                 else -> out += text
             }
@@ -139,19 +111,11 @@ object Remote {
             .replace("**", "\u0001").replace("*", "").replace("\u0001", "**")
             .replace("> [!", "[!").trim()
 
-    /** whether version [a] comes after [b] ("0.5.10" after "0.5.9") */
     fun newer(a: String, b: String) = version(a) > version(b)
 
-    /**
-     * The newest release for this app newer than [current], or null. [tag] is the release
-     * line: "app-v", one release per version with every platform's file (apps up to 0.3.6
-     * looked for "desktop-v" on the desktop); [asset] picks the file to offer (".apk", ".msi",
-     * ".dmg"), and without one the release page is offered.
-     */
     suspend fun newerRelease(tag: String, current: String, asset: String?): Release? =
         newerReleaseWhere(tag, current, asset?.let { a -> { name: String -> name.endsWith(a) } })
 
-    /** the same, with [pick] choosing the file by its name */
     suspend fun newerReleaseWhere(tag: String, current: String, pick: ((String) -> Boolean)?): Release? {
         val text = runCatching { Net.get(RELEASES_URL, ghHeaders()) }.getOrNull() ?: return null
         val best = runCatching { parse(text).arr }.getOrNull().orEmpty()
@@ -164,7 +128,6 @@ object Remote {
         return Release(v, best.at("html_url").str ?: "https://github.com/biolend83/tubehaus/releases", file, whatsNew(best.at("body").str ?: ""))
     }
 
-    /** "0.3.10" → comparable, so 0.3.10 sorts after 0.3.9 */
     private fun version(v: String): Long =
         v.split('.').take(3).map { it.takeWhile(Char::isDigit).toLongOrNull() ?: 0 }
             .let { p -> (p.getOrElse(0) { 0 } shl 32) + (p.getOrElse(1) { 0 } shl 16) + p.getOrElse(2) { 0 } }

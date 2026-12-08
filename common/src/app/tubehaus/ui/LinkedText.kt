@@ -14,12 +14,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import app.tubehaus.engine.TextLink
 import app.tubehaus.engine.secondsOf
 
-// Only plain patterns: no lookbehind and no \p{..} classes, which the iPad's Kotlin (Kotlin/Native) may not take
-// (a pattern it can't read throws the first time this file is used, and "...more" closed the app).
 private val URL = Regex("""(https?://|www\.)[^\s<>"]+""")
 private val TIME = Regex("""(\d{1,2}:)?\d{1,2}:\d{2}""")
 
-/** #tags: a # not right after a letter, a digit, # or &, then letters, digits and _ (any script) */
 private fun tags(text: String): List<IntRange> {
     val out = ArrayList<IntRange>()
     var i = text.indexOf('#')
@@ -33,18 +30,12 @@ private fun tags(text: String): List<IntRange> {
     return out
 }
 
-/** 1:23 or 1:02:03, not part of a longer number like a date or a time of day with seconds */
 private fun times(text: String): List<MatchResult> = TIME.findAll(text).filter { m ->
     val before = text.getOrNull(m.range.first - 1)
     val after = text.getOrNull(m.range.last + 1)
     (before == null || !(before.isDigit() || before == ':' || before == '.')) && (after == null || !(after.isDigit() || after == ':'))
 }.toList()
 
-/**
- * Text with its links in the link colour, as in YouTube's descriptions and posts: addresses open
- * ([AppState.openLink]), #tags search, and with [onTime] a time like 3:25 jumps there in the video.
- * [links] are the links YouTube marked itself; addresses and tags written in the text are found here.
- */
 @Composable
 fun LinkedText(
     text: String,
@@ -80,10 +71,6 @@ fun LinkedText(
     Text(s, modifier, style = style, maxLines = maxLines, overflow = TextOverflow.Ellipsis, onTextLayout = onTextLayout)
 }
 
-/**
- * Text in a bottom sheet that can be selected and copied. Not on the iPad: there, selection
- * inside a sheet closes the app (Compose on iOS), so the text is plain.
- */
 @Composable
 fun SelectableInSheet(app: AppState, content: @Composable () -> Unit) {
     if (app.platform.name == "ios") content()

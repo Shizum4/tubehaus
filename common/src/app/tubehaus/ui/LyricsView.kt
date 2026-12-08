@@ -50,18 +50,7 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
-/*
- * Timed lyrics as the music apps draw them (Apple Music's, and Flow's, which the ideas here follow):
- *  - the sung line sits a little above the middle; when the next one starts, the lines move up one
- *    after another, each a moment after the one above, so the list ripples instead of jumping;
- *  - the sung line fills with colour from the left as it is sung (word times are guessed from the
- *    line's length, as neither source gives them), the rest of it dim;
- *  - a long pause in the singing (the intro, an instrumental) shows three dots that fill and breathe;
- *  - dragged, the list moves under the finger and stays a few seconds before it glides back;
- *    a tap on a line plays from there.
- */
 
-/** one row: a line, or a pause (gap) that lasts until [end] */
 private class Row(val ms: Long, val end: Long, val text: String, val gap: Boolean)
 
 private const val LEAD_MS = 250L
@@ -70,13 +59,10 @@ private fun rowsOf(lines: List<Lyrics.Line>): List<Row> {
     val out = ArrayList<Row>()
     val sung = lines.filter { it.text.isNotBlank() && it.text.any { c -> c != '♪' && !c.isWhitespace() } }
     if (sung.isEmpty()) return out
-    // a pause is any stretch of 4 seconds or more without a sung line starting: the intro, a "♪" line,
-    // a blank line, or a long wait after a short line
     if (sung.first().ms > 4000) out += Row(0, sung.first().ms, "", true)
     for ((i, l) in sung.withIndex()) {
         val next = sung.getOrNull(i + 1)?.ms
         val wordsEnd = l.ms + l.text.length * 260L + 900
-        // a "♪" or blank line between two sung ones marks where the pause starts
         val marker = lines.firstOrNull { m -> m.ms > l.ms && (next == null || m.ms < next) && m.text.none { c -> c != '♪' && !c.isWhitespace() } }?.ms
         val pauseAt = marker ?: wordsEnd
         if (next != null && next - pauseAt >= 4000) {
@@ -87,15 +73,10 @@ private fun rowsOf(lines: List<Lyrics.Line>): List<Row> {
     return out
 }
 
-/**
- * [now] the song's position, smoothed between the player's reports (read only while drawing and in
- * derived state, so the frames don't recompose the page)
- */
 @Composable
 fun SyncedLyrics(lines: List<Lyrics.Line>, now: () -> Long, seek: (Long) -> Unit, footer: String, modifier: Modifier = Modifier, at: Int = 45) {
     val rows = remember(lines) { rowsOf(lines) }
     val active by remember(rows) { derivedStateOf { rows.indexOfLast { it.ms <= now() + LEAD_MS }.coerceAtLeast(0) } }
-    // each row's own view of where the list is: they all head for the same place, at different moments
     val scroll = remember(rows) { List(rows.size + 1) { Animatable(0f) } }
     val tops = remember(rows) { FloatArray(rows.size + 1) }
     val user = remember(rows) { Animatable(0f) }
@@ -104,13 +85,11 @@ fun SyncedLyrics(lines: List<Lyrics.Line>, now: () -> Long, seek: (Long) -> Unit
     val scope = rememberCoroutineScope()
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     LaunchedEffect(active, rows) {
-        // the rows are measured in the frame after they arrive
         withFrameMillis { }
         val target = tops[active.coerceIn(0, tops.size - 1)]
         if (!placed) { scroll.forEach { it.snapTo(target) }; placed = true; return@LaunchedEffect }
         val far = abs(scroll[active].value - target) > 1600f
         scroll.forEachIndexed { i, a ->
-            // the rows above go first, each row below a little later: the ripple
             val wait = if (far) 0L else ((i - active + 1).coerceIn(0, 9) * 38L)
             launch {
                 if (wait > 0) delay(wait)
@@ -120,10 +99,8 @@ fun SyncedLyrics(lines: List<Lyrics.Line>, now: () -> Long, seek: (Long) -> Unit
     }
     val c = MaterialTheme.colorScheme
     val textStyle = MaterialTheme.typography.headlineSmall.copy(fontSize = 24.sp, lineHeight = 32.sp, fontWeight = FontWeight.Bold,
-        // Korean and Japanese break between words (phrases), not in the middle of one
         lineBreak = androidx.compose.ui.text.style.LineBreak.Heading)
     val gapPx = with(androidx.compose.ui.platform.LocalDensity.current) { 14.dp.toPx() }
-    // read by hand (dragged): every line sharp, as Apple Music does; else the far ones go soft
     val reading by remember(rows) { derivedStateOf { abs(user.value) > 2f } }
     Layout(
         content = {
@@ -140,7 +117,6 @@ fun SyncedLyrics(lines: List<Lyrics.Line>, now: () -> Long, seek: (Long) -> Unit
             Text(footer, Modifier.padding(start = 24.dp, top = 24.dp, bottom = 8.dp), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
         },
         modifier = modifier.clipToBounds()
-            // the lines fade in at the top and out at the bottom instead of being cut off
             .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
             .drawWithContent {
                 drawContent()
@@ -155,7 +131,6 @@ fun SyncedLyrics(lines: List<Lyrics.Line>, now: () -> Long, seek: (Long) -> Unit
                 onDragEnd = {
                     val at = app.tubehaus.engine.Sys.nowMs()
                     userAt = at
-                    // read for a while, then the list glides back to the sung line
                     scope.launch {
                         delay(3500)
                         if (userAt == at) user.animateTo(0f, spring(dampingRatio = 0.9f, stiffness = 80f))
@@ -179,16 +154,13 @@ fun SyncedLyrics(lines: List<Lyrics.Line>, now: () -> Long, seek: (Long) -> Unit
     }
 }
 
-/** a sung line; the sung one fills from the left as the song goes */
 @Composable
 private fun Line(r: Row, on: Boolean, past: Boolean, now: () -> Long, ink: Color, style: androidx.compose.ui.text.TextStyle, soft: Int, tap: () -> Unit) {
     val lit by animateFloatAsState(if (on) 1f else 0f, tween(420, easing = Motion.standard))
-    // depth: the further a line is from the sung one, the softer (up to four lines away), eased in and out
     val blurPx = with(androidx.compose.ui.platform.LocalDensity.current) { 0.9.dp.toPx() }
     val blur by animateFloatAsState(soft.coerceAtMost(4) * blurPx, tween(600, easing = Motion.standard))
     val grow by animateFloatAsState(if (on) 1f else 0.94f, spring(dampingRatio = 0.75f, stiffness = 220f))
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
-    // how long the words take: guessed from the length, never past the next line
     val span = remember(r) { minOf(r.end - r.ms - 120, r.text.length * 230L + 500).coerceAtLeast(400) }
     val edge = with(androidx.compose.ui.platform.LocalDensity.current) { 14.dp.toPx() }
     Text(
@@ -201,7 +173,6 @@ private fun Line(r: Row, on: Boolean, past: Boolean, now: () -> Long, ink: Color
                 scaleX = grow; scaleY = grow
                 transformOrigin = TransformOrigin(0f, 0.5f)
                 alpha = (if (past) 0.38f else 0.5f) + (1f - (if (past) 0.38f else 0.5f)) * lit
-                // whole pixels, so an easing blur reuses a few effects instead of one each frame
                 val b = blur.roundToInt()
                 renderEffect = if (b > 0) androidx.compose.ui.graphics.BlurEffect(b.toFloat(), b.toFloat(), androidx.compose.ui.graphics.TileMode.Decal) else null
             }
@@ -212,11 +183,9 @@ private fun Line(r: Row, on: Boolean, past: Boolean, now: () -> Long, ink: Color
                 val chars = p * r.text.length
                 val all = Rect(0f, 0f, size.width, size.height)
                 drawIntoCanvas { cv ->
-                    // the words not sung yet, dim
                     cv.saveLayer(all, Paint().apply { alpha = 0.45f })
                     drawContent()
                     cv.restore()
-                    // the sung part, bright, with a soft edge where the singing is
                     cv.saveLayer(all, Paint())
                     drawContent()
                     for (ln in 0 until tl.lineCount) {
@@ -244,7 +213,6 @@ private fun Line(r: Row, on: Boolean, past: Boolean, now: () -> Long, ink: Color
     )
 }
 
-/** a pause in the singing: three dots that light one by one over it and breathe, then shrink away */
 @Composable
 private fun Pause(r: Row, on: Boolean, now: () -> Long) {
     val shown by animateFloatAsState(if (on) 1f else 0f, tween(Motion.MEDIUM))
@@ -253,7 +221,6 @@ private fun Pause(r: Row, on: Boolean, now: () -> Long) {
         Canvas(Modifier.size(width = 64.dp, height = 36.dp)) {
             val t = now()
             val p = ((t - r.ms).toFloat() / (r.end - r.ms).coerceAtLeast(1)).coerceIn(0f, 1f)
-            // the last moment: they shrink away as the singing comes back
             val out = if (p > 0.92f) 1f - (p - 0.92f) / 0.08f else 1f
             val breathe = 1f + 0.08f * sin(t / 420f)
             val k = (0.6f + 0.4f * shown) * breathe * out
@@ -267,12 +234,10 @@ private fun Pause(r: Row, on: Boolean, now: () -> Long) {
     }
 }
 
-/** the song's position for the lyrics: the player's, moved on every frame between its reports */
 @Composable
 fun rememberSongClock(positionMs: Long, playing: Boolean, speed: Float): () -> Long {
     val clock = remember { mutableLongStateOf(positionMs) }
     LaunchedEffect(positionMs, playing, speed) {
-        // a report a little behind the smoothed time doesn't pull it back (that would flicker the fill)
         val base = if (abs(positionMs - clock.longValue) < 600) maxOf(positionMs, clock.longValue) else positionMs
         clock.longValue = base
         if (!playing) return@LaunchedEffect

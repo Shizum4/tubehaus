@@ -1,10 +1,5 @@
 package app.tubehaus.engine
 
-/**
- * YouTube's WebVTT, made fit to show. Automatic and translated tracks "roll": each cue repeats the
- * line before it, cues overlap, and 10 ms cues sit between them, so a player stacks the same line
- * twice. Here every line is shown once, cues don't overlap, and the word-timing tags are gone.
- */
 object Vtt {
     private val time = Regex("""^(\d{1,2}:)?\d{2}:\d{2}\.\d{3}\s+-->\s+((\d{1,2}:)?\d{2}:\d{2}\.\d{3})""")
     private val tags = Regex("""<[^>]*>""")
@@ -30,8 +25,6 @@ object Vtt {
             val (a, b) = rows[i].trim().split("-->").let { it[0].trim() to it[1].trim().substringBefore(' ') }
             i++
             val text = mutableListOf<String>()
-            // only an empty line ends a cue: automatic captions start a line after a pause with " " (the empty top line
-            // of two), and ending the cue there lost the words below it
             while (i < rows.size && rows[i].isNotEmpty()) { text += rows[i]; i++ }
             val lines = text.map { tags.replace(it, "").replace("&nbsp;", " ").trim() }.filter { it.isNotEmpty() }
             cues += Cue(ms(a), ms(b), lines)
@@ -39,7 +32,6 @@ object Vtt {
         val out = mutableListOf<Cue>()
         var shown = emptyList<String>()
         for (c in cues) {
-            // lines already on screen in the cue before are dropped, and repeats within a cue too
             val fresh = c.lines.distinct().filter { it !in shown }
             if (c.lines.isNotEmpty()) shown = c.lines
             if (fresh.isEmpty() || c.end - c.start < 50) continue
@@ -57,10 +49,8 @@ object Vtt {
         }
     }
 
-    /** one line of a transcript: when it is said, and what */
     data class Line(val startMs: Long, val endMs: Long, val text: String)
 
-    /** the captions as a transcript: each line once, in order (see [clean]) */
     fun lines(src: String): List<Line> {
         val rows = clean(src).split('\n')
         val out = ArrayList<Line>()
@@ -76,6 +66,5 @@ object Vtt {
         return out
     }
 
-    /** a timedtext address (subtitles), the only responses this rewrites */
     fun isCaption(url: String) = "/api/timedtext" in url && "fmt=vtt" in url
 }

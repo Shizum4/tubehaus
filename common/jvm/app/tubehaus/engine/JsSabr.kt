@@ -33,17 +33,6 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
-/**
- * [SabrHost] without a browser: the same SABR page code (common/sabr/sabr-page.js's source) in QuickJS, a small
- * JavaScript engine in the app, with jsdom as the document BotGuard looks at (common/sabr/lite; built into
- * common/sabr/sabr-lite.js). YouTube takes jsdom's tokens as it does on the TubeHaus server, and yt-dlp's solver
- * answers n in the same engine. The page's fetch comes here (OkHttp), and its pieces go to [Sabr.piece].
- *
- * One evaluation runs for the engine's whole life: a loop in the page that takes the app's calls off [cmds]
- * one at a time (QuickJS runs one thing at a time), so a call never waits for another to finish.
- * [load] reads a file the app carries (a resource on a computer, an asset on Android); [cache] keeps the
- * solver's work on YouTube's player script, which takes seconds here and changes every week or two.
- */
 class JsSabr(
     private val load: (String) -> String?, private val cache: File?,
     // the engine: QuickJS unless the platform has a faster one (V8 on Android)
@@ -60,13 +49,11 @@ class JsSabr(
     private val ids = AtomicInteger(0)
     private val fetchIds = AtomicInteger(0)
     private val fetches = ConcurrentHashMap<Int, Response>()
-    // the video servers keep a SABR answer open while they wait: no read timeout of our own
     private val http = Net.client.newBuilder().readTimeout(60, TimeUnit.SECONDS).build()
     @Volatile private var usedAt = 0L
 
     private fun log(s: String) { if (debug) System.err.println("jssabr: $s") }
 
-    /** the engine with the page in it, made when first wanted and again after it closed */
     private suspend fun ready(): Boolean = lock.withLock {
         usedAt = System.currentTimeMillis()
         if (engine != null && loop?.isActive == true) return@withLock true
@@ -74,10 +61,7 @@ class JsSabr(
         val polyfill = load("sabr-lite-polyfill.js") ?: return@withLock false
         val page = load("sabr-lite.js") ?: return@withLock false
         val solver = (load("yt.solver.lib.min.js") ?: return@withLock false) + SOLVER_GLUE + (load("yt.solver.core.min.js") ?: return@withLock false) +
-            "\n;" + (load("fastpre.js") ?: "") // the player's preprocess in a few seconds instead of most of a minute
-        // one thread of its own with a large stack: jsdom goes deep, and a phone's pool threads have about 1 MB (QuickJS ran past it and the app
-        // went down); QuickJS also wants the same thread every time, which a pool does not promise
-        // QuickJS's native library may be missing for this machine (an unusual processor or system): then never again
+            "\n;" + (load("fastpre.js") ?: "")
         val q = try { runtime(jsThread) } catch (e: Throwable) { log("no engine here: $e"); broken = true; return@withLock false }
         bind(q)
         cmds = Channel(Channel.UNLIMITED)
@@ -104,7 +88,6 @@ class JsSabr(
         engine = q
         if (!started.await()) {
             engine = null
-            // the page did not start twice in a row: something in this machine's engine, not a passing hitch
             if (++failedStarts >= 2) broken = true
             return@withLock false
         }
@@ -113,7 +96,6 @@ class JsSabr(
         true
     }
 
-    /** QuickJS cannot run here (no native library, or the page never starts): [Fallback] then uses another host */
     @Volatile var broken = false
         private set
     private var failedStarts = 0
@@ -126,7 +108,6 @@ class JsSabr(
         q.asyncFunction("__next") { _ -> cmds.receiveCatching().getOrNull() }
         q.function("__reply") { a ->
             val d = replies.remove((a[0] as Number).toInt()) ?: return@function Unit
-            // a long answer with letters past ASCII comes as its UTF-8 bytes (a string that size is cut off on its way out of QuickJS)
             if (a.getOrNull(2) != null) { log("call failed: ${a[2]}"); d.complete(null) }
             else d.complete(a.getOrNull(1).let { if (it is ByteArray) it.decodeToString() else it as String? })
         }
@@ -160,7 +141,6 @@ class JsSabr(
 
     private fun cacheFile(key: String): File? = cache?.let { File(it, key.replace(Regex("[^\\w.-]"), "_").take(120) + ".js") }
 
-    /** a request of the page's: its head as JSON {id, status, headers}; the body comes through [read] */
     private suspend fun fetch(json: String, body: ByteArray?): String = withContext(Dispatchers.IO) {
         val o = Json.parseToJsonElement(json).jsonObject
         val url = o["url"]!!.jsonPrimitive.content
@@ -188,7 +168,6 @@ class JsSabr(
         if (n <= 0) { fetches.remove(id); r.close(); null } else buf.copyOf(n)
     }
 
-    /** a call into the page; its answer (a string), or null */
     private suspend fun ask(f: String, vararg args: Any, timeoutMs: Long = 90_000): String? {
         if (!ready()) return null
         val id = ids.incrementAndGet()
@@ -198,7 +177,6 @@ class JsSabr(
         return withTimeoutOrNull(timeoutMs) { d.await() }.also { replies.remove(id) }?.takeIf { it.isNotEmpty() }
     }
 
-    /** a call into the page whose answer nobody waits for */
     private fun fire(f: String, vararg args: Any) {
         usedAt = System.currentTimeMillis()
         if (engine != null) cmds.trySend(command(0, f, args))
@@ -210,7 +188,6 @@ class JsSabr(
         put("a", JsonArray(args.map { if (it is Number) JsonPrimitive(it) else JsonPrimitive(it.toString()) }))
     }.toString()
 
-    /** the engine (some hundred MB with a video's sessions) closes after a while with nothing to do */
     private fun idleWatch() {
         scope.launch {
             while (engine != null) {
@@ -228,7 +205,6 @@ class JsSabr(
     }
 
     override suspend fun warm() { ready() }
-    // the engine went down while it worked on it (memory, a crash in the page): once more in a fresh one
     override suspend fun prepare(id: String, hl: String, gl: String) =
         ask("prepare", id, hl, gl) ?: if (engine == null && !broken) { log("prepare again in a fresh engine"); ask("prepare", id, hl, gl) } else null
     override suspend fun caption(id: String, url: String) = ask("caption", id, url)
@@ -241,23 +217,17 @@ class JsSabr(
     companion object {
         private const val IDLE_MS = 10 * 60_000L
         private val JsonObject0 = kotlinx.serialization.json.JsonObject(emptyMap())
-        /** yt-dlp's solver in QuickJS: astring writing into a list, not one string grown a piece at a time (minutes → seconds) */
         const val SOLVER_GLUE = "\n;var meriyah=lib.meriyah,astring={generate:function(a,o){var w={p:[],write:function(s){this.p.push(s)}};" +
             "lib.astring.generate(a,Object.assign({},o,{output:w}));return w.p.join(\"\")}};\n"
     }
 }
 
-/**
- * [JsSabr] while it can run here, else [backup] (a browser page): a machine without QuickJS's native library, or one
- * where the page never starts, still plays what needs SABR. The switch is for good, made when JsSabr gives up.
- */
 class Fallback(private val js: JsSabr, private val backup: () -> SabrHost?) : SabrHost {
     @Volatile private var other: SabrHost? = null
     private fun now(): SabrHost = other ?: if (js.broken) (backup()?.also { other = it } ?: js) else js
     private suspend fun <T> tried(f: suspend (SabrHost) -> T?): T? {
         val h = now()
         val r = f(h)
-        // it gave up just now: the same call on the backup
         return if (r == null && h === js && js.broken) backup()?.also { other = it }?.let { f(it) } else r
     }
     override suspend fun prepare(id: String, hl: String, gl: String) = tried { it.prepare(id, hl, gl) }

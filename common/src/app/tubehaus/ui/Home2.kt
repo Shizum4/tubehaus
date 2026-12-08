@@ -74,14 +74,7 @@ import coil3.request.ImageRequest
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-/*
- * The TubeHaus 1.5 home (Settings → Design → TubeHaus 1.5): a few picks large across the top, turning
- * by themselves, with the colours of the one on show spread softly behind the page; then what you were
- * watching, rows by where the videos come from (your subscriptions, what you watched, the topics you
- * like), and the rest as boxed cards that keep coming as you scroll.
- */
 
-/** Home's list: the 1.5 home in that design (not on a TV, not for Discover), the grid otherwise */
 @Composable
 fun HomeFeed(
     items: List<Item>, app: AppState, loading: Boolean, onEnd: suspend () -> Unit,
@@ -91,7 +84,6 @@ fun HomeFeed(
     else ItemGrid(items, app, state = app.homeGrid, loading = loading, onEnd = onEnd, hero = hero && !LocalCompact.current, header = header, refresh = refresh)
 }
 
-/** the colours of a picture, blurred, behind the top of a page; it fades to the page's background below */
 @Composable
 fun Backdrop(url: String?, modifier: Modifier = Modifier) {
     val ctx = LocalPlatformContext.current
@@ -99,7 +91,6 @@ fun Backdrop(url: String?, modifier: Modifier = Modifier) {
     val dark = bg.luminance() < 0.5f
     Box(modifier) {
         Crossfade(url, animationSpec = tween(900), modifier = Modifier.matchParentSize()) { u ->
-            // a picture a few pixels wide, stretched: soft by itself where blur isn't drawn (older Android)
             if (u != null) AsyncImage(
                 ImageRequest.Builder(ctx).data(u).size(32, 24).build(), null,
                 Modifier.fillMaxSize().blur(48.dp), contentScale = ContentScale.Crop, alpha = if (dark) 0.62f else 0.42f,
@@ -111,7 +102,6 @@ fun Backdrop(url: String?, modifier: Modifier = Modifier) {
 
 private const val PICK_MS = 7000L
 
-/** the details under a video rise in a little when it opens (a new video, a new rise) */
 @Composable
 fun Modifier.riseIn(key: Any): Modifier {
     val p = remember(key) { Animatable(0f) }
@@ -133,7 +123,6 @@ private fun shelfTitle(src: String, tag: String?): String = when (src) {
 private fun Home2(app: AppState, items: List<Item>, loading: Boolean, onEnd: suspend () -> Unit, header: @Composable () -> Unit, refresh: (suspend () -> Unit)? = null) {
     val videos = items.filterIsInstance<Video>().filter { app.kidsAllow(it.channelId) }.distinctBy { it.id }
     val heroes = videos.take(5)
-    // rows from the first batch only, so they keep their places while more arrives below
     val firstBatch = videos.drop(5).take(45)
     val labels = HashMap<String, String>()
     for (v in firstBatch) {
@@ -160,7 +149,6 @@ private fun Home2(app: AppState, items: List<Item>, loading: Boolean, onEnd: sus
             if (last >= list.layoutInfo.totalItemsCount - 3) scope.launch { onEnd() }
         }
     }
-    // the rows already shown arrive once, not again each time they scroll back into view
     val seen = remember { HashSet<Any>() }
     Refreshable(app, refresh, atTop = { list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset == 0 }, toTop = {
         if (list.firstVisibleItemIndex > 6) list.scrollToItem(6)
@@ -178,7 +166,6 @@ private fun Home2(app: AppState, items: List<Item>, loading: Boolean, onEnd: sus
                 item(key = "shelf:" + s.key) {
                     Column(Modifier.arrive("shelf:" + s.key, n, seen)) { ShelfRow(app, labels[s.key] ?: "", s.videos, edge) }
                 }
-                // the Shorts after the first row
                 if (n == 0) item(key = "shorts") { ShortsShelf(app, edge) }
             }
             if (shelves.isEmpty()) item(key = "shorts") { ShortsShelf(app, edge) }
@@ -196,7 +183,6 @@ private fun Home2(app: AppState, items: List<Item>, loading: Boolean, onEnd: sus
     }
 }
 
-/** good morning (afternoon, evening), and how long you watched today */
 @Composable
 private fun Greeting(app: AppState, edge: androidx.compose.ui.unit.Dp) {
     val stats by app.store.stats.state.collectAsState()
@@ -216,11 +202,9 @@ private fun Greeting(app: AppState, edge: androidx.compose.ui.unit.Dp) {
     }
 }
 
-/** the words your recommendations like most, each a search */
 @Composable
 private fun Words(app: AppState, edge: androidx.compose.ui.unit.Dp) {
     val taste by app.store.taste.state.collectAsState()
-    // the strongest first; one that only repeats a stronger one ("sports band" after "sports") is left out
     val words = remember(taste.kw) {
         val out = ArrayList<String>()
         for (w in taste.kw.entries.filter { it.value > 0.5 }.sortedByDescending { it.value }.map { it.key }) {
@@ -241,7 +225,6 @@ private fun Words(app: AppState, edge: androidx.compose.ui.unit.Dp) {
     }
 }
 
-/** a row of Shorts, standing up; one opens in the player */
 @Composable
 private fun ShortsShelf(app: AppState, edge: androidx.compose.ui.unit.Dp) {
     val s = app.store.settings.value
@@ -274,7 +257,6 @@ private fun Heading(text: String, edge: androidx.compose.ui.unit.Dp, trailing: @
     }
 }
 
-/** the large picks across the top: swiped (or turning by themselves), with dots under them */
 @Composable
 private fun Picks(app: AppState, heroes: List<Video>, pager: PagerState, edge: androidx.compose.ui.unit.Dp) {
     val phone = LocalCompact.current
@@ -293,7 +275,6 @@ private fun Picks(app: AppState, heroes: List<Video>, pager: PagerState, edge: a
                 Box(Modifier.padding(horizontal = 3.dp).height(7.dp).width(w).clip(CircleShape)
                     .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.22f))
                     .clickable { scope.launch { pager.animateScrollToPage(i) } }) {
-                    // the one on show fills up until the next one comes
                     if (on) {
                         val fill = remember(pager.currentPage) { Animatable(0f) }
                         LaunchedEffect(pager.currentPage) { fill.animateTo(1f, tween(PICK_MS.toInt(), easing = LinearEasing)) }
@@ -354,7 +335,6 @@ private fun Pick(app: AppState, v: Video, i: Int, count: Int) {
     }
 }
 
-/** one row of videos from the same place, swiped across (with arrows on a computer) */
 @Composable
 private fun ShelfRow(app: AppState, title: String, videos: List<Video>, edge: androidx.compose.ui.unit.Dp) {
     val phone = LocalCompact.current

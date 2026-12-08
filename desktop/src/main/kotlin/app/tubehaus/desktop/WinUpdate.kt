@@ -1,6 +1,3 @@
-// Windows: a new version installed from inside the app, like on Android. The .msi is downloaded with a
-// progress bar, Windows Installer replaces the app with only its own small progress window (no wizard),
-// and TubeHaus opens again. The library and settings are in %APPDATA%, which an update never touches.
 package app.tubehaus.desktop
 
 import java.io.File
@@ -14,7 +11,6 @@ import kotlin.system.exitProcess
 object WinUpdate {
     val supported: Boolean get() = System.getProperty("os.name").startsWith("Windows")
 
-    /** false when it can't be done here (then the release page opens instead) */
     fun install(url: String, progress: (Float) -> Unit, done: (Boolean) -> Unit): Boolean {
         if (!supported || !url.endsWith(".msi")) return false
         Thread {
@@ -43,7 +39,6 @@ object WinUpdate {
                 }
                 require(msi.length() > 1_000_000) { "too small" }
                 progress(1f)
-                // after this app has quit: install with only Windows' progress bar, then open the new version
                 val exe = ProcessHandle.current().info().command().orElse("")
                 val again = if (exe.endsWith("TubeHaus.exe", ignoreCase = true)) " & start \"\" \"$exe\"" else ""
                 ProcessBuilder("cmd", "/c", "timeout /t 2 /nobreak >nul & msiexec /i \"${msi.absolutePath}\" /passive /norestart$again")

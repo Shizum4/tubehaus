@@ -30,15 +30,6 @@ internal const val NS_HEARTBEAT = "urn:x-cast:com.google.cast.tp.heartbeat"
 internal const val NS_RECEIVER = "urn:x-cast:com.google.cast.receiver"
 internal const val NS_MEDIA = "urn:x-cast:com.google.cast.media"
 
-/**
- * One connection to a Cast device, the Cast v2 protocol: a TLS socket to its port 8009 carrying
- * small framed messages (a 4-byte length, then a protobuf CastMessage whose payload is JSON).
- * The device's certificate is its own, signed by Google's device CA; nothing here is secret,
- * so it is taken as it is (the same as every Cast sender does for the socket itself).
- *
- * Writes go through one background thread, so the UI thread can call [send] (Android won't
- * let it touch the network itself); a ping every 5 seconds keeps the device from hanging up.
- */
 internal class CastChannel(host: String, port: Int) {
     val sender = "sender-" + (SecureRandom().nextInt() and 0xffffff).toString(16)
     private val socket: SSLSocket
@@ -50,9 +41,7 @@ internal class CastChannel(host: String, port: Int) {
     @Volatile private var heard = System.currentTimeMillis()
     @Volatile var closed = false; private set
 
-    /** every message from the device: namespace, who sent it (receiver-0, or the media app), the JSON */
     @Volatile var onMessage: (String, String, JsonObject) -> Unit = { _, _, _ -> }
-    /** once, when the connection ends for any reason but [close] */
     @Volatile var onClosed: (String) -> Unit = {}
 
     init {
@@ -74,14 +63,12 @@ internal class CastChannel(host: String, port: Int) {
         }, 5, 5, TimeUnit.SECONDS)
     }
 
-    /** [payload] goes to [dest]; with [withId] it gets a request id (the device answers those) */
     fun send(ns: String, dest: String, payload: JsonObject, withId: Boolean = true) {
         val body = if (withId && "requestId" !in payload) JsonObject(payload + ("requestId" to JsonPrimitive(ids.getAndIncrement()))) else payload
         val text = body.toString()
         runCatching { writer.execute { write(ns, dest, text) } }
     }
 
-    /** sends and waits for the answer to it (the message with the same request id) */
     suspend fun request(ns: String, dest: String, payload: JsonObject, timeoutMs: Long = 10_000): JsonObject {
         val id = ids.getAndIncrement()
         val d = CompletableDeferred<JsonObject>()
@@ -107,15 +94,15 @@ internal class CastChannel(host: String, port: Int) {
     }
 
     private fun write(ns: String, dest: String, payload: String) {
-        if (socket.isClosed) return     // not [closed]: what was sent just before close() still goes out
+        if (socket.isClosed) return
         try {
             val b = ByteArrayOutputStream()
-            b.write(0x08); b.write(0)                    // protocol_version CASTV2_1_0
-            field(b, 0x12, sender)                        // source_id
-            field(b, 0x1a, dest)                          // destination_id
-            field(b, 0x22, ns)                            // namespace
-            b.write(0x28); b.write(0)                    // payload_type STRING
-            field(b, 0x32, payload)                       // payload_utf8
+            b.write(0x08); b.write(0)
+            field(b, 0x12, sender)
+            field(b, 0x1a, dest)
+            field(b, 0x22, ns)
+            b.write(0x28); b.write(0)
+            field(b, 0x32, payload)
             val bytes = b.toByteArray()
             out.writeInt(bytes.size)
             out.write(bytes)

@@ -19,37 +19,19 @@ import kotlin.concurrent.thread
 import kotlin.math.max
 import kotlin.math.min
 
-/**
- * SABR: how YouTube's web player gets its video. No stream address, but a conversation with the video server,
- * and a web token without which it stops after about a minute. Used when no client with plain addresses plays
- * a video (see [YouTube]).
- *
- * The players here (ExoPlayer, mpv) play addresses with byte ranges, so each format is made a file again:
- * every SABR piece says where in YouTube's file it belongs, and is written to that place in a file in the
- * cache (sparse: only what came takes room). A small web server on 127.0.0.1 answers ranges from it, and
- * where a range is missing, asks the page for SABR from the time that byte plays, so a jump ahead does not
- * wait for everything before it. It reads at most [AHEAD] past what a player asked for.
- */
 object Sabr {
     @Volatile var host: SabrHost? = null
-    /** where the formats are kept while they play; set by the app (a cache folder) */
     @Volatile var dir: File? = null
-    /** every video the SABR way (a test build) */
     @Volatile var only = false
     val available get() = host != null && dir != null
-    /** when the page last gave a playable answer: while it is recent the host is up and every video goes this way first */
     @Volatile var okAt = 0L
-    /** SABR before the usual clients once its page is up; off: the usual clients are faster where they work,
-     *  and the page (a whole browser on a computer) starts only for a video that needs it */
     @Volatile var first = false
     val warm get() = available && System.currentTimeMillis() - okAt < 30 * 60_000L
-    /** the host closed its page (idle): fetches on their way there are over, and start again when wanted */
     fun hostGone() {
         cool()
         for (run in runs.keys.toList()) end(run, false, null)
         SabrLive.hostGone()
     }
-    /** a SABR fetch failed for good: the usual clients first again until the page answers well */
     fun cool() { okAt = 0 }
 
     private const val AHEAD = 24L shl 20
@@ -62,10 +44,9 @@ object Sabr {
     }
 
     private class Track(val video: String, val index: Int, val length: Long, val durationMs: Long, val file: File) {
-        val ranges = ArrayList<LongArray>()          // on disk: [start, end) sorted, merged
-        val points = ArrayList<LongArray>()          // [byte, ms] of the pieces seen
+        val ranges = ArrayList<LongArray>()
+        val points = ArrayList<LongArray>()
         var headEnd = 0L
-        /** where each segment starts, from the header piece (it carries the index): exact times, no guessing */
         @Volatile var toc: SabrIndex? = null
         @Volatile var run: Run? = null
         @Volatile var want = 0L
@@ -84,7 +65,6 @@ object Sabr {
             ranges.clear(); ranges.addAll(out)
         }
         fun size() = ranges.sumOf { it[1] - it[0] }
-        /** the start time of the piece holding byte [n]: from the pieces seen around it, else the average bitrate */
         fun timeOf(n: Long): Long {
             if (n <= headEnd) return 0
             toc?.let { return it.timeOf(n) }
@@ -104,9 +84,7 @@ object Sabr {
     private val runIds = AtomicInteger(0)
     @Volatile private var server: ServerSocket? = null
 
-    // ------------------------------------------------------------------ the video answer
 
-    /** the watch page's player answer, its formats' addresses on this device's server; null when SABR can't play it */
     suspend fun prepare(id: String): kotlinx.serialization.json.JsonElement? {
         val h = host ?: return null
         if (dir == null) return null
@@ -119,15 +97,11 @@ object Sabr {
         return d
     }
 
-    /** the address of format [index] of video [id] on this device */
     fun url(id: String, index: Int) = "http://127.0.0.1:${port()}/sabr?v=$id&i=$index"
 
-    /** a caption address of a SABR video, through this device (the page adds the token) */
     fun captionUrl(id: String, url: String) = "http://127.0.0.1:${port()}/api/timedtext?th=1&v=$id&u=" + URLEncoder.encode(url, "UTF-8")
 
-    // ------------------------------------------------------------------ pieces from the page
 
-    /** a piece of fetch [run]: [data] belongs at byte [at] of its format ([init]: the header at the start) */
     fun piece(run: Int, at: Long, init: Boolean, ms: Long, data: ByteArray) {
         if (SabrLive.piece(run, at, init, ms, data)) return
         val t = runs[run] ?: run { host?.stop(run); return }
@@ -141,7 +115,6 @@ object Sabr {
             else {
                 if (ms >= 0) t.points.add(longArrayOf(at, ms))
                 if (r.media++ == 0 && at > max(r.from, t.headEnd)) {
-                    // it started after the byte wanted (the time was guessed late): again, earlier
                     t.back = if (r.back == 0) 20 else r.back * 3
                     end(t, r)
                     ensure(t, r.from)
@@ -152,12 +125,10 @@ object Sabr {
             t.add(at, at + data.size)
             if (!init) { r.head = at + data.size; t.back = 0; t.fails = 0 }
             t.lock.notifyAll()
-            // caught up with bytes already on disk: this fetch has nothing new to give
             if (!init && (t.onDisk(r.head) - r.head > NEAR || (t.length > 0 && t.onDisk(0) >= t.length))) end(t, r)
         }
     }
 
-    /** fetch [run] is over; [bad]: YouTube turned its token down (the page makes a new one) */
     fun end(run: Int, bad: Boolean, error: String?) {
         if (SabrLive.end(run, bad, error)) return
         val t = runs.remove(run) ?: return
@@ -178,12 +149,10 @@ object Sabr {
         host?.stop(r.id)
     }
 
-    /** byte [n] is wanted: a fetch that will bring it, unless one is on its way (call holding t.lock) */
     private fun ensure(t: Track, n: Long) {
         if (t.onDisk(n) > 0 || t.failed) return
         val h = host ?: return
         val r = t.run
-        // a fetch started a little earlier than its byte is still on its way there while it catches up
         if (r != null && r.from <= n && n - max(r.head, r.from) < NEAR) return
         if (r != null) end(t, r)
         val id = runIds.incrementAndGet()
@@ -195,13 +164,11 @@ object Sabr {
     }
 
     private fun want(t: Track, n: Long) {
-        // told again only when it moved a megabyte on, or back
         if (n >= t.want && n - t.want < (1L shl 20)) return
         t.want = n
         t.run?.let { host?.allow(it.id, n + AHEAD) }
     }
 
-    /** waits for byte [n] to be on disk; a minute and a half with nothing arriving is a failure */
     private fun until(t: Track, n: Long) {
         synchronized(t.lock) {
             var quiet = System.currentTimeMillis()
@@ -221,7 +188,6 @@ object Sabr {
         val key = "$id|$index"
         tracks[key]?.let {
             if (!it.failed) { it.used = System.currentTimeMillis(); return it }
-            // it failed earlier: played again, it starts over
             tracks.remove(key, it); runCatching { it.ch.close() }; it.file.delete()
         }
         val d = sessions[id]?.d ?: return null
@@ -233,14 +199,11 @@ object Sabr {
         return tracks.putIfAbsent(key, t) ?: t
     }
 
-    // ------------------------------------------------------------------ the server on 127.0.0.1
 
-    /** the watch page's answer already asked for video [id] */
     internal fun session(id: String) = sessions[id]?.d
 
     @Synchronized internal fun port(): Int {
         server?.let { if (!it.isClosed) return it.localPort }
-        // 127.0.0.1 itself: Android's loopback address is ::1, which the addresses here don't name
         val s = ServerSocket(0, 32, InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1)))
         server = s
         thread(isDaemon = true, name = "sabr-server") {
@@ -257,7 +220,6 @@ object Sabr {
         SabrLive.sweep()
         val now = System.currentTimeMillis()
         var total = tracks.values.sumOf { it.size() }
-        // at most 2 GB, and never more than a tenth of the free room on the disk
         val cap = min(DISK_MAX, ((dir?.usableSpace ?: DISK_MAX) + total) / 10)
         for ((k, t) in tracks.entries.sortedBy { it.value.used }) {
             if (now - t.used > IDLE_MS || total > cap) {

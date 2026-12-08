@@ -106,20 +106,17 @@ class MainActivity : ComponentActivity() {
     private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        // the navigation bar clear, the app's own colour under it: no grey band behind the three buttons
         enableEdgeToEdge(navigationBarStyle = androidx.activity.SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT))
         if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
         super.onCreate(savedInstanceState)
         tube.platform.activity = this
         if (Build.VERSION.SDK_INT >= 31) lifecycleScope.launch {
-            // the window's "go small on Home" follows what plays: a video yes, music (only sound) no
             kotlinx.coroutines.flow.combine(
                 state.player.state.map { it.playing }.distinctUntilChanged(),
                 androidx.compose.runtime.snapshotFlow { listOf(state.playback.video?.id, state.playback.music, state.playback.withVideo, state.casting.link != null) },
             ) { _, _ -> }.collect { if (Build.VERSION.SDK_INT >= 26) runCatching { setPictureInPictureParams(pipParams()) } }
         }
         setContent {
-            // not the bottom: the pages run under the clear navigation bar and keep their own last rows above it
             Box(Modifier.fillMaxSize().let { if (state.fullscreen || state.pip) it else it.windowInsetsPadding(androidx.compose.foundation.layout.WindowInsets.safeDrawing.only(androidx.compose.foundation.layout.WindowInsetsSides.Top + androidx.compose.foundation.layout.WindowInsetsSides.Horizontal)) }) { App(state) }
         }
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
@@ -127,9 +124,7 @@ class MainActivity : ComponentActivity() {
                 if (!state.back()) moveTaskToBack(true)
             }
         })
-        // the media session service keeps playing in the background and shows the controls
         controller = MediaController.Builder(this, SessionToken(this, ComponentName(this, PlaybackService::class.java))).buildAsync()
-        // the media notification; a TV has none worth asking for (and the question would take the remote's focus)
         if (Build.VERSION.SDK_INT >= 33 && !state.platform.tv) askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
         handle(intent)
     }
@@ -139,15 +134,12 @@ class MainActivity : ComponentActivity() {
         handle(intent)
     }
 
-    /** a shared or opened YouTube link */
     private fun handle(i: Intent?) {
-        // developer builds: adb shell am start -n <app>/.MainActivity --es th_sabrcheck <video id> (results in logcat, tag THSABR)
         val check = i?.getStringExtra("th_sabrcheck")
         if (check != null && (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
             state.scope.launch(kotlinx.coroutines.Dispatchers.IO) { app.tubehaus.engine.sabrCheck(check) { android.util.Log.i("THSABR", it) } }
             return
         }
-        // a video file: played here, whatever it is called
         val data = i?.data
         if (i?.action == Intent.ACTION_VIEW && data != null && (data.scheme == "content" || data.scheme == "file")) {
             val name = runCatching {
@@ -191,13 +183,8 @@ class MainActivity : ComponentActivity() {
         openerMany.launch(arrayOf("*/*"))
     }
 
-    // Full screen the YouTube way: the button turns the screen and holds it there until the phone
-    // is physically turned the same way; from then on turning the phone enters and leaves full
-    // screen by itself (as long as the system's auto-rotate allows it).
-    /** the status and navigation bars stay hidden outside full screen too (Settings) */
     private var immersive = false
     private var full = false
-    // a window that was already landscape (Quest, desktop mode) must not be forced upright on exit
     private val questWindow by lazy { packageManager.hasSystemFeature("oculus.hardware.standalone_vr") }
     private var wasLandscape = false
 
@@ -210,9 +197,7 @@ class MainActivity : ComponentActivity() {
         if (on && !full) wasLandscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
         full = on
         bars(!on && !immersive)
-        // a TV never turns
         if (state.platform.tv || questWindow) return
-        // tablets keep whichever way they're held when leaving full screen; phones go back upright
         val tablet = resources.configuration.smallestScreenWidthDp >= 600
         requestedOrientation = when {
             on -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
@@ -236,8 +221,6 @@ class MainActivity : ComponentActivity() {
                 if (angle == ORIENTATION_UNKNOWN) return
                 val sideways = angle in 60..120 || angle in 240..300
                 val upright = angle <= 30 || angle >= 330
-                // with the system's auto-rotate off, letting go would snap back to the locked
-                // (portrait) way and leave full screen: then the button's direction stays
                 if (!autoRotate()) return
                 when (requestedOrientation) {
                     ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE -> if (sideways) requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
@@ -252,14 +235,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        // with Android Auto connected the picture plays again while the app is on screen (#129)
         tube.platform.appOnScreen = true
         tube.platform.monitorInternet(true)
-        // opening the app again (it often stays alive in the background): look for a new version
         state.checkForUpdates()
-        // a download deleted from the folder by hand is no longer "downloaded"; a video put there is
         state.offline.refresh()
-        // and what the other devices changed, when a server is connected
         state.sync.foreground = true
         state.sync.refreshSoon()
         tube.platform.refreshYouTubeAccount(state)
@@ -280,7 +259,6 @@ class MainActivity : ComponentActivity() {
         if (state.pip || state.platform.tv || questWindow) return
         val landscape = newConfig.orientation == Configuration.ORIENTATION_LANDSCAPE
         if (newConfig.smallestScreenWidthDp >= 600) return
-        // Settings → Full screen when turned sideways (#58)
         if (landscape && state.store.settings.value.rotateFull && !state.fullscreen && state.current is Screen.Watch && state.playback.video != null) {
             state.fullscreen = true; wasLandscape = false; bars(false)
         } else if (!landscape && state.fullscreen) {
@@ -288,7 +266,6 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /** while casting, the volume keys turn the TV up and down */
     override fun onKeyDown(keyCode: Int, event: android.view.KeyEvent?): Boolean {
         val l = state.casting.link
         if (l != null && (keyCode == android.view.KeyEvent.KEYCODE_VOLUME_UP || keyCode == android.view.KeyEvent.KEYCODE_VOLUME_DOWN)) {
@@ -298,8 +275,6 @@ class MainActivity : ComponentActivity() {
         return super.onKeyDown(keyCode, event)
     }
 
-    /** a video on screen and playing; a song from the Music tab is only sound and keeps playing behind
-     *  other apps (a black picture-in-picture window for it was no use), unless its video is shown */
     private fun watchingVideo() = state.playback.video != null && state.casting.link == null && state.player.state.value.playing &&
         (!state.playback.music || state.playback.withVideo)
 
@@ -310,14 +285,12 @@ class MainActivity : ComponentActivity() {
         return b.build()
     }
 
-    /** the player's picture-in-picture button */
     fun startPip() {
         if (Build.VERSION.SDK_INT >= 26) runCatching { enterPictureInPictureMode(pipParams()) }
     }
 
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
-        // going home while a video plays: keep it in a small window
         if (watchingVideo() && Build.VERSION.SDK_INT >= 26) {
             runCatching { enterPictureInPictureMode(pipParams()) }
         }
@@ -334,8 +307,6 @@ class MainActivity : ComponentActivity() {
         tube.platform.appOnScreen = false
         tube.platform.monitorInternet(false)
         state.store.flush()
-        // background play is off: pause when the app goes away (but not into picture-in-picture)
-        // (music always keeps playing, as a music app does)
         if (!state.store.settings.value.backgroundPlay && !state.pip && !state.playback.music) state.platform.player.pause()
     }
 

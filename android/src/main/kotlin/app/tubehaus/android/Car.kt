@@ -34,11 +34,11 @@ import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.launch
 import okhttp3.Request
 
-/**
- * Android Auto: the lists the car shows (Home, Subscriptions, History, Library) and search, by
- * typing or by voice. A video picked in the car plays through the app's own Playback, as a tap on
- * the phone does, with the rest of that list after it. While a car is connected only the sound is loaded.
- */
+
+
+
+
+
 @OptIn(UnstableApi::class)
 class CarLibrary(private val ctx: Context) : MediaLibrarySession.Callback {
     companion object {
@@ -52,21 +52,17 @@ class CarLibrary(private val ctx: Context) : MediaLibrarySession.Callback {
         const val OFFLINE = "offline"
         const val SEARCH = "search"
         const val PL = "pl:"
-        /** the most a list shows (and a queue takes) */
         const val MAX = 100
     }
 
     private val app get() = ctx.tube.state
 
-    /** the last list shown for each folder: a picked video plays on with the ones after it */
     val shown = ConcurrentHashMap<String, List<Video>>()
     override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult {
         if (isCar(session, controller)) ctx.tube.platform.androidPlayer.audioOnly(true)
         return super.onConnect(session, controller)
     }
 
-    // whether a car is still there is read from the controllers connected now, not counted: a count could stay
-    // above zero when a car went without saying so, and the picture stayed off until the app was closed (#129)
     override fun onDisconnected(session: MediaSession, controller: MediaSession.ControllerInfo) {
         if (!isCar(session, controller)) return
         val still = session.connectedControllers.any { it != controller && isCar(session, it) }
@@ -76,7 +72,6 @@ class CarLibrary(private val ctx: Context) : MediaLibrarySession.Callback {
     private fun isCar(s: MediaSession, c: MediaSession.ControllerInfo) = s.isAutoCompanionController(c) || s.isAutomotiveController(c)
 
     override fun onGetLibraryRoot(session: MediaLibrarySession, browser: MediaSession.ControllerInfo, params: LibraryParams?): ListenableFuture<LibraryResult<MediaItem>> {
-        // the phone's "recent media" card asks for this too: only the car gets the lists
         if (params?.isRecent == true) return Futures.immediateFuture(LibraryResult.ofError(LibraryResult.RESULT_ERROR_NOT_SUPPORTED))
         L.lang = supportedLanguage(app.store.settings.value.lang) ?: "en"
         val extras = Bundle().apply { putBoolean("android.media.browse.SEARCH_SUPPORTED", true) }
@@ -129,7 +124,6 @@ class CarLibrary(private val ctx: Context) : MediaLibrarySession.Callback {
         return found
     }
 
-    /** "Hey Google, play … on TubeHaus": the search's first video plays, the rest come after it; nothing said plays Home */
     override fun onAddMediaItems(session: MediaSession, controller: MediaSession.ControllerInfo, mediaItems: List<MediaItem>): ListenableFuture<List<MediaItem>> {
         val q = mediaItems.firstOrNull()?.requestMetadata?.searchQuery ?: return Futures.immediateFuture(mediaItems)
         return future {
@@ -138,7 +132,6 @@ class CarLibrary(private val ctx: Context) : MediaLibrarySession.Callback {
         }
     }
 
-    /** Play in the car with nothing loaded: the last video you watched, where you left it */
     override fun onPlaybackResumption(session: MediaSession, controller: MediaSession.ControllerInfo): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
         val hist = app.store.lib.value.hist.take(MAX).map { it.video() }
         if (hist.isEmpty()) return Futures.immediateFailedFuture(UnsupportedOperationException("nothing watched yet"))
@@ -167,7 +160,6 @@ class CarLibrary(private val ctx: Context) : MediaLibrarySession.Callback {
                 .setMediaType(MediaMetadata.MEDIA_TYPE_FOLDER_MIXED).build(),
         ).build()
 
-    /** a video in a list: its id says which list, so the ones after it can follow */
     private fun video(parent: String, v: Video) = MediaItem.Builder().setMediaId("$parent|${v.id}")
         .setUri("tubehaus://video/${v.id}")
         .setMediaMetadata(
@@ -175,7 +167,6 @@ class CarLibrary(private val ctx: Context) : MediaLibrarySession.Callback {
                 .setIsBrowsable(false).setIsPlayable(true).setMediaType(MediaMetadata.MEDIA_TYPE_VIDEO).build(),
         ).build()
 
-    /** a list's id and the video's id out of [video]'s media id */
     fun split(mediaId: String): Pair<String, String>? {
         val i = mediaId.lastIndexOf('|')
         if (i <= 0 || i == mediaId.length - 1) return null
@@ -185,7 +176,6 @@ class CarLibrary(private val ctx: Context) : MediaLibrarySession.Callback {
     private fun pageOf(items: List<MediaItem>, page: Int, size: Int): List<MediaItem> =
         if (size <= 0 || size == Int.MAX_VALUE) items else items.drop(page * size).take(size)
 
-    /** runs [f] on the app's scope; a failed load shows an empty list rather than an error */
     private fun <T> future(f: suspend () -> T): ListenableFuture<T> {
         val r = SettableFuture.create<T>()
         app.scope.launch { runCatching { f() }.onSuccess { r.set(it) }.onFailure { r.setException(it) } }
@@ -193,10 +183,6 @@ class CarLibrary(private val ctx: Context) : MediaLibrarySession.Callback {
     }
 }
 
-/**
- * The session's player: the app's ExoPlayer, except that a video picked in the car (or by voice)
- * is opened by the app's Playback, which finds its streams; and Next plays what comes next.
- */
 @OptIn(UnstableApi::class)
 class CarPlayer(private val ctx: Context, exo: Player, private val lib: CarLibrary) : ForwardingPlayer(exo) {
     private val app get() = ctx.tube.state
@@ -221,7 +207,6 @@ class CarPlayer(private val ctx: Context, exo: Player, private val lib: CarLibra
     override fun seekToNext() = app.playback.skipNext()
     override fun seekToNextMediaItem() = app.playback.skipNext()
     override fun hasNextMediaItem(): Boolean = app.playback.next != null
-    // music: Previous goes to the song before (or the start of this one)
     override fun seekToPrevious() { if (app.playback.music) app.playback.previous() else super.seekToPrevious() }
     override fun seekToPreviousMediaItem() { if (app.playback.music) app.playback.previous() else super.seekToPreviousMediaItem() }
     override fun hasPreviousMediaItem(): Boolean = app.playback.music || super.hasPreviousMediaItem()
@@ -235,10 +220,10 @@ class CarPlayer(private val ctx: Context, exo: Player, private val lib: CarLibra
     override fun isCommandAvailable(command: Int): Boolean = withNext(super.getAvailableCommands()).contains(command)
 }
 
-/**
- * Thumbnails for the car's lists. Android Auto only loads pictures from content:// addresses, so
- * this fetches YouTube's (the 16:9 one without black bars) and hands over a copy kept in the cache.
- */
+
+
+
+
 class ArtProvider : ContentProvider() {
     companion object {
         fun uri(ctx: Context, id: String): Uri = Uri.parse("content://${ctx.packageName}.art/$id.jpg")
@@ -263,7 +248,6 @@ class ArtProvider : ContentProvider() {
                 part.delete()
                 throw FileNotFoundException(e.message)
             }
-            // keep the newest few hundred
             dir.listFiles()?.filter { it.name.endsWith(".jpg") }?.sortedByDescending { it.lastModified() }?.drop(400)?.forEach { it.delete() }
         }
         return ParcelFileDescriptor.open(f, ParcelFileDescriptor.MODE_READ_ONLY)

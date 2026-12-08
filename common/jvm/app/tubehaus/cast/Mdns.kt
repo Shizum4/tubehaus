@@ -11,21 +11,11 @@ import java.net.NetworkInterface
 import java.net.SocketTimeoutException
 import kotlin.concurrent.thread
 
-/**
- * Finds Google Cast devices (Chromecasts, Google TVs, TVs and speakers with Cast built in) on
- * the local network: one DNS question to the multicast DNS group, "who is _googlecast._tcp?",
- * and each device answers with its name, address and port.
- *
- * The question goes out from an ordinary port, so the devices answer straight back to it
- * ("legacy unicast", RFC 6762 6.7): no need to share port 5353 with the system's own responder.
- * The group itself is also listened to where that works, for devices that answer to everyone.
- */
 internal object Mdns {
     private val GROUP: InetAddress = InetAddress.getByName("224.0.0.251")
     private const val PORT = 5353
     private const val SERVICE = "_googlecast._tcp.local"
 
-    /** asks for [ms] milliseconds; [found] is called once for each device, from a background thread */
     fun discover(ms: Long, found: (CastDevice) -> Unit) {
         val seen = HashSet<String>()
         val lock = Any()
@@ -45,7 +35,6 @@ internal object Mdns {
                 }
             }
         }
-        // the group itself (port 5353), shared with whatever else listens there; fine if it can't be had
         val group = runCatching {
             MulticastSocket(null as java.net.SocketAddress?).apply {
                 reuseAddress = true
@@ -72,9 +61,6 @@ internal object Mdns {
                 }
             }
         }
-        // three times, a second apart: a sleeping device or a lost packet gets another chance. Some
-        // devices (Google TVs) ignore a plain question from an ordinary port, so it goes out marked
-        // "answer me directly" (QU) as well, and once more from port 5353 itself, on every network
         repeat(3) { i ->
             for (s in sockets) {
                 runCatching { s.send(DatagramPacket(qu, qu.size, GROUP, PORT)) }
@@ -91,7 +77,6 @@ internal object Mdns {
         group?.let { runCatching { it.close() } }
     }
 
-    /** Wi-Fi and Ethernet (IPv4, private addresses), not VPN tunnels or the loopback */
     private fun interfaces(): List<Pair<NetworkInterface, InetAddress>> = runCatching {
         NetworkInterface.getNetworkInterfaces().toList().filter {
             runCatching { it.isUp && !it.isLoopback && it.supportsMulticast() && !it.isVirtual && !it.isPointToPoint }.getOrDefault(false)
@@ -100,19 +85,17 @@ internal object Mdns {
         }
     }.getOrDefault(emptyList())
 
-    /** [unicast]: the QU bit, asking for the answer straight back rather than to the group */
     private fun query(unicast: Boolean): ByteArray {
         val b = ByteArrayOutputStream()
-        b.write(byteArrayOf(0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0))     // id 0, a query, one question
+        b.write(byteArrayOf(0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0))
         for (label in SERVICE.split('.')) { val l = label.toByteArray(); b.write(l.size); b.write(l) }
         b.write(0)
-        b.write(byteArrayOf(0, 12, if (unicast) 0x80.toByte() else 0, 1))   // PTR, IN (and QU)
+        b.write(byteArrayOf(0, 12, if (unicast) 0x80.toByte() else 0, 1))
         return b.toByteArray()
     }
 
     private class Rec(val name: String, val type: Int, val at: Int, val len: Int)
 
-    /** the devices described in one answer; [from] is the sender, the address when no A record came along */
     fun parse(p: ByteArray, n: Int, from: String): List<CastDevice> = runCatching {
         if (n < 12) return emptyList()
         fun u16(i: Int) = ((p[i].toInt() and 0xff) shl 8) or (p[i + 1].toInt() and 0xff)
@@ -157,7 +140,6 @@ internal object Mdns {
         }
     }.getOrDefault(emptyList())
 
-    /** a DNS name at [start] (labels, or a pointer back into the packet) and where the record goes on */
     private fun name(p: ByteArray, n: Int, start: Int): Pair<String, Int> {
         val parts = ArrayList<String>()
         var i = start

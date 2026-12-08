@@ -44,17 +44,14 @@ import java.net.URI
 private val home = System.getProperty("user.home")
 val isMac = System.getProperty("os.name").startsWith("Mac")
 
-/** Linux: $XDG_CONFIG_HOME or ~/.config (in the Flatpak, ~/.var/app/<id>/config: the sandbox can't write to ~/.config) */
 private val linuxConfig = System.getenv("XDG_CONFIG_HOME")?.takeIf { it.startsWith("/") } ?: "$home/.config"
 private val linuxCache = System.getenv("XDG_CACHE_HOME")?.takeIf { it.startsWith("/") } ?: "$home/.cache"
 
 class DesktopPlatform : Platform {
     override val name = "desktop"
-    // Windows: %APPDATA%; macOS: ~/Library/Application Support (and Caches); Linux: XDG config and cache folders
     override val dataDir: Path = File(System.getenv("APPDATA") ?: if (isMac) "$home/Library/Application Support" else linuxConfig, "TubeHaus").toOkioPath()
     override val cacheDir: Path = File(System.getenv("LOCALAPPDATA") ?: if (isMac) "$home/Library/Caches" else linuxCache, "TubeHaus").toOkioPath()
     override val touch = false
-    /** Roboto, YouTube's own type face, one variable font file for every weight (resources: common/fonts) */
     override val font: androidx.compose.ui.text.font.FontFamily? by lazy {
         val data = DesktopPlatform::class.java.getResourceAsStream("/Roboto.ttf")?.use { it.readBytes() }
             ?: DesktopPlatform::class.java.getResourceAsStream("/PretendardVariable.ttf")?.use { it.readBytes() } ?: return@lazy null
@@ -65,7 +62,6 @@ class DesktopPlatform : Platform {
             })
         }.getOrNull()
     }
-    // TUBEHAUS_TV=1: the TV layout on a computer, driven with the arrow keys, Enter and Escape (to try it without a TV)
     override val tv = System.getenv("TUBEHAUS_TV") == "1"
     val mpv = MpvPlayer()
     override val player get() = mpv
@@ -75,7 +71,6 @@ class DesktopPlatform : Platform {
     override val nearby: app.tubehaus.ui.Nearby by lazy { app.tubehaus.cast.Lan() }
     var window: WindowState? = null
     var frame: Frame? = null
-    /** opens another window of the app with a video (set by [startApp]) */
     var onNewWindow: ((app.tubehaus.engine.Video, List<app.tubehaus.engine.Video>) -> Boolean)? = null
     override fun newWindow(v: app.tubehaus.engine.Video, queue: List<app.tubehaus.engine.Video>) = onNewWindow?.invoke(v, queue) ?: false
 
@@ -122,7 +117,6 @@ class DesktopPlatform : Platform {
     }
 
     override fun setFullscreen(on: Boolean) {
-        // the title bar and borders come off and the window covers the monitor; Java's own full screen keeps the title bar
         val f = frame
         if (f != null && WinFrame.fullscreen(f, on)) return
         window?.placement = if (on) WindowPlacement.Fullscreen else WindowPlacement.Floating
@@ -133,8 +127,6 @@ class DesktopPlatform : Platform {
         WinFrame.titleBar(f, (background.red * 255).toInt(), (background.green * 255).toInt(), (background.blue * 255).toInt())
     }
 
-    // the window's drawing surface, which has the keyboard focus, takes keys with or without the input method
-    // (the one turned off is remembered: by the time it is turned back on the focus may be elsewhere)
     private var plain: java.awt.Component? = null
     override fun plainKeys(on: Boolean) {
         if (on) {
@@ -149,14 +141,11 @@ class DesktopPlatform : Platform {
     override val canTranslate get() = translator.available
     override suspend fun translate(text: String, target: String) = translator.translate(text, target)
 
-    // an invisible pointer while the video plays with its controls hidden
     override val blankPointer = PointerIcon(
         Toolkit.getDefaultToolkit().createCustomCursor(BufferedImage(16, 16, BufferedImage.TYPE_INT_ARGB), Point(0, 0), "none"),
     )
 }
 
-// a crash (also one before the window opens) is written to crash.log in the data folder and shown,
-// so that "it closes right after start" comes with a reason that can be sent in
 private var shown = false
 
 fun crashed(where: String, e: Throwable) {
@@ -170,7 +159,6 @@ fun crashed(where: String, e: Throwable) {
     }
     runCatching { dir.mkdirs(); log.appendText(text) }
     System.err.print(text)
-    // a message only when nothing of the app is on screen any more (a hiccup in a running window is just logged)
     if (shown || java.awt.Frame.getFrames().any { it.isVisible }) return
     shown = true
     runCatching {
@@ -194,33 +182,23 @@ fun main() {
 }
 
 private fun startApp() {
-    // macOS: the title bar's light or dark look is fixed when the window system starts, so it is
-    // chosen here from the saved theme (dark and black: dark; light: light; otherwise the system's)
     if (isMac) {
         val dir = File("$home/Library/Application Support", "TubeHaus")
         val theme = runCatching { Regex(""""dark"\s*:\s*(\d)""").find(File(dir, "settings.json").readText())?.groupValues?.get(1) }.getOrNull()
         System.setProperty("apple.awt.application.appearance", when (theme) { "2", "3" -> "NSAppearanceNameDarkAqua"; "1" -> "NSAppearanceNameAqua"; else -> "system" })
     }
-    // libmpv-2.dll: next to the installed app, or in desktop/resources/windows when run from Gradle;
-    // on macOS the libmpv inside the app first, else Homebrew's mpv (Apple Silicon /opt/homebrew, Intel /usr/local)
-    // or MacPorts' (/opt/local), which aren't on the default search path
     val bundled = System.getProperty("compose.application.resources.dir") ?: File("resources/windows").absolutePath
     System.setProperty("jna.library.path", if (isMac) "$bundled:/opt/homebrew/lib:/usr/local/lib:/opt/local/lib" else bundled)
     val platform = DesktopPlatform()
-    // what nothing else plays: SABR in a small JavaScript engine of the app's own (QuickJS, no browser), its formats
-    // kept in the cache while they play. TUBEHAUS_SABR=browser: the way before, a hidden Edge or Chrome page.
     app.tubehaus.engine.Sabr.dir = File(platform.cacheDir.toString(), "sabr").apply { deleteRecursively() }
     app.tubehaus.engine.Sabr.host = if (System.getenv("TUBEHAUS_SABR") == "browser" && BrowserSabr.browser() != null)
         BrowserSabr(File(platform.cacheDir.toString(), "sabr-browser"))
-    // QuickJS, and the browser page where QuickJS can't run on this machine
     else app.tubehaus.engine.Fallback(app.tubehaus.engine.JsSabr({ name -> DesktopPlatform::class.java.getResourceAsStream("/$name")?.use { it.readBytes().decodeToString() } },
         File(platform.cacheDir.toString(), "sabr-js"))) { if (BrowserSabr.browser() != null) BrowserSabr(File(platform.cacheDir.toString(), "sabr-browser")) else null }
     app.tubehaus.engine.YouTube.prewarm(4_000)
     app.tubehaus.engine.Sabr.only = System.getenv("TUBEHAUS_SABR_ONLY") != null
     val state = AppState(platform, Store(platform.dataDir))
-    // macOS Control Center and the media keys: what plays and its buttons
     MacMediaControls(state, File(platform.cacheDir.toString(), "nowplaying")).start()
-    // more windows: a video opened with a middle click, each with its own player, the library shared
     val extras = androidx.compose.runtime.mutableStateListOf<Extra>()
     var open: ((app.tubehaus.engine.Video, List<app.tubehaus.engine.Video>) -> Boolean)? = null
     open = { v, q ->
@@ -259,10 +237,8 @@ private fun startApp() {
     }
 }
 
-/** another window: its own player and page, the first window's library */
 private class Extra(val platform: DesktopPlatform, val state: AppState, val video: app.tubehaus.engine.Video, val queue: List<app.tubehaus.engine.Video>)
 
-/** one window of the app: [state]'s pages, the keys and the mouse's side buttons */
 @androidx.compose.runtime.Composable
 private fun AppWindow(state: AppState, platform: DesktopPlatform, ws: WindowState, title: String, onClose: () -> Unit) {
         Window(
@@ -273,14 +249,11 @@ private fun AppWindow(state: AppState, platform: DesktopPlatform, ws: WindowStat
             onPreviewKeyEvent = { e ->
                 if (e.type != KeyEventType.KeyDown) false
                 else when (e.key) {
-                    // Esc leaves the window's own full screen too (macOS's green button) before it goes back
-                    // the TV layout (TUBEHAUS_TV) takes Esc as the remote's Back, and the arrows itself
                     Key.Escape -> if (platform.tv) false else if (!state.fullscreen && ws.placement == WindowPlacement.Fullscreen) {
                         ws.placement = WindowPlacement.Floating; true
                     } else state.back()
                     Key.F11 -> { state.setFull(!state.fullscreen); true }
                     Key.F5 -> { state.reload.value++; true }
-                    // back and forward as in a browser: Alt+Left/Right, on a Mac also Cmd+[ and Cmd+]
                     Key.DirectionLeft, Key.DirectionRight, Key.LeftBracket, Key.RightBracket -> {
                         val arrow = e.key == Key.DirectionLeft || e.key == Key.DirectionRight
                         val back = e.key == Key.DirectionLeft || e.key == Key.LeftBracket
@@ -292,20 +265,16 @@ private fun AppWindow(state: AppState, platform: DesktopPlatform, ws: WindowStat
                             else -> false
                         }
                     }
-                    // the player's keys (space, arrows, J/K/L, F, M) where a video is on screen
                     else -> when {
                         platform.tv -> false
                         state.current is Screen.Shorts -> state.shortsKeys?.invoke(e.key) ?: false
                         state.fullscreen || state.current is Screen.Watch ->
-                            // < and > by the character (an AZERTY or AltGr layout puts them elsewhere), then the keys by place
                             playerSpeedChar(state, e.utf16CodePoint) ||
                                 !e.isCtrlPressed && !e.isMetaPressed && !e.isAltPressed && playerKey(state, e.key, e.isShiftPressed)
                         else -> false
                     }
                 }
             },
-            // Home takes the page's list back to the top (#128); here, after the page had its turn,
-            // so in a text box it still moves the cursor, and on the watch page it still seeks to the start
             onKeyEvent = { e ->
                 if (e.type == KeyEventType.KeyDown && (e.key == Key.MoveHome || e.key == Key.Home) && !platform.tv &&
                     !state.fullscreen && state.current !is Screen.Watch && state.current !is Screen.Shorts) { state.homeKey++; true } else false
@@ -315,7 +284,6 @@ private fun AppWindow(state: AppState, platform: DesktopPlatform, ws: WindowStat
                 platform.frame = window
                 WinFrame.darkTitleBar(window)
             }
-            // the mouse's side buttons go back and forward
             @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
             androidx.compose.foundation.layout.Box(
                 androidx.compose.ui.Modifier.onPointerEvent(PointerEventType.Press, PointerEventPass.Initial) { ev ->

@@ -8,15 +8,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
 
-/**
- * The player's way to a video's streams, quicker:
- * - the next video is asked for before it is needed (near the end of this one, during the "Up
- *   next" countdown), so it starts at once;
- * - a request already on its way is joined rather than sent again;
- * - a video just watched, opened again (back from the mini player, replayed from history), uses
- *   the answer it already has while its links are still good.
- * Used from the main thread only (app.scope), so its maps need no lock.
- */
 object Streams {
     private const val KEEP = 12
     private val done = LinkedHashMap<String, Stream>()
@@ -41,31 +32,22 @@ object Streams {
         }.also { going[id] = it }
     }
 
-    /** the streams of [id]: kept, already on the way, or asked for now */
     suspend fun get(scope: CoroutineScope, id: String): Stream {
         cached(id)?.let { return it }
         return request(scope, id).await()
     }
 
-    /** asks for [id] now, for later; does nothing when it is kept or on its way already */
     fun prefetch(scope: CoroutineScope, id: String) {
         if (cached(id) != null) return
         val d = request(scope, id)
-        d.invokeOnCompletion { }   // a failure here only means the real open asks again
+        d.invokeOnCompletion { }
     }
 
-    /** a link stopped working (403 and the like): ask afresh next time */
     fun forget(id: String) { done.remove(id) }
 
-    /** everything kept: the playback method changed */
     fun clear() { done.clear() }
 }
 
-/**
- * The same for what shows under a video (title, likes, description, related videos): YouTube takes
- * about half a second for it, more than for the streams. It is asked for together with the streams
- * when a card is pressed, and kept for 30 minutes, so the page is filled when it opens.
- */
 object Infos {
     private const val KEEP = 30
     private val done = LinkedHashMap<String, Pair<Long, Details>>()

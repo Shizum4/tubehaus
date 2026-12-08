@@ -1,6 +1,5 @@
 package app.tubehaus.ui
 
-// Shared labels use the Polish translations from the web client.
 internal val polish by lazy { mapOf(
     "Flat" to "Płaski",
     "Bass boost" to "Wzmocnienie basu",

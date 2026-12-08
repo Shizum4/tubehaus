@@ -31,27 +31,19 @@ import androidx.compose.ui.unit.dp
 import app.tubehaus.engine.Sys
 import kotlinx.coroutines.delay
 
-/*
- * Save new videos by themselves: on a channel's page, "Save new videos" downloads each video the
- * channel puts out from then on (not the older ones), in the download quality from Settings, so they
- * are there to watch offline. Checked when the app opens and every half hour while it is open; never
- * on mobile data, and at most three a channel at a time.
- */
 
-/** turns it on or off for a channel; on: only videos from now on */
 fun AppState.setAutoSave(cid: String, on: Boolean) = store.settings.update { s ->
     if (on) s.copy(autoSave = s.autoSave + (cid to Sys.nowMs() / 1000))
     else s.copy(autoSave = s.autoSave - cid)
 }
 
-/** at the top of the app: the half-hourly look */
 @Composable
 fun AutoSaveRunner(app: AppState) {
     if (!app.platform.canDownload) return
     val any = app.store.settings.state.collectAsState().value.autoSave.isNotEmpty()
     LaunchedEffect(any) {
         if (!any) return@LaunchedEffect
-        delay(20_000)              // after the app has settled
+        delay(20_000)
         while (true) {
             runCatching { autoSaveOnce(app) }
             delay(30 * 60_000L)
@@ -72,7 +64,6 @@ private suspend fun autoSaveOnce(app: AppState) {
     }
 }
 
-/** on a channel's page, beside Subscribe */
 @Composable
 fun AutoSaveButton(app: AppState, cid: String, modifier: Modifier = Modifier) {
     if (!app.platform.canDownload || cid.isEmpty()) return

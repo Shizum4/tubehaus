@@ -36,20 +36,19 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import app.tubehaus.engine.Sys
 
-/*
- * Kids mode: only videos from the channels a parent picked, an optional daily time limit, and a PIN to
- * leave it. While it is on, the Music and Shorts tabs and the comments are hidden (the switches as they
- * were come back when it is turned off), Home shows the picked channels' new videos, and Settings is
- * locked behind the PIN.
- */
 
-/** whether a video or channel may be seen: always, unless kids mode is on and the channel isn't picked */
+
+
+
+
+
+
+
 fun AppState.kidsAllow(channelId: String): Boolean {
     val s = store.settings.value
     return !s.kids || channelId in s.kidsChannels
 }
 
-/** kids mode with a daily limit, and today's watching has reached it */
 fun AppState.kidsTimeUp(): Boolean {
     val s = store.settings.value
     if (!s.kids || s.kidsMinutes <= 0) return false
@@ -57,7 +56,7 @@ fun AppState.kidsTimeUp(): Boolean {
     return d.video + d.music >= s.kidsMinutes * 60L
 }
 
-/** turns kids mode on with these channels, PIN and limit, or off (the hidden tabs and comments as before) */
+
 fun AppState.setKids(on: Boolean, pin: String = "", channels: List<String> = emptyList(), minutes: Int = 0) {
     store.settings.update { s ->
         if (on) s.copy(
@@ -76,7 +75,7 @@ fun AppState.setKids(on: Boolean, pin: String = "", channels: List<String> = emp
     if (on && playback.video?.channelId?.let { it !in channels } == true) playback.close()
 }
 
-/** a page kids mode keeps closed */
+
 @Composable
 fun KidsBlocked(app: AppState) {
     FeedOff(tr("Not in kids mode"), tr("This channel isn't one of the channels picked for kids mode.")) {
@@ -84,7 +83,7 @@ fun KidsBlocked(app: AppState) {
     }
 }
 
-/** Settings while kids mode is on: what it allows, and the PIN to turn it off */
+
 @Composable
 fun KidsLock(app: AppState) {
     val s by app.store.settings.state.collectAsState()
@@ -112,7 +111,7 @@ fun KidsLock(app: AppState) {
     }
 }
 
-/** Settings → Wellbeing → Kids mode: pick the channels from your subscriptions, a daily limit and a PIN */
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun KidsSetupDialog(app: AppState, close: () -> Unit) {

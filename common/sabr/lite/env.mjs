@@ -1,7 +1,3 @@
-// TubeHaus SABR without a browser: a page-like world for ../page-src.mjs inside QuickJS (the app's JsSabr).
-// jsdom stands in for the document BotGuard looks at; fetch goes to the host: __fetch(json, body) for the head and
-// __read(id) for each piece of the body (the app, quickjs-kt), or __fetch(id, json) with __thFetchHead/Data/End
-// called back (a host that pushes, as the test in test.mjs does).
 import { JSDOM } from "jsdom";
 import { ReadableStream, WritableStream, TransformStream, ByteLengthQueuingStrategy, CountQueuingStrategy } from "web-streams-polyfill";
 
@@ -11,7 +7,6 @@ Object.assign(g, { ReadableStream, WritableStream, TransformStream, ByteLengthQu
 const ORIGIN = "https://www.youtube.com";
 const UA = g.__ua || "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36(KHTML, like Gecko)";
 
-// ---- fetch through the host
 const b64u8 = (s) => g.__b64u8(s);
 const u8b64 = (u8) => { let s = ""; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); };
 class Headers {
@@ -29,7 +24,6 @@ class Response {
 }
 const open = new Map();
 let fid = 0;
-// the app's way (quickjs-kt): __fetch(json, body) answers the head, __read(id) each piece of the body (null at its end)
 const pullFetch = async (input, o = {}) => {
   const url = new URL(String(input && input.url || input), ORIGIN + "/").href;
   const h = { "user-agent": UA, "accept-language": "en-US,en;q=0.9", origin: ORIGIN, referer: ORIGIN + "/", ...Object.fromEntries(new Headers(o.headers)._m) };
@@ -45,15 +39,12 @@ const pullFetch = async (input, o = {}) => {
   }, { highWaterMark: 0 });
   return new Response(head.status, new Headers(head.headers), stream);
 };
-// commands from the app, one at a time off __next(); answers go back through __reply(id, value, error)
 g.__thLoop = async () => {
   for (;;) {
     const c = await __next();
     if (c == null) return "closed";
     const m = JSON.parse(c);
     (async () => {
-      // a long string with letters past ASCII (a Korean video's player answer) is cut off at 64 KB on its way out of
-      // QuickJS: such answers go as their UTF-8 bytes
       try { const v = await window.__thSabr[m.f](...m.a); if (m.id) __reply(m.id, v == null ? null : /[^\x00-\x7f]/.test(String(v)) ? new TextEncoder().encode(String(v)) : String(v), null); }
       catch (e) { if (m.id) __reply(m.id, null, String((e && e.message) || e)); }
     })();
@@ -82,8 +73,6 @@ if (!g.AbortController || !new g.AbortController().signal.addEventListener.lengt
     abort(r) { if (this.signal.aborted) return; this.signal.aborted = true; this.signal.reason = r || new Error("AbortError"); for (const f of this._ls.slice()) f({ type: "abort" }); this.signal.onabort?.({ type: "abort" }); } };
 }
 
-// ---- a window for BotGuard (as in a browser page on www.youtube.com)
-// jsdom, as the server uses (YouTube takes its tokens; happy-dom's pass BotGuard but the video server turns them down)
 const win = new JSDOM('<!DOCTYPE html><html lang="en"><head><title></title></head><body></body></html>', { url: ORIGIN, referrer: ORIGIN + "/", userAgent: UA }).window;
 const ctx2d = { fillRect() {}, clearRect() {}, getImageData: (_x, _y, w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }), putImageData() {}, createImageData: () => [], setTransform() {}, drawImage() {}, save() {}, fillText() {}, restore() {}, beginPath() {}, moveTo() {}, lineTo() {}, closePath() {}, stroke() {}, translate() {}, scale() {}, rotate() {}, arc() {}, fill() {}, measureText: () => ({ width: 0 }), transform() {}, rect() {}, clip() {} };
 if (win.HTMLCanvasElement) win.HTMLCanvasElement.prototype.getContext = (id) => (id === "2d" ? ctx2d : null);

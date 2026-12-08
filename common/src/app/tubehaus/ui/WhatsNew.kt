@@ -24,10 +24,6 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import app.tubehaus.engine.Remote
 
-/**
- * What each version changed, in the app: the "What's new" list of its release on GitHub. Shown
- * once after an update (the versions since the last one opened) and from Settings → About.
- */
 @Composable
 fun WhatsNewDialog(app: AppState, notes: List<Remote.Notes>) {
     AlertDialog(
@@ -37,7 +33,6 @@ fun WhatsNewDialog(app: AppState, notes: List<Remote.Notes>) {
             if (notes.isEmpty()) Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
             else LazyColumn(Modifier.heightIn(max = 460.dp)) {
                 items(notes, key = { it.version }) { n ->
-                    // focusable: a TV remote moves through the versions, and the list scrolls with it
                     Column(Modifier.fillMaxWidth().focusable().padding(bottom = 16.dp)) {
                         Text("Hikari ${n.version}", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 6.dp))
                         NoteLines(n.lines)
@@ -51,7 +46,6 @@ fun WhatsNewDialog(app: AppState, notes: List<Remote.Notes>) {
     )
 }
 
-/** a release's notes: "- " lines as bullets, "  - " as smaller ones under them, **bold** as bold */
 @Composable
 fun NoteLines(lines: List<String>) {
     Column {

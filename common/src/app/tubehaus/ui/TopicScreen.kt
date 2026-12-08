@@ -33,11 +33,11 @@ import app.tubehaus.engine.Video
 import app.tubehaus.engine.YouTube
 import kotlinx.coroutines.launch
 
-/**
- * YouTube's own topic pages, the ones its app opens from the tabs at the top (Music, Live) and from
- * "More": each is a channel of YouTube's whose first tab is one flat list of videos and playlists.
- * What they hold depends on the region (News is empty in some), so an empty page says so.
- */
+
+
+
+
+
 val TOPICS = linkedMapOf(
     "Music" to "UC-9-kyTW8ZkZNDHQJ6FgpwQ",
     "Live" to "UC4R8DWoMoI7CAwX8_LjQHig",
@@ -48,10 +48,9 @@ val TOPICS = linkedMapOf(
     "Fashion & beauty" to "UCrpQ4p1Ql_hG8rKXIKM1MOQ",
 )
 
-/** the topics that are tabs at the top on a phone; the rest are under "More" */
 val TOP_TOPICS = listOf("Live")
 
-/** the screens the phone's top tabs switch between, all under Home in the bottom bar */
+
 fun Screen.underHome(): Boolean = this == Screen.Home || this == Screen.Subs || (this is Screen.Topic && key in TOP_TOPICS)
 
 @Composable
@@ -61,11 +60,9 @@ fun TopicScreen(app: AppState, key: String) {
     val pager = rememberPager("topic:$key", { YouTube.channel(id, null as String?).items }, { YouTube.browseMore(it) })
     val noShorts = app.noShorts
     val items: List<Item> = pager.items.filter { !(noShorts && it is Video && it.short) && !(it is Video && it.members) }
-    // a topic opened from "More" has a title above it; the top tabs already say which one is open
     val titled = key !in TOP_TOPICS || app.platform.tv
     when {
         items.isEmpty() && pager.error != null -> Problem(pager.error!!) { scope.launch { pager.load() } }
-        // grey shapes while the first page comes, as on YouTube
         items.isEmpty() && (pager.loading || !pager.started) -> Skeleton()
         items.isEmpty() && pager.started && !pager.loading -> Column {
             if (titled) SectionTitle(tr(key))
@@ -78,17 +75,15 @@ fun TopicScreen(app: AppState, key: String) {
     }
 }
 
-/**
- * The phone's tabs under the top bar, as in YouTube's app: Home, Subscriptions, Music, Live and
- * More (the other topics). With the home feed turned off (focus) only Home and Subscriptions stay.
- */
+
+
+
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TopTabs(app: AppState) {
     val root = app.stack.firstOrNull() ?: Screen.Home
     val discover = !app.store.settings.value.homeOff
-    // on Home itself one row for everything, as YouTube's: All and Discover (the feed),
-    // then the other pages, then where the feed comes from (region, taste profile)
     val onHome = root == Screen.Home && discover && !app.store.settings.value.kids
     val screens = buildList<Pair<Screen, String>> {
         if (!onHome) add(Screen.Home to tr("Home"))
@@ -96,7 +91,6 @@ fun TopTabs(app: AppState) {
     }
     var more by remember { mutableStateOf(false) }
     val open = screens.indexOfFirst { it.first == root }.let { if (onHome) -1 else it.coerceAtLeast(0) }
-    // pills in a row that scrolls sideways, the open one filled (the web 1.0's tabs)
     androidx.compose.foundation.layout.Row(
         Modifier.fillMaxWidth().horizontalScroll(androidx.compose.foundation.rememberScrollState())
             .padding(horizontal = if (LocalCompact.current) 12.dp else 16.dp, vertical = 6.dp),
@@ -122,7 +116,7 @@ fun TopTabs(app: AppState) {
     }
 }
 
-/** one of the top tabs: a pill, the open one filled with the text colour */
+
 @Composable
 private fun TopTab(selected: Boolean, label: String, onClick: () -> Unit) {
     Chip(selected, onClick = onClick, label = label, icon = null)

@@ -4,11 +4,6 @@ import java.io.File
 import java.io.OutputStream
 import java.io.RandomAccessFile
 
-/**
- * A saved video's two files (YouTube's DASH: picture and sound apart) put into one file that any
- * player opens, without re-encoding and without ffmpeg: fragmented MP4 + M4A into one MP4, WebM +
- * WebM into one WebM. The pieces are copied as they are and laid out in time order.
- */
 object Mux {
     fun join(video: File, audio: File, out: File) {
         val webm = video.name.endsWith(".webm")
@@ -38,7 +33,6 @@ object Mux {
     private fun put32(b: ByteArray, i: Int, v: Long) { for (k in 0..3) b[i + k] = (v shr (24 - 8 * k)).toByte() }
     private fun u64(b: ByteArray, i: Int) = (u32(b, i) shl 32) or u32(b, i + 4)
 
-    // ------------------------------------------------------------------ MP4
 
     private class Box(val type: String, val at: Long, val size: Long, val head: Int)
 
@@ -57,7 +51,6 @@ object Mux {
         return l
     }
 
-    /** children of a box held in memory: (type, start, end) */
     private fun kids(b: ByteArray, from: Int, to: Int): List<Triple<String, Int, Int>> {
         val l = ArrayList<Triple<String, Int, Int>>()
         var p = from
@@ -92,7 +85,6 @@ object Mux {
         val mvexR = mk.first { it.first == "mvex" }
         val trexR = kids(moov, mvexR.second + 8, mvexR.third).first { it.first == "trex" }
         val trex = moov.copyOfRange(trexR.second, trexR.third)
-        // tkhd and trex take the new track number
         for ((t, s, _) in kids(trak, 8, trak.size)) if (t == "tkhd") put32(trak, s + 12 + if (trak[s + 8].toInt() == 1) 16 else 8, id.toLong())
         put32(trex, 12, id.toLong())
         var scale = 1000L
@@ -111,11 +103,10 @@ object Mux {
         RandomAccessFile(video, "r").use { vf -> RandomAccessFile(audio, "r").use { af ->
             val (v, mvhd) = track(vf, 1)
             val (a, _) = track(af, 2)
-            put32(mvhd, mvhd.size - 4, 3) // next_track_ID
+            put32(mvhd, mvhd.size - 4, 3)
             val ftyp = boxes(vf, 0, vf.length()).first { it.type == "ftyp" }
             o.write(vf.bytes(ftyp.at, ftyp.size.toInt()))
             o.write(box("moov", mvhd, v.trak, a.trak, box("mvex", v.trex, a.trex)))
-            // each fragment with its start in seconds, both tracks in time order
             class Frag(val t: Track, val moof: Box, val mdat: Box, val time: Double)
             fun times(t: Track) = t.frags.map { (moof, mdat) ->
                 val m = t.f.bytes(moof.at, moof.size.toInt())
@@ -131,7 +122,6 @@ object Mux {
                 for ((k, s, e) in kids(m, 8, m.size)) {
                     if (k == "mfhd") put32(m, s + 12, seq++)
                     if (k == "traf") for ((k2, s2, _) in kids(m, s + 8, e)) if (k2 == "tfhd") {
-                        // offsets from the file's start would point into the old file
                         if (m[s2 + 11].toInt() and 1 != 0) error("base-data-offset")
                         put32(m, s2 + 12, id)
                     }
@@ -142,7 +132,6 @@ object Mux {
         } }
     }
 
-    // ------------------------------------------------------------------ WebM
 
     private const val SEGMENT = 0x18538067L
     private const val INFO = 0x1549A966L
@@ -156,7 +145,6 @@ object Mux {
     private const val GROUP = 0xA0L
     private const val BLOCK = 0xA1L
 
-    /** an element: id, where its data starts, its data length (-1 unknown), where it ends */
     private class El(val id: Long, val at: Long, val data: Long, val len: Long) { val end get() = data + len }
 
     private fun vint(f: RandomAccessFile, p: Long, keepMarker: Boolean): Pair<Long, Int> {
@@ -198,7 +186,6 @@ object Mux {
     }
     private fun ebml(id: Long, data: ByteArray) = idBytes(id) + sizeBytes(data.size.toLong()) + data
 
-    /** a TrackEntry with its number and UID changed */
     private fun entry(f: RandomAccessFile, e: El, number: Int): ByteArray {
         val out = java.io.ByteArrayOutputStream()
         for (c in children(f, e.data, e.end)) when (c.id) {
@@ -224,7 +211,7 @@ object Mux {
             val (head, vk, ve) = parts(vf, 1)
             val (_, ak, ae) = parts(af, 2)
             o.write(vf.bytes(head.at, (head.end - head.at).toInt()))
-            o.write(idBytes(SEGMENT)); o.write(byteArrayOf(0x01, -1, -1, -1, -1, -1, -1, -1)) // size unknown
+            o.write(idBytes(SEGMENT)); o.write(byteArrayOf(0x01, -1, -1, -1, -1, -1, -1, -1))
             vk.firstOrNull { it.id == INFO }?.let { o.write(vf.bytes(it.at, (it.end - it.at).toInt())) }
             o.write(ebml(TRACKS, ve + ae))
             fun clusters(f: RandomAccessFile, k: List<El>, n: Int) = k.filter { it.id == CLUSTER }.map { c ->
@@ -236,7 +223,6 @@ object Mux {
             for (c in (clusters(vf, vk, 1) + clusters(af, ak, 2)).sortedBy { it.time }) {
                 val start = c.e.data
                 val b = c.f.bytes(start, c.e.len.toInt())
-                // every block's track number: one byte (0x81, 0x82), so it changes in place
                 fun mark(from: Long, to: Long) {
                     for (x in children(c.f, from, to)) when (x.id) {
                         SIMPLE, BLOCK -> b[(x.data - start).toInt()] = (0x80 or c.number).toByte()

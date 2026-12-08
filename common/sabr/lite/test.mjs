@@ -1,5 +1,3 @@
-// node test.mjs [videoId] [audio|video]: one format of a video through ../sabr-lite.js in QuickJS (quickjs-ng, wasm),
-// with a host as the app's JsSabr is (fetch, timers, pieces put in their place); out-<id>-<itag>.mp4 should play.
 import fs from "node:fs";
 import { newQuickJSWASMModuleFromVariant } from "quickjs-emscripten-core"; import NG from "@jitl/quickjs-ng-wasmfile-release-sync"; const getQuickJS = () => newQuickJSWASMModuleFromVariant(NG);
 const vid = process.argv[2] || "aqz-KE-bpKQ", want = process.argv[3] || "audio";
@@ -16,7 +14,7 @@ fn("__log", (...a) => { console.log("[qjs]", ...a.map((h) => vm.dump(h))); });
 fn("__timer", (f, ms) => { timers.push({ fn: f.dup(), at: Date.now() + (vm.getNumber(ms) || 0) }); });
 fn("__now", () => vm.newNumber(performance.now()));
 fn("__rand", (n) => vm.newString(Buffer.from(crypto.getRandomValues(new Uint8Array(vm.getNumber(n)))).toString("hex")));
-const events = [];   // host calls into QJS, done from the loop (not inside a host function)
+const events = [];
 const aborts = new Map();
 let netBytes = 0;
 fn("__fetchAbort", (id) => { aborts.get(vm.getNumber(id))?.abort(); });
@@ -43,7 +41,6 @@ run(fs.readFileSync(new URL("../sabr-lite.js", import.meta.url), "utf8"), "sabr-
 console.log("loaded", Date.now() - t0, "ms");
 run(`window.__thSabr.setSolver(${JSON.stringify(solver)})`, "solver");
 
-// the loop: host events, pending jobs, due timers
 async function pump(until) {
   for (;;) {
     while (events.length) { const [n, ...a] = events.shift(); call(n, ...a); }
@@ -67,7 +64,6 @@ let index = want === "audio" ? fmts.findIndex((f) => f.mimeType.startsWith("audi
 const f = fmts[index], len = +f.contentLength;
 console.log("format", index, f.itag, f.mimeType.split(";")[0], f.qualityLabel || "", len, "bytes");
 const ts = Date.now();
-// as Sabr.kt: a fetch that ends bad (token turned down) starts again from where the pieces got to
 for (let runN = 1; runN < 12; runN++) {
   let from = 0; for (const p of pieces) if (!p.init && p.ms >= 0) from = Math.max(from, p.ms);
   ended = null; run(`window.__thSabr.start(${runN}, ${JSON.stringify(vid)}, ${index}, ${from})`, "start");
@@ -75,7 +71,6 @@ for (let runN = 1; runN < 12; runN++) {
   console.log("run", runN, "from", from, "ms:", JSON.stringify(ended), "pieces so far", pieces.length);
   if (!ended.bad) break;
 }
-// put the pieces where they belong, as Sabr.kt does, and see how much of YouTube's file is there
 const file = Buffer.alloc(len); const have = [];
 for (const p of pieces) { const b = Buffer.from(p.data, "base64"); if (p.init) { b.copy(file, 0); have.push([0, b.length]); } else { b.copy(file, p.at); have.push([p.at, p.at + b.length]); } }
 have.sort((a, b) => a[0] - b[0]); let cov = 0, end = 0; for (const [a, b] of have) { if (b > end) { cov += b - Math.max(a, end); end = b; } }
