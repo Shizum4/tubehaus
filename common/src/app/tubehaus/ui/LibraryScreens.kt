@@ -50,6 +50,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.tubehaus.data.Transfer
 import app.tubehaus.data.ImportResult
+import app.tubehaus.data.Library
 import app.tubehaus.data.SubGroup
 import androidx.compose.material3.HorizontalDivider
 import app.tubehaus.engine.Video
@@ -134,13 +135,13 @@ fun SubsScreen(app: AppState) {
         return
     }
     val base = items.filter { (!it.short || !app.noShorts) && it.channelId in shown }
-    val feed = if (group != null) groupFeed(base, lib.hist.mapTo(HashSet()) { it.id }, app.store.settings.value.groupDays) else base
     ItemGrid(
-        feed.filter { v -> words.all { w -> w in v.title.lowercase() || w in v.author.lowercase() } }, app, loading = loading,
+        base.filter { v -> words.all { w -> w in v.title.lowercase() || w in v.author.lowercase() } }, app, loading = loading,
         refresh = { if (online && !loading) load(true) },
         header = {
             Column {
                 if (lib.groups.isNotEmpty()) tabs()
+                if (group != null) GroupDownloadActions(app, shown.toList(), base)
                 Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     PillButton(tr("Manage"), Sym.Settings.outline, height = 36.dp) { app.go(Screen.ManageSubs) }
                     PillButton(tr("Refresh"), Sym.Replay.outline, height = 36.dp, modifier = Modifier.padding(start = 8.dp)) {
@@ -190,12 +191,10 @@ internal fun SubscriptionDirectory(app: AppState) {
     }
 }
 
-private fun groupFeed(items: List<Video>, watched: Set<String>, days: Int): List<Video> {
-    val since = Sys.nowMs() / 1000 - days.coerceAtLeast(1) * 86400L
-    return items.filter { !it.members }.distinctBy { it.id }.groupBy { it.channelId }.values
-        .map { l -> l.maxBy { it.publishedAt } }
-        .filter { it.id !in watched && (it.publishedAt == 0L || it.publishedAt >= since) }
-        .sortedByDescending { it.publishedAt }
+private fun groupText(lib: Library, groups: List<SubGroup>) = groups.joinToString("\n\n") { g ->
+    (listOf("# " + g.name) + g.channels.mapNotNull { cid ->
+        lib.subs[cid]?.let { "${it.name.ifEmpty { cid }} - https://www.youtube.com/channel/$cid" }
+    }).joinToString("\n")
 }
 
 @Composable
@@ -226,6 +225,7 @@ fun ManageSubsScreen(app: AppState) {
         item {
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(tr("Groups"), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                if (lib.groups.isNotEmpty()) TextButton(onClick = { app.platform.share(tr("Groups"), groupText(lib, lib.groups)) }) { Text(tr("Share all")) }
                 TextButton(onClick = { newGroup = true }) { Text(tr("New group")) }
             }
             if (lib.groups.isEmpty()) Text(
@@ -239,6 +239,7 @@ fun ManageSubsScreen(app: AppState) {
                 Text(g.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 Text(tr("{n} channels").replace("{n}", "${g.channels.count { it in lib.subs }}"), style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
+                IconButton(onClick = { app.platform.share(g.name, groupText(lib, listOf(g))) }) { Icon(Sym.Share.outline, tr("Share")) }
                 TextButton(onClick = { renaming = g.name }) { Text(tr("Rename")) }
                 IconButton(onClick = { deleting = g.name }) { Icon(Sym.Close.outline, tr("Delete")) }
             }

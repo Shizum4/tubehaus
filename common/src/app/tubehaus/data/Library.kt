@@ -75,6 +75,8 @@ data class Settings(
     val captionPos: Int = 0,
     val doubleTapSeek: Boolean = true,
     val swipeGestures: Boolean = true,
+    val swipeSeek: Boolean = false,
+    val groupsSynced: Boolean = false,
     val haptics: Boolean = false,
     val rotateFull: Boolean = true,
     val hideMusicTab: Boolean = true,

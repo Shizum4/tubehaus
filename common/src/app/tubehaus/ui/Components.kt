@@ -681,6 +681,7 @@ fun ItemGrid(
     LazyVerticalGrid(
         columns = if (big) GridCells.Fixed(1) else if (rows) GridCells.Adaptive(560.dp) else if (tv) GridCells.Fixed(4)
             else if (look == 2) (if (LocalCompact.current) GridCells.Fixed(2) else GridCells.Adaptive(250.dp))
+            else if (LocalWide.current) GridCells.Adaptive(260.dp)
             else if (look == 1 || look == 3) GridCells.Adaptive(330.dp) else GridCells.Adaptive(320.dp),
         state = state,
         modifier = Modifier.let { if (big) it.widthIn(max = 1120.dp) else it }.fillMaxSize(),

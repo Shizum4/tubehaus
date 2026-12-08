@@ -271,6 +271,7 @@ class Store(dir: Path) {
         val n = name.trim().take(60)
         if (n.isEmpty()) return
         lib.update { l -> if (l.groups.any { it.name == n }) l else l.copy(groups = l.groups + SubGroup(n)) }
+        pushGroups()
     }
 
     fun renameGroup(old: String, name: String) {
@@ -278,18 +279,27 @@ class Store(dir: Path) {
         if (n.isEmpty() || n == old) return
         lib.update { l -> if (l.groups.any { it.name == n }) l else l.copy(groups = l.groups.map { if (it.name == old) it.copy(name = n) else it }) }
         if (settings.value.subsGroup == old) settings.update { it.copy(subsGroup = n) }
+        pushGroups()
     }
 
     fun deleteGroup(name: String) {
         lib.update { l -> l.copy(groups = l.groups.filter { it.name != name }) }
         if (settings.value.subsGroup == name) settings.update { it.copy(subsGroup = "") }
+        pushGroups()
     }
 
-    fun setInGroup(name: String, cid: String, on: Boolean) = lib.update { l ->
-        l.copy(groups = l.groups.map { g ->
-            if (g.name != name) g else g.copy(channels = if (on) (g.channels - cid) + cid else g.channels - cid)
-        })
+    fun setInGroup(name: String, cid: String, on: Boolean) {
+        lib.update { l ->
+            l.copy(groups = l.groups.map { g ->
+                if (g.name != name) g else g.copy(channels = if (on) (g.channels - cid) + cid else g.channels - cid)
+            })
+        }
+        pushGroups()
     }
+
+    fun groupsJson() = storeJson.encodeToJsonElement(ListSerializer(SubGroup.serializer()), lib.value.groups)
+
+    private fun pushGroups() = push("/yt/groups", "groups") { put("groups", groupsJson()) }
 
     fun unsubscribeAll() {
         val all = lib.value.subs.keys

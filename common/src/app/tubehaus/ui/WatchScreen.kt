@@ -123,9 +123,9 @@ fun WatchScreen(app: AppState) {
     val hasCaptions = !pb.stream?.captions.isNullOrEmpty()
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val tablet = app.platform.touch
-        val wide = maxWidth > 840.dp && !(tablet && maxHeight > maxWidth)
+        val wide = if (tablet) maxWidth >= 520.dp && maxWidth > maxHeight else maxWidth > 840.dp
         val narrow = maxWidth < 600.dp
-        val sideWidth = if (tablet || app.platform.tv) minOf(380.dp, maxWidth * 0.32f) else minOf(420.dp, maxWidth * 0.4f)
+        val sideWidth = if (tablet || app.platform.tv) minOf(380.dp, maxOf(240.dp, maxWidth * 0.34f)) else minOf(420.dp, maxWidth * 0.4f)
         LaunchedEffect(pb.commentsAsked, token) {
             if (pb.commentsAsked && token != null) {
                 pb.commentsAsked = false
@@ -147,22 +147,20 @@ fun WatchScreen(app: AppState) {
                 PlayerBox(app, size = Modifier.aspectRatio(16f / 9f, matchHeightConstraintsFirst = true))
             }
             Row(Modifier.fillMaxWidth().weight(1f)) {
-                if (tablet) {
-                    Column(Modifier.weight(1f).fillMaxHeight().padding(12.dp), verticalArrangement = Arrangement.Center) {
-                        PlayerBox(app, sideGestures = true)
-                        if (set.underVideo != 2) Text(titleOf(v, app), style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(top = 10.dp))
+                LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(if (tablet) 10.dp else 16.dp)) {
+                    if (!theater) item {
+                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                            Box(Modifier.clip(RoundedCornerShape(if (tablet) 12.dp else 20.dp))) {
+                                PlayerBox(app, sideGestures = tablet,
+                                    size = if (tablet) Modifier.heightIn(max = tallest).aspectRatio(16f / 9f) else null)
+                            }
+                        }
                     }
-                } else {
-                    LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(16.dp)) {
-                        if (!theater) item { Box(Modifier.clip(RoundedCornerShape(20.dp))) { PlayerBox(app) } }
-                        under(app, v, flush = true)
-                    }
+                    under(app, v, flush = true)
                 }
                 val tabs = buildList {
                     if (hasRelated) add("next" to if (listed(app)) pb.panelTitle else tr("Up next"))
                     if (token != null) add("comments" to tr("Comments"))
-                    if (tablet && set.underVideo != 2) add("details" to tr("Details"))
                     if (hasCaptions && (isNotEmpty() || transcriptOpen)) add("transcript" to tr("Transcript"))
                 }
                 if (tabs.isNotEmpty()) {
@@ -175,7 +173,6 @@ fun WatchScreen(app: AppState) {
                         }
                         when {
                             shown == "comments" && token != null -> Comments(app, token)
-                            shown == "details" -> LazyColumn(Modifier.fillMaxSize()) { item { Info(app, v) } }
                             shown == "transcript" -> TranscriptPanel(app, if (tabs.size == 1) ({ transcriptOpen = false }) else null)
                             listed(app) -> PlaylistPanel(app, null)
                             else -> LazyColumn(Modifier.fillMaxSize()) { related(app, localRelated, big = false, thumb = if (sideWidth < 340.dp) 128.dp else 200.dp) }

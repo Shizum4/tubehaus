@@ -111,6 +111,7 @@ class ServerSync(
         if (!online.value) return@withLock
         val base = store.settings.value.server.ifEmpty { return@withLock }
         try {
+            mergeGroups(base)
             flush(base)
             if (pull) pull(base)
             problem.value = ""
@@ -119,6 +120,19 @@ class ServerSync(
             problem.value = reason(e)
             throw e
         }
+    }
+
+    private suspend fun mergeGroups(base: String) {
+        if (store.settings.value.groupsSynced) return
+        val body = buildJsonObject { put("merge", true); put("groups", store.groupsJson()) }
+        try {
+            Net.post("$base/api/p/yt/groups", body.toString(), headers())
+        } catch (e: HttpError) {
+            if (e.code == 404) return
+            throw e
+        }
+        store.queue.update { q -> q.filter { it.key != "groups" } }
+        store.settings.update { it.copy(groupsSynced = true) }
     }
 
     private suspend fun flush(base: String) {
@@ -142,7 +156,7 @@ class ServerSync(
     private suspend fun pull(base: String) {
         val text = Net.get("$base/api/p/yt/export?format=tubehaus", headers())
         val lib = storeJson.decodeFromString(Library.serializer(), text)
-        if (store.queue.value.isEmpty()) store.lib.update { cur -> lib.copy(groups = cur.groups, profile = lib.profile ?: cur.profile) }
+        if (store.queue.value.isEmpty()) store.lib.update { cur -> lib.copy(groups = if (store.settings.value.groupsSynced) lib.groups else cur.groups, profile = lib.profile ?: cur.profile) }
         pullMusic(base)
         syncedAt.value = Sys.nowMs()
     }
@@ -250,7 +264,7 @@ class ServerSync(
                     }
                 }
                 store.queue.update { emptyList() }
-                store.settings.update { s }
+                store.settings.update { s.copy(groupsSynced = false) }
                 pull(base)
                 problem.value = ""
                 null

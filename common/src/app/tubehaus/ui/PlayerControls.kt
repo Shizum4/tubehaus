@@ -370,8 +370,8 @@ private fun Controls(app: AppState, fullscreen: Boolean, sideGestures: Boolean) 
                     }
                 } else it }
                 .let { if (tv) it.onKeyEvent { e -> e.type == KeyEventType.KeyDown && remote(e.key) }.focusRequester(videoFocus).focusable() else it }
-                .pointerInput(touch, st.durationMs > 0, app.playback.video?.live == true) {
-                    if (!touch || app.playback.video?.live == true) return@pointerInput
+                .pointerInput(touch, st.durationMs > 0, app.playback.video?.live == true, prefs.swipeSeek) {
+                    if (!touch || !prefs.swipeSeek || app.playback.video?.live == true) return@pointerInput
                     var base = 0L; var travel = 0f; var lastTick = 0L
                     detectHorizontalDragGestures(
                         onDragStart = {

@@ -1,5 +1,8 @@
 package app.tubehaus.ui
 
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.ui.platform.LocalWindowInfo
 import app.tubehaus.engine.YouTube
 import androidx.compose.foundation.border
 import androidx.compose.ui.graphics.luminance
@@ -120,6 +123,7 @@ import coil3.disk.DiskCache
 import coil3.request.crossfade
 
 val LocalCompact = compositionLocalOf { true }
+val LocalWide = compositionLocalOf { false }
 
 @Composable
 fun App(app: AppState) {
@@ -174,6 +178,7 @@ fun App(app: AppState) {
                         }
                         CompositionLocalProvider(
                             LocalCompact provides (app.platform.touch && maxWidth < 600.dp),
+                            LocalWide provides (app.platform.touch && !tv && maxWidth >= 600.dp && maxWidth > maxHeight),
                             LocalDensity provides Density(d.density, d.fontScale * settings.textScale),
                         ) {
                             when {
@@ -264,9 +269,11 @@ private fun Shell(app: AppState) {
         val maxY = (floatArea.height - card.height - floatMargin).coerceAtLeast(0f)
         floatAt = Offset((floatAt.x + d.x).coerceIn(-maxX, 0f), (floatAt.y + d.y).coerceIn(-maxY, 0f))
     }
-    val autoHide = app.platform.touch && app.store.settings.state.collectAsState().value.autoHideNav
+    val wide = LocalWide.current
+    val roomy = wide && LocalWindowInfo.current.containerSize.width >= with(LocalDensity.current) { 840.dp.toPx() }
+    val autoHide = app.platform.touch && !wide && app.store.settings.state.collectAsState().value.autoHideNav
     var navShown by remember { mutableStateOf(true) }
-    val railCollapsed = !compact && app.store.settings.state.collectAsState().value.railCollapsed
+    val railCollapsed = !compact && !wide && app.store.settings.state.collectAsState().value.railCollapsed
     val unfold = { app.store.settings.update { it.copy(railCollapsed = false) } }
     val deskBar = !compact && !app.platform.touch && !app.platform.tv
     val fold = { app.store.settings.update { it.copy(railCollapsed = true) } }
@@ -302,15 +309,17 @@ private fun Shell(app: AppState) {
         snackbarHost = { SnackbarHost(app.snackbar) },
     ) { pad ->
         Row(Modifier.fillMaxSize().padding(pad).let { if (autoHide) it.nestedScroll(navScroll) else it }) {
-            if (!compact && !(cur is Screen.Watch && app.platform.touch) && !railCollapsed) AnimatedVisibility(navShown || !autoHide, enter = expandHorizontally(), exit = shrinkHorizontally()) {
+            if (roomy && cur !is Screen.Watch && cur !is Screen.NowPlaying) Sidebar(app, root, cur)
+            else if (!compact && (wide || !(cur is Screen.Watch && app.platform.touch)) && !railCollapsed) AnimatedVisibility(navShown || !autoHide, enter = expandHorizontally(), exit = shrinkHorizontally()) {
                 NavigationRail(
                     containerColor = MaterialTheme.colorScheme.background,
                     header = {
-                        if (!(deskBar && showTop)) IconButton(onClick = { app.store.settings.update { it.copy(railCollapsed = true) } }) {
+                        if (!(deskBar && showTop) && !wide) IconButton(onClick = { app.store.settings.update { it.copy(railCollapsed = true) } }) {
                             Icon(Sym.MenuOpen.fill, tr("Fold the menu"))
                         }
                     },
                 ) {
+                  Column(Modifier.verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
                     for (t in tabs(app)) {
                         val sel = t.screen.lit(root)
                         NavigationRailItem(
@@ -332,6 +341,7 @@ private fun Shell(app: AppState) {
                     }
                     SmallRailItem(Sym.Settings.outline, tr("Settings"), cur == Screen.Settings) { app.go(Screen.Settings) }
                     if (!showTop) SmallRailItem(Sym.Search.outline, tr("Search"), cur is Screen.Search) { app.go(Screen.Search()) }
+                  }
                 }
             }
             Column(Modifier.weight(1f).fillMaxHeight()) {
@@ -464,6 +474,50 @@ private fun PhoneBar(app: AppState, root: Screen?) {
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun Sidebar(app: AppState, root: Screen?, cur: Screen) {
+    val lib by app.store.lib.state.collectAsState()
+    val subs = lib.subs.entries.sortedBy { it.value.name.lowercase() }
+    val entries = tabs(app)
+    LazyColumn(Modifier.width(220.dp).fillMaxHeight(), contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)) {
+        items(entries.size) { i ->
+            val t = entries[i]
+            val sel = t.screen.lit(root)
+            SidebarRow(t.label, sel, { app.go(t.screen) }) { Icon(if (sel) t.on else t.off, null) }
+        }
+        item {
+            val last = app.playback.video ?: lib.hist.firstOrNull()?.video()
+            if (last != null) SidebarRow(tr("Resume"), false, {
+                if (app.playback.video?.id == last.id) app.go(Screen.Watch(last.id)) else app.watch(last)
+            }) { Icon(Sym.History.outline, null) }
+            SidebarRow(tr("Settings"), cur == Screen.Settings, { app.go(Screen.Settings) }) { Icon(Sym.Settings.outline, null) }
+        }
+        if (subs.isNotEmpty()) item {
+            HorizontalDivider(Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.outline)
+            Text(tr("Subscriptions"), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
+        }
+        items(subs.size, key = { "s" + subs[it].key }) { i ->
+            val (cid, s) = subs[i]
+            SidebarRow(s.name.ifEmpty { cid }, (cur as? Screen.Channel)?.id == cid, { app.go(Screen.Channel(cid, s.name)) }) {
+                Avatar(channelAvatar(app, cid, s.thumb), 24)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SidebarRow(label: String, selected: Boolean, onClick: () -> Unit, icon: @Composable () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(if (selected) accentSoft else Color.Transparent)
+            .clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        icon()
+        Text(label, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal, modifier = Modifier.padding(start = 16.dp))
     }
 }
 

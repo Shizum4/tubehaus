@@ -17,6 +17,7 @@ import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.FilledTonalButton
@@ -91,27 +92,61 @@ fun ChannelDownloadActions(app: AppState, channelId: String, modifier: Modifier 
         confirmButton = {
             TextButton(onClick = {
                 confirmAll = false
-                app.scope.launch {
-                    app.toast("Finding videos to save…")
-                    var added = 0
-                    try {
-                        val seenTokens = hashSetOf<String>()
-                        var page = channelVideoPage(channelId)
-                        while (true) {
-                            added += app.offline.startAll(downloadable(page), app.store.settings.value.offlineHeight)
-                            val next = page.next ?: break
-                            if (!seenTokens.add(next)) break
-                            page = YouTube.browseMore(next)
-                        }
-                        app.toast(if (added == 0) "No new videos to download" else "Queued $added videos")
-                    } catch (error: kotlinx.coroutines.CancellationException) {
-                        throw error
-                    } catch (error: Exception) {
-                        app.toast("Couldn’t finish loading the channel. Queued $added videos.")
-                    }
-                }
+                app.saveAllUploads(listOf(channelId))
             }) { Text("Save all") }
         },
+        dismissButton = { TextButton(onClick = { confirmAll = false }) { Text("Cancel") } },
+    )
+}
+
+private fun AppState.saveAllUploads(channels: List<String>) = scope.launch {
+    toast("Finding videos to save…")
+    var added = 0
+    var failed = 0
+    for (cid in channels) {
+        try {
+            val seenTokens = hashSetOf<String>()
+            var page = channelVideoPage(cid)
+            while (true) {
+                added += offline.startAll(downloadable(page), store.settings.value.offlineHeight)
+                val next = page.next ?: break
+                if (!seenTokens.add(next)) break
+                page = YouTube.browseMore(next)
+            }
+        } catch (error: kotlinx.coroutines.CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            failed++
+        }
+    }
+    toast(when {
+        failed > 0 -> "Couldn’t finish loading $failed channels. Queued $added videos."
+        added == 0 -> "No new videos to download"
+        else -> "Queued $added videos"
+    })
+}
+
+@Composable
+fun GroupDownloadActions(app: AppState, channels: List<String>, feed: List<Video>) {
+    if (!app.platform.canDownload || channels.isEmpty()) return
+    var confirmAll by androidx.compose.runtime.remember(channels) { androidx.compose.runtime.mutableStateOf(false) }
+    Row(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
+        FilledTonalButton(onClick = {
+            val s = app.store.settings.value
+            val since = Sys.nowMs() / 1000 - s.groupDays.coerceAtLeast(1) * 86400L
+            val seen = app.store.lib.value.hist.mapTo(HashSet()) { it.id }
+            val fresh = feed.filter { it.publishedAt >= since && it.id !in seen && !it.short && !it.live && !it.members }
+            val added = app.offline.startAll(fresh, s.offlineHeight)
+            app.toast(if (added == 0) "No new videos to download" else "Queued $added videos")
+        }) { Text("Download new") }
+        Spacer(Modifier.width(8.dp))
+        FilledTonalButton(onClick = { confirmAll = true }) { Text("Download all") }
+    }
+    if (confirmAll) AlertDialog(
+        onDismissRequest = { confirmAll = false },
+        title = { Text("Download every video?") },
+        text = { Text("Queue every upload of all ${channels.size} channels in this group. This can use a lot of storage.") },
+        confirmButton = { TextButton(onClick = { confirmAll = false; app.saveAllUploads(channels) }) { Text("Download all") } },
         dismissButton = { TextButton(onClick = { confirmAll = false }) { Text("Cancel") } },
     )
 }
