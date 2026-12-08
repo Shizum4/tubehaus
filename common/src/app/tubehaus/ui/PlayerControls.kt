@@ -371,12 +371,12 @@ private fun Controls(app: AppState, fullscreen: Boolean, sideGestures: Boolean) 
                 } else it }
                 .let { if (tv) it.onKeyEvent { e -> e.type == KeyEventType.KeyDown && remote(e.key) }.focusRequester(videoFocus).focusable() else it }
                 .pointerInput(touch, st.durationMs > 0, app.playback.video?.live == true, prefs.swipeSeek) {
-                    if (!touch || !prefs.swipeSeek || app.playback.video?.live == true) return@pointerInput
+                    if (!touch || app.playback.video?.live == true) return@pointerInput
                     var base = 0L; var travel = 0f; var lastTick = 0L
                     detectHorizontalDragGestures(
                         onDragStart = {
                             base = player.state.value.positionMs; travel = 0f; lastTick = base
-                            scrub = base to 0L
+                            if (prefs.swipeSeek) scrub = base to 0L
                         },
                         onDragEnd = {
                             scrub?.let { (to, by) -> if (by != 0L) player.seekTo(to) }
@@ -386,7 +386,7 @@ private fun Controls(app: AppState, fullscreen: Boolean, sideGestures: Boolean) 
                     ) { c, dx ->
                         c.consume()
                         val dur = player.state.value.durationMs
-                        if (dur <= 0 || size.width <= 0) return@detectHorizontalDragGestures
+                        if (!prefs.swipeSeek || dur <= 0 || size.width <= 0) return@detectHorizontalDragGestures
                         val span = minOf(90_000L, dur)
                         travel += dx
                         val raw = base + (travel / size.width * span).toLong()
