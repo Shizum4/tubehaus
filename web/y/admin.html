@@ -6,7 +6,6 @@
 <meta name="robots" content="noindex">
 <title>Hikari 통계</title>
 <link rel="icon" href="/y/icon.svg">
-<!-- The usage page of a public instance (HT_ADMIN_TOKEN). Only counts per hour: see stat() in the server. -->
 <style>
   :root {
     --bg: #f6f7f9; --card: #fff; --ink: #14181f; --ink2: #4a5260; --muted: #7a8291; --line: #e3e6eb;
@@ -70,7 +69,6 @@ const store = { get() { try { return localStorage.getItem(KEY) || ""; } catch { 
                 set(v) { try { v ? localStorage.setItem(KEY, v) : localStorage.removeItem(KEY); } catch {} } };
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const n = (x) => (x || 0).toLocaleString("ko-KR");
-// the server keeps hours in UTC ("2026-10-24T11"); everything here is shown in this browser's time
 const hourDate = (h) => new Date(h + ":00:00Z");
 const dayKey = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
@@ -95,11 +93,10 @@ async function load() {
   render(await r.json());
 }
 
-/** One series of bars with a hover tooltip; thin bars, rounded tops on the baseline. */
 function bars(el, points, label) {
   const W = Math.max(280, el.clientWidth || 600), H = 170, top = 10, bottom = 22, left = 30;
   const max = Math.max(1, ...points.map((p) => p.v));
-  const nice = max <= 4 ? 4 : Math.ceil(max / 10) * 10;      // halves stay whole numbers
+  const nice = max <= 4 ? 4 : Math.ceil(max / 10) * 10;
   const bw = (W - left) / points.length;
   const y = (v) => H - bottom - (v / nice) * (H - top - bottom);
   let s = "";
@@ -130,7 +127,6 @@ function bars(el, points, label) {
 function render(d) {
   const hours = d.hours || {};
   const now = new Date(d.now * 1000);
-  // the last 48 hours, one slot each, empty hours included
   const slots = [];
   for (let i = 47; i >= 0; i--) {
     const t = new Date(now.getTime() - i * 3600e3);
@@ -143,7 +139,6 @@ function render(d) {
     tick: s.t.getHours() % 6 === 0 ? (s.t.getHours() === 0 ? `${s.t.getMonth() + 1}/${s.t.getDate()}` : `${s.t.getHours()}시`) : "",
     major: s.t.getHours() % 12 === 0,
   }));
-  // per local day
   const days = {};
   for (const [h, row] of Object.entries(hours)) {
     const k = dayKey(hourDate(h));
@@ -182,7 +177,6 @@ function render(d) {
   document.getElementById("live").onclick = () => { live = !live; try { localStorage.setItem("th.adminLive", live ? "1" : "0"); } catch {} load(); };
 }
 
-// live: every LIVE_SEC seconds while this tab is visible; a hidden tab asks nothing
 const LIVE_SEC = 5;
 let live = (() => { try { return localStorage.getItem("th.adminLive") !== "0"; } catch { return true; } })();
 let busy = false;

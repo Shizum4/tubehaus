@@ -1,4 +1,3 @@
-// Shared helpers: DOM, number/time formats (local style), server API, settings, icons
 import { $t, $tMsg, fmtShort, fmtAgo, LANG, LOCALE, supportedLanguage } from "./i18n.js";
 import * as L from "./locallib.js";
 export const $ = (s, r = document) => r.querySelector(s);
@@ -13,7 +12,6 @@ export function el(html) {
   return t.content.firstElementChild;
 }
 
-// ---------------------------------------------------------------- formats
 export function fmtTime(s) {
   if (!isFinite(s) || s < 0) s = 0;
   s = Math.floor(s);
@@ -21,12 +19,10 @@ export function fmtTime(s) {
   return (h ? h + ":" + String(m).padStart(2, "0") : m) + ":" + String(x).padStart(2, "0");
 }
 
-// 1,234 -> 1.2K / 1.2천, 12,345 -> 12K / 1.2만 ... in the interface language
 export const fmtViews = (n) => (n == null ? "" : $t("조회수 {0}회", fmtShort(+n)));
 export const fmtSubs = (n) => (n == null || n === "" ? "" : $t("구독자 {0}명", typeof n === "number" ? fmtShort(n) : String(n).replace(/subscribers?/i, "").trim()));
 export const fmtCount = (n) => (n == null ? "" : fmtShort(+n));
 
-/** a usable epoch-seconds time, or 0: some sources give strings or nothing */
 export const epoch = (ts) => (Number.isFinite(+ts) && +ts > 0 && +ts < 1e11 ? +ts : 0);
 
 export function ago(ts) {
@@ -35,7 +31,6 @@ export function ago(ts) {
   return d < 60 ? $t("방금 전") : fmtAgo(d);
 }
 
-/** "Oct 21, 2026, 9:00 AM" for a tooltip; "" when the time isn't usable, so a bad value never breaks a page */
 export function exactTime(ts) {
   if (!epoch(ts)) return "";
   try {
@@ -44,7 +39,6 @@ export function exactTime(ts) {
 }
 
 export function parseT(t) {
-  // "1h2m3s", "123", "1:02:03"
   if (!t) return 0;
   if (/^\d+$/.test(t)) return +t;
   if (t.includes(":")) return t.split(":").reduce((a, b) => a * 60 + +b, 0);
@@ -53,10 +47,7 @@ export function parseT(t) {
   return s;
 }
 
-// ---------------------------------------------------------------- settings (per device)
-// iPhone only (an iPad reports itself as a Mac): these play with Safari's own player, see player.js load()
 export const IPHONE = /iPhone|iPod/.test(navigator.userAgent);
-// iPad (newer ones report themselves as a Mac with a touch screen): the device's own player too, see player.js load()
 export const IPAD = /iPad/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 
 export const ACCENTS = [
@@ -66,25 +57,25 @@ export const ACCENTS = [
 ];
 const DEFAULTS = {
   motion: "system",
-  lang: "auto",           // interface language: auto = the browser's
-  look: "2",              // design: 2 = TubeHaus 2.0 (as in the apps), 1 = the Flow look before it
-  smart: true,            // "this video at a glance" under a video
+  lang: "auto",
+  look: "2",
+  smart: true,
   accentName: "ember",
-  theme: "system",        // light | dark | system | spatial | spatial-light
-  themeLight: "light",    // following the system: the light theme it uses (light | spatial-light) (#78)
-  themeDark: "dark",      // ... and the dark one (dark | spatial)
-  autoplay: true,         // autoplay the next video
-  calm: false,            // calm mode: subscriptions only, no Shorts, trending or recommendations, no autoplay
-  quality: "auto",        // auto | 4320 | 2160 | 1440 | 1080 | 720 | 480 | 360
+  theme: "system",
+  themeLight: "light",
+  themeDark: "dark",
+  autoplay: true,
+  calm: false,
+  quality: "auto",
   dataSaver: false,
-  audioLang: "",           // the dubbed language picked last (e.g. "ko"); "" = the original
-  buffer: 0,              // seconds to buffer ahead; 0 = automatic
-  nativeIphone: true,     // iPhone and iPad: play with the device's own player (Picture-in-Picture over other apps, AirPlay)
-  captions: false,        // captions always on
+  audioLang: "",
+  buffer: 0,
+  nativeIphone: true,
+  captions: false,
   capLang: LANG,
-  capSize: 100,           // %
-  capBg: 75,              // background opacity %
-  autoTranslate: true,    // translated captions when a video has none in your language
+  capSize: 100,
+  capBg: 75,
+  autoTranslate: true,
   speed: 1,
   rememberSpeed: false,
   volume: 1,
@@ -95,19 +86,19 @@ const DEFAULTS = {
   sponsor: true,
   sponsorCats: ["sponsor", "selfpromo", "interaction"],
   dislikes: true,
-  heatmap: true,          // "Most replayed" over the progress bar
-  dearrow: true,          // DeArrow titles
-  dearrowThumbs: true,    // and thumbnails
+  heatmap: true,
+  dearrow: true,
+  dearrowThumbs: true,
   miniplayer: true,
   annotations: true,
-  trTitles: false,        // video titles written in another script, shown in the interface language (asked through the server)
-  hideMusic: false,       // no Music tab
+  trTitles: false,
+  hideMusic: false,
   hideSubscriptions: false,
   hideNotifications: false,
-  hideLogo: false,        // no logo in the top bar and the side menu
-  soundNorm: true,        // loudness matching: loud videos and songs turned down to YouTube's level
-  soundVideo: false,      // the equalizer and effects for videos too (not only music)
-  fx: null,               // the equalizer and effects (sound.js)
+  hideLogo: false,
+  soundNorm: true,
+  soundVideo: false,
+  fx: null,
 };
 let SET = {};
 try { SET = JSON.parse(localStorage.getItem("yt.settings") || "{}"); } catch { }
@@ -124,19 +115,14 @@ export const local = {
   set(k, v) { try { localStorage.setItem("yt." + k, JSON.stringify(v)); } catch { } },
 };
 
-// ---------------------------------------------------------------- server
 export class HttpError extends Error {
   constructor(status, msg) { super(msg); this.status = status; }
 }
-// TubeHaus has no accounts of its own; put it behind your own login (auth proxy).
-// Set window.TUBEHAUS_LOGIN_URL (e.g. "/login?r=") to send expired sessions there;
-// otherwise the page is simply reloaded so the auth proxy can step in.
 export function toGate(back = location.href) {
   const login = window.TUBEHAUS_LOGIN_URL;
-  // a same-site login page only takes a path back
   if (login && login.startsWith("/") && back.startsWith(location.origin)) back = back.slice(location.origin.length) || "/";
   const to = new URL(login ? login + encodeURIComponent(back) : back, location.origin);
-  if (to.protocol === "https:" || to.protocol === "http:") location.href = to.href;   // never javascript: and the like
+  if (to.protocol === "https:" || to.protocol === "http:") location.href = to.href;
 }
 const inflight = new Map();
 const cache = new Map();
@@ -158,8 +144,6 @@ export async function api(path, { method = "GET", body, ttl = 0, signal, quiet =
     try { d = await r.json(); } catch { }
     if (!r.ok) throw new HttpError(r.status, d && d.error ? $tMsg(d.error) : $t("서버 오류 ") + r.status);
     if (method === "GET" && ttl) {
-      // kept answers expire, and at most 200 stay: every video the mouse rests on is fetched early
-      // (a full video answer is large), so an open tab used to grow until the computer ran out of memory
       const now = Date.now();
       cache.delete(key);
       cache.set(key, { t: now, ttl, v: d });
@@ -173,28 +157,19 @@ export async function api(path, { method = "GET", body, ttl = 0, signal, quiet =
   if (method === "GET" && ttl) {
     inflight.set(key, p);
     const done = () => inflight.delete(key);
-    p.then(done, done);   // (p.finally() would make a second promise nobody catches: an "Uncaught" error per failed request)
+    p.then(done, done);
   }
   return p;
 }
-// Public instances (server started with HT_PUBLIC_MODE=1) keep each visitor's library in their own
-// browser (locallib.js); the server only fetches feeds and parses imports for them.
 export let PUBLIC = false;
-// watching without an account on a server with accounts (HT_GUESTS): the library stays in this browser too
 export let GUEST = false;
-export let SERVER_MAX_H = Infinity;     // the operator's quality cap (HT_MAX_HEIGHT), to save bandwidth
-// the instance's own name (HT_NAME) and extra menu links (HT_LINKS)
+export let SERVER_MAX_H = Infinity;
 let NAME = "";
 export let LINKS = [];
-// the server's live-caption engines (health), e.g. ["whisper", "sensevoice"]: one track each on a live stream
 export let LIVE_CC_ENGINES = [];
-// the server's release (health), shown at the end of the menu so a self-hoster can tell what runs
 export let SERVER_VERSION = "";
-// the server keeps videos for everyone on it (#126): the download dialog offers it, kept ones play from the server
 export let KEEP = false;
-// this person may open the server's settings page (/y/server.html): its owner, or anyone on a server without sign-in
 export let SERVER_SETTINGS = false;
-// a name may come in several languages, {"ko": "홈튜브", "en": "HomeTube"}: the interface language, else English, else the first
 export const pickName = (v) => !v || typeof v === "string" ? v || "" : String(v[LANG] ?? v.en ?? Object.values(v)[0] ?? "");
 export const siteName = () => pickName(NAME) || "Hikari";
 export const modeReady = fetch("/api/p/health", { credentials: "same-origin" })
@@ -206,8 +181,7 @@ export const modeReady = fetch("/api/p/health", { credentials: "same-origin" })
     SERVER_VERSION = typeof h.version === "string" ? h.version : "";
     KEEP = !!h.keep_on_server;
     LIVE_CC_ENGINES = Array.isArray(h.live_caption_engines) ? h.live_caption_engines : h.live_captions ? ["whisper"] : [];
-    if (h.accounts && !window.TUBEHAUS_LOGIN_URL) window.TUBEHAUS_LOGIN_URL = "/login?r=";   // sign-up required
-    // a new server: how it will be used comes first
+    if (h.accounts && !window.TUBEHAUS_LOGIN_URL) window.TUBEHAUS_LOGIN_URL = "/login?r=";
     if (h.setup) { location.replace("/y/server.html"); return new Promise(() => { }); }
     return fetch("/api/p/auth/me", { credentials: "same-origin" }).then((r) => r.json()).then((m) => {
       if (h.guests) {
@@ -222,7 +196,6 @@ export const modeReady = fetch("/api/p/health", { credentials: "same-origin" })
     return PUBLIC;
   })
   .catch(() => false);
-// the videos kept on the server (#126), read once a minute: {id: item}
 let keptAt = 0, keptP = null;
 export function kept(fresh) {
   if (fresh || !keptP || Date.now() - keptAt > 60000) {
@@ -245,7 +218,6 @@ export async function lib(path, opts = {}) {
   }
   return api("/api/p/yt/" + path, opts);
 }
-// imports that only had channel IDs: look the names and pictures up (the server does this itself when it keeps the library)
 async function fillNames() {
   const subs = L.libGet().subs;
   for (const [cid, s] of Object.entries(subs).filter(([c, s]) => !s.thumb || s.name === c).slice(0, 100)) {
@@ -258,7 +230,6 @@ async function fillNames() {
 export const localLibrary = () => L.libAll();
 export const dropCache = (prefix) => { for (const k of cache.keys()) if (k.includes(prefix)) cache.delete(k); };
 
-// ---------------------------------------------------------------- video objects
 export function thumb(id, q = "hqdefault") {
   return `/vi/${id}/${q}.jpg`;
 }
@@ -269,7 +240,7 @@ export function localUrl(u) {
 }
 export function pickThumb(list, want = 88) {
   if (!list || !list.length) return "";
-  const s = list.filter((x) => x && x.url).sort((a, b) => (a.width || 0) - (b.width || 0));   // some come with no address
+  const s = list.filter((x) => x && x.url).sort((a, b) => (a.width || 0) - (b.width || 0));
   if (!s.length) return "";
   return localUrl((s.find((x) => (x.width || 0) >= want) || s[s.length - 1]).url);
 }
@@ -300,11 +271,9 @@ export function normVideo(v) {
   };
 }
 export function metaOf(v) {
-  // only what the server needs to keep (history / playlists)
   return { id: v.id, title: v.title, author: v.author, authorId: v.authorId, len: v.len, published: v.published, views: v.views, live: v.live || undefined };
 }
 
-// ---------------------------------------------------------------- toasts
 let toastT;
 export function toast(msg, action, fn, ms = 4000) {
   let t = $("#toast");
@@ -324,7 +293,6 @@ export async function copy(text) {
   toast($t("클립보드에 복사됨"));
 }
 
-// keep only allowed tags of the HTML Invidious returns (descriptions, comments)
 export function safeHtml(html) {
   const doc = new DOMParser().parseFromString(`<div>${html || ""}</div>`, "text/html");
   const walk = (n) => {
@@ -539,8 +507,6 @@ const F = {
 };
 const SOLID = new Set(["play","pause","next","prev","skip","verified","vol","vollow","mute"]);
 const VB = 'viewBox="0 -960 960 960"';
-// icon(name): outlined (player buttons solid). "fill" in cls draws it filled; "duo" carries both shapes,
-// so CSS can fill it when its link is the current page (.act / .on).
 export const icon = (n, cls = "") => {
   if (/\bduo\b/.test(cls)) return `<svg class="ic ${cls}" ${VB} aria-hidden="true"><path class="o" d="${P[n] || ""}"/><path class="f" d="${F[n] || ""}"/></svg>`;
   const d = (/\bfill\b/.test(cls) || SOLID.has(n) ? F[n] : P[n]) || "";

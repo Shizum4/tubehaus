@@ -58,7 +58,6 @@ for target, body in [
 print(f"Hikari {version} published to the PC update feed.")
 PY
 
-# Older installed builds still read the PC manifest. Current builds check GitHub first.
 if [[ "${HIKARI_PC_ONLY:-0}" != 1 ]]; then
     release_repo=Shizum4/hikari-updates
     release_version="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$feed/latest.json")"

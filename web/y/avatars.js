@@ -1,16 +1,12 @@
-// Channel pictures for cards whose list came without one: YouTube leaves them out of many lists, and
-// only subscriptions have one saved. The empty circle asks the channel (the request its page makes,
-// cut down to the pictures) once, a few channels at a time, and the answer is kept in this browser.
 import { api, pickThumb, icon } from "./util.js";
 
 const KEY = "th-chav";
 let saved = {};
 try { saved = JSON.parse(localStorage.getItem(KEY) || "{}") || {}; } catch { }
-const asking = new Map();     // channel id -> Promise<url or "">
+const asking = new Map();
 let running = 0;
 const waiting = [];
 
-// a home page of 40 cards asks 3 channels at a time
 function limited(fn) {
   return new Promise((ok) => {
     const go = () => { running++; fn().then(ok, () => ok("")).finally(() => { running--; waiting.shift()?.(); }); };
@@ -25,7 +21,6 @@ function keep(id, url) {
   try { localStorage.setItem(KEY, JSON.stringify(saved)); } catch { }
 }
 
-/** the picture already known for a channel (for cards drawn after the first time), or "" */
 export const knownAvatar = (id) => (id && saved[id]) || "";
 
 function channelAvatar(id) {
@@ -33,7 +28,6 @@ function channelAvatar(id) {
   if (!asking.has(id)) {
     asking.set(id, limited(() => api(`/api/v1/channels/${id}?fields=authorThumbnails`, { ttl: 86400000, quiet: true })
       .then((c) => pickThumb(c && c.authorThumbnails, 88), () => "")
-      // Invidious can't open YouTube's "- Topic" (auto-generated artist) channels; YouTube Music has them as artists
       .then((u) => u || api(`/api/p/yt/music/artist?id=${id}`, { ttl: 86400000, quiet: true })
         .then((a) => (a && a.art ? "/api/p/yt/music/img?u=" + encodeURIComponent(a.art) : ""), () => ""))
       .then((u) => { if (u) keep(id, u); return u; })));
@@ -58,8 +52,6 @@ function fill(ph) {
   });
 }
 
-// A saved picture that no longer loads (the channel changed its picture, YouTube dropped the old address):
-// ask the channel for the one it has now, keep it in this browser, and use it for the rest of the visit.
 const abs = (u) => { try { return new URL(u, location.href).href; } catch { return u; } };
 function toPh(img) {
   if (!img.isConnected) return;
@@ -69,13 +61,10 @@ function toPh(img) {
   ph.innerHTML = icon("account");
   img.replaceWith(ph);
 }
-// the same picture through this server's own image relay (/api/p/yt/music/img), straight from
-// yt3.googleusercontent.com: Invidious' /ggpht/ turns some newer picture addresses away
 function relayed(src) {
   const m = /^(?:https?:\/\/[^/]+)?\/ggpht\/(.+)$/.exec(src) || /^https:\/\/yt3\.(?:ggpht|googleusercontent)\.com\/(.+)$/.exec(src);
   return m ? "/api/p/yt/music/img?u=" + encodeURIComponent("https://yt3.googleusercontent.com/" + m[1]) : "";
 }
-/** a background picture (channel banners): if it doesn't load, the same detour */
 export function bgFallback(node, src) {
   if (!node || !src) return;
   const probe = new Image();
@@ -84,7 +73,7 @@ export function bgFallback(node, src) {
 }
 function fixBroken(img) {
   const step = img.dataset.chfix || "";
-  if (step === "2") return toPh(img);                 // nothing worked
+  if (step === "2") return toPh(img);
   const src = img.getAttribute("src") || "";
   const a = img.closest('a[href^="/channel/UC"], [data-ch^="UC"]');
   const id = a && (a.dataset.ch || a.getAttribute("href").slice(9).split(/[/?#]/)[0]);
@@ -119,12 +108,10 @@ export function initAvatars() {
     const t = e.target;
     if (!(t instanceof HTMLImageElement)) return;
     if (t.classList.contains("av")) return fixBroken(t);
-    // other pictures from the same host (community posts, banners): the same detour, once
     if (t.dataset.chfix) return;
     const r = relayed(t.getAttribute("src") || "");
     if (r) { t.dataset.chfix = "1"; t.src = r; }
   }, true);
-  // pictures that already failed before this started
   document.querySelectorAll("img.av").forEach((i) => { if (i.complete && !i.naturalWidth && i.getAttribute("src")) fixBroken(i); });
   new MutationObserver((ms) => {
     for (const m of ms) for (const n of m.addedNodes) if (n.nodeType === 1) scan(n);

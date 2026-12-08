@@ -1,17 +1,8 @@
-# Everything in one go:  cp .env.example .env  (your address in it)  &&  docker compose up -d
-# then open TubeHaus: a new server asks how it'll be used (the setup code is in: docker compose logs tubehaus).
-# Every other setting is on the server's settings page; one written in .env wins over the page's.
-#   caddy      - serves the app and routes everything (ports 80/443)
-#   tubehaus   - TubeHaus server + Cloudflare WARP
-#   bgutil     - PO tokens for yt-dlp (live streams), shares tubehaus's network
-# (Until 1.6 there were also Invidious, its companion and a PostgreSQL database; the TubeHaus server
-# now asks YouTube itself. Left over from an older setup? docker compose up -d --remove-orphans)
 
 services:
   caddy:
     image: caddy:2
     restart: unless-stopped
-    # host ports from .env: e.g. TUBEHAUS_HTTP_BIND=127.0.0.1:8080 behind your own nginx (see README)
     ports:
       - "${TUBEHAUS_HTTP_BIND:-80}:80"
       - "${TUBEHAUS_HTTPS_BIND:-443}:443"
@@ -28,18 +19,16 @@ services:
       - tubehaus
 
   tubehaus:
-    # prebuilt for amd64 and arm64; `docker compose up -d --build` builds it from this checkout instead
     image: ghcr.io/biolend83/tubehaus:latest
-    cap_add: [NET_ADMIN]       # WARP sets up its own routing (inside this container only); without it WARP never connects
-    init: true                 # reaps finished helper processes (yt-dlp, ffmpeg)
+    cap_add: [NET_ADMIN]
+    init: true
     build: .
     restart: unless-stopped
     environment:
       HT_SITE: ${TUBEHAUS_SITE:-}
-      HT_PUBLIC_URL: ${TUBEHAUS_URL:-}               # empty: https://<TUBEHAUS_SITE>
+      HT_PUBLIC_URL: ${TUBEHAUS_URL:-}
       HT_VID_PREFETCH: ${TUBEHAUS_PREFETCH:-4}
-      # the rest is on the server's settings page; each one set in .env wins over the page (empty = the page's)
-      TUBEHAUS_AUTH: ${TUBEHAUS_AUTH:-}               # "accounts" / "none" / "basic": fixed here
+      TUBEHAUS_AUTH: ${TUBEHAUS_AUTH:-}
       HT_PUBLIC_MODE: ${TUBEHAUS_PUBLIC:-}
       HT_MAX_ACCOUNTS: ${TUBEHAUS_MAX_ACCOUNTS:-}
       HT_GUESTS: ${TUBEHAUS_GUESTS:-}
@@ -69,7 +58,7 @@ services:
   bgutil:
     image: brainicism/bgutil-ytdlp-pot-provider
     restart: unless-stopped
-    network_mode: "service:tubehaus"     # yt-dlp finds it on 127.0.0.1:4416
+    network_mode: "service:tubehaus"
 
 volumes:
   caddy-data:

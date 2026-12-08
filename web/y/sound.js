@@ -1,7 +1,3 @@
-// The sound: loudness matching (YouTube's own loudness number for each video), and for those who want them an
-// equalizer, stereo width, balance and a night mode (quiet parts up, loud parts down). The effects go through
-// Web Audio, attached to a player's <audio>/<video> only once one is needed and the browser lets sound start.
-// iPhone and iPad are left alone: Safari there stops Web Audio when the screen locks, and ignores volume.
 import { settings, IPHONE, IPAD } from "./util.js";
 
 export const BANDS = [31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
@@ -39,10 +35,8 @@ export function setFx(patch) {
 const eqOn = (f) => f.eq && f.gains.some((g) => g);
 export const effectsOn = (f = fx()) => eqOn(f) || f.width !== 100 || f.balance !== 0 || f.night;
 
-/** how much to turn a video down: YouTube says how many dB louder than its target it is. Quieter ones stay as they are */
 const levelOf = (db) => (settings.soundNorm !== false && Number.isFinite(db) && db > 0 ? 10 ** (-Math.min(db, 20) / 20) : 1);
 
-// ---------------------------------------------------------------- the audio context, once sound may start
 let ctx = null, waiting = false;
 const pending = new Set();
 function context() {
@@ -60,7 +54,6 @@ function whenRunning(h) {
   c.resume().then(() => { if (c.state === "running") flush(); }, () => { });
   if (waiting) return;
   waiting = true;
-  // autoplay rules: a context may only start on a tap or a key
   const go = () => c.resume().then(() => { if (c.state === "running") { flush(); off(); } }, () => { });
   const off = () => { waiting = false; for (const ev of ["pointerdown", "keydown", "touchend"]) removeEventListener(ev, go, true); };
   for (const ev of ["pointerdown", "keydown", "touchend"]) addEventListener(ev, go, true);
@@ -68,16 +61,10 @@ function whenRunning(h) {
 function flush() { for (const h of pending) h.attach(); pending.clear(); }
 
 const handles = new Set();
-/**
- * The sound of one player. kind "music": the music player (its volume is ours, so the level and the fades
- * go through it where there are no effects); "video": the video player (its volume is the viewer's slider).
- */
 export function sound(el, kind) {
   const h = {
     el, kind, db: NaN, fadeV: 1, g: null,
-    /** this video's loudness (dB over YouTube's target), NaN when unknown */
     level(db) { h.db = +db; h.update(); },
-    /** 0..1 on top of everything (fading between songs, the sleep timer) */
     fade(v) { h.fadeV = Math.max(0, Math.min(1, v)); h.gain(); },
     wanted() {
       if (!CAN_FX) return false;
@@ -92,7 +79,6 @@ export function sound(el, kind) {
     gain() {
       const v = (CAN_LEVEL ? levelOf(h.db) : 1) * h.fadeV;
       if (h.g) {
-        // the element's own volume (the video's slider) still applies before the graph
         if (kind === "music") el.volume = 1;
         h.g.level.gain.setTargetAtTime(v, h.g.c.currentTime, 0.015);
       } else if (kind === "music" && CAN_LEVEL) el.volume = v;
@@ -103,7 +89,6 @@ export function sound(el, kind) {
       let src;
       try { src = c.createMediaElementSource(el); } catch { return; }
       const level = c.createGain();
-      // a mono song upmixed to both sides first, so width and balance have two channels to work with
       level.channelCount = 2; level.channelCountMode = "explicit"; level.channelInterpretation = "speakers";
       const bands = BANDS.map((hz, i) => {
         const b = c.createBiquadFilter();
@@ -126,16 +111,13 @@ export function sound(el, kind) {
       src.connect(level);
       h.wire();
       h.gain();
-      // a context the browser paused (another tab took the sound device): back on when this plays
       el.addEventListener("play", () => { if (c.state !== "running") c.resume().catch(() => { }); });
     },
-    // the chain: level -> equalizer -> width -> balance -> night mode -> speakers, leaving out what is off
     wire() {
       const g = h.g, f = fx(), video = kind === "video" && !settings.soundVideo;
       const on = (x) => !video && x;
       const sig = JSON.stringify([video, f.eq, f.width !== 100, f.balance !== 0, f.night]);
       g.bands.forEach((b, i) => { b.gain.value = on(f.eq) ? f.gains[i] : 0; });
-      // headroom for what the equalizer raises, so a raised band doesn't clip
       g.pre.gain.value = on(eqOn(f)) ? 10 ** (-Math.max(0, ...f.gains) * 0.75 / 20) : 1;
       const w = f.width / 100, a = (1 + w) / 2, b = (1 - w) / 2;
       g.m[0].gain.value = a; g.m[2].gain.value = a; g.m[1].gain.value = b; g.m[3].gain.value = b;

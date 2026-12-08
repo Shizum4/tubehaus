@@ -6,7 +6,6 @@
     <icon src="icon.png"/>
     <name>TubeHaus</name>
     <author href="https://github.com/biolend83/tubehaus">biolend83</author>
-    <!-- the start page opens your own server, wherever it is -->
     <access origin="*" subdomains="true"/>
     <tizen:allow-navigation>*</tizen:allow-navigation>
     <tizen:privilege name="http://tizen.org/privilege/internet"/>

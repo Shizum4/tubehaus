@@ -1,13 +1,8 @@
 name: Engine check
 
-# Every day: the apps' YouTube engine (android-app branch) runs each of its calls against live
-# YouTube: search, streams, dubs, captions, channels, comments, playlists, downloads. When YouTube
-# changes something and a call breaks, an issue is opened (or the open one gets a comment), so it
-# is fixed before many people notice. GitHub's runners are data-center addresses, which YouTube
-# asks to sign in, so by default the check goes out through Cloudflare WARP like a home server would.
 on:
   schedule:
-    - cron: "40 21 * * *"   # 06:40 in Korea
+    - cron: "40 21 * * *"
   workflow_dispatch:
     inputs:
       warp:
@@ -15,8 +10,6 @@ on:
         type: boolean
         default: true
 
-# contents and pull-requests: when the player clients stop working, the repair step pushes a branch
-# with a new clients.json and opens a pull request for it
 permissions:
   contents: write
   issues: write
@@ -62,8 +55,6 @@ jobs:
         id: run
         env:
           TH_REPORT: ${{ runner.temp }}/failed.txt
-          # the update check asks GitHub's API; through WARP's shared address it runs out of the
-          # 60 requests an hour that GitHub allows without a token
           TH_GITHUB_TOKEN: ${{ github.token }}
         run: |
           set -o pipefail
@@ -85,10 +76,6 @@ jobs:
             done
           done
 
-      # What breaks most often is the list of player clients (clients.json), not the code: the repair
-      # tool asks every client it knows of (the file's, the app's own, and the ones yt-dlp and YouTube.js
-      # use today) for a few videos, and when the list needs changing it writes a new one. That goes
-      # on a branch with a pull request; merging it reaches installed apps within a day, with no release.
       - name: Look for player clients that still work
         id: repair
         if: failure() && steps.run.outcome == 'failure'

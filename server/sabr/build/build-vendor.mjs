@@ -1,5 +1,3 @@
-// npm install && node build-vendor.mjs: bundles entry.mjs (jsdom, bgutils-js, googlevideo) into ../vendor.mjs,
-// with the license of every package in it in ../vendor.LICENSES.txt. Not minified: BotGuard looks at the code it runs in.
 import { build } from "esbuild";
 import fs from "node:fs"; import path from "node:path"; import { fileURLToPath } from "node:url";
 const out = fileURLToPath(new URL("../vendor.mjs", import.meta.url));
@@ -9,12 +7,10 @@ const r = await build({
   banner: { js: "// bundled by server/sabr/build/build-vendor.mjs; licenses in vendor.LICENSES.txt\nimport { createRequire as __cr } from 'node:module'; const require = __cr(import.meta.url);" },
 });
 let js = r.outputFiles[0].text;
-// jsdom finds its synchronous XMLHttpRequest worker file at run time; nothing here makes synchronous requests
 const re = /(\w+)\.resolve\("\.\/xhr-sync-worker\.js"\)/g;
 if (!re.test(js)) throw new Error("jsdom's worker path not found: check the bundle by hand");
 js = js.replace(re, "null");
 fs.writeFileSync(out, js);
-// the packages the bundle holds, and their licenses
 const pkgs = new Map();
 for (const f of Object.keys(r.metafile.inputs)) {
   const m = f.match(/node_modules\/((?:@[^/]+\/)?[^/]+)/g);

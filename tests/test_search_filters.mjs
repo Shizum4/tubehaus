@@ -1,4 +1,3 @@
-// node tests/test_search_filters.mjs
 import assert from "node:assert/strict";
 import { viewLimit, refineSearch, searchSourceSort } from "../web/y/search-filters.js";
 
@@ -22,5 +21,5 @@ assert.equal(viewLimit("0"), "0");
 assert.equal(viewLimit("0010"), "10");
 assert.equal(searchSourceSort("views_asc"), "relevance");
 assert.equal(searchSourceSort("views"), "views");
-assert.deepEqual(ids(items).slice(0, 5), ["a", "b", "c", "d", "e"]);   // the list itself is left alone
+assert.deepEqual(ids(items).slice(0, 5), ["a", "b", "c", "d", "e"]);
 console.log("search filters: ok");

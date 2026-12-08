@@ -1,5 +1,4 @@
 import { connectAutoplay, connectLoaded, connectPending, connectFollowing, remoteOpen } from "./cast.js";
-// Watch page, Shorts, mini player
 import { $, $$, el, esc, icon, api, lib, settings, toast, fmtTime, fmtViews, fmtCount, ago, epoch, exactTime, thumb, normVideo, metaOf, pickThumb, fmtSubs, safeHtml, linkify, parseT, copy, PUBLIC, siteName } from "./util.js";
 import { videoInfo, videoInfoFast, prefetch, player, state, card, norm, remember, known, fillProgress, avatar, subBtn, navigate, videoMenu, shareDialog, saveDialog, downloadDialog, keysDialog, setList, inList, queue, setPosCache, getPos, pageCleanup, popup, mi } from "./core.js";
 import { loadPlaylist } from "./pages.js";
@@ -7,8 +6,8 @@ import { capText } from "./player.js";
 import { $t, LANG, LOCALE, REGION } from "./i18n.js";
 
 const W = {
-  id: null, info: null, v: null,        // now playing
-  pl: null, plIndex: 0,                 // playlist context
+  id: null, info: null, v: null,
+  pl: null, plIndex: 0,
   related: [],
   sentMeta: false,
   lastSave: 0,
@@ -16,7 +15,6 @@ const W = {
 };
 export const watchState = W;
 
-// ---------------------------------------------------------------- saving progress (resume + history)
 function saveProgress(force) {
   const v = player.video;
   if (connectFollowing() || !W.id || !W.v || player.live || player.info?.videoId !== W.id || W.v.id !== W.id) return;
@@ -29,7 +27,7 @@ function saveProgress(force) {
   const body = { id: W.id, t, len };
   if (!W.sentMeta) { body.meta = metaOf(W.v); W.sentMeta = true; }
   const data = JSON.stringify(body);
-  if (PUBLIC) return lib("pos", { method: "POST", body }).catch(() => { });   // public instance: saved in this browser
+  if (PUBLIC) return lib("pos", { method: "POST", body }).catch(() => { });
   if (force === "beacon" && navigator.sendBeacon) navigator.sendBeacon("/api/p/yt/pos", new Blob([data], { type: "application/json" }));
   else fetch("/api/p/yt/pos", { method: "POST", headers: { "Content-Type": "application/json" }, body: data, credentials: "same-origin", keepalive: true }).catch(() => { });
 }
@@ -37,7 +35,6 @@ addEventListener("pagehide", () => saveProgress("beacon"));
 document.addEventListener("visibilitychange", () => { if (document.hidden) saveProgress("beacon"); });
 player.on.progress = (force) => saveProgress(force);
 
-// ---------------------------------------------------------------- next / previous
 function nextItem() {
   if (W.pl && W.pl.videos.length) {
     const shuffle = sessionStorage.getItem("yt.shuffle") === W.pl.id;
@@ -53,7 +50,7 @@ function nextItem() {
     const i = q.findIndex((x) => x.id === W.id);
     if (i + 1 < q.length) return { v: normVideo(q[i + 1]), href: `/watch?v=${q[i + 1].id}&list=QUEUE&index=${i + 2}` };
   }
-  if (settings.calm) return null;   // calm mode: nothing queues itself up after a video
+  if (settings.calm) return null;
   const v = W.related.find((r) => !r.live && !W.watchedSession.has(r.id) && r.id !== W.id) || W.related[0];
   return v ? { v, href: `/watch?v=${v.id}` } : null;
 }
@@ -75,7 +72,7 @@ player.on.ended = () => {
   const n = nextItem();
   if (!n) return;
   const inList = !!W.pl || (queue.get().length && queue.get().some((x) => x.id === W.id));
-  if (inList) return goWatch(n.href);               // in a playlist: just the next item
+  if (inList) return goWatch(n.href);
   if (!settings.autoplay) return;
   player.showEnd(n.v, 8, () => goWatch(n.href));
 };
@@ -124,7 +121,6 @@ function goWatch(href) {
   else navigate(href);
 }
 
-// ---------------------------------------------------------------- mini player
 const mini = () => $("#mini");
 export function dockMini() {
   if (!player.info || !W.id || !settings.miniplayer) { stopPlayer(); return; }
@@ -175,11 +171,9 @@ export function initMini() {
   });
 }
 
-// ---------------------------------------------------------------- watch page
 function layoutWatch() {
   const page = $(".watch");
   if (!page || page.classList.contains("official-playback")) return;
-  // TVs: always large, even though they report a small width in CSS pixels
   const th = settings.theater && (innerWidth >= 1000 || document.documentElement.classList.contains("tv"));
   page.classList.toggle("theater", th);
   player.mode = th ? "theater" : "default";
@@ -240,7 +234,6 @@ export async function watch(page, m, alive) {
   const panel = $(".w-panel", page);
   pageCleanup.push(() => panel.remove());
 
-  // the same video is already playing (back from the mini player): do not reload it
   const same = W.id === id && player.info?.videoId === id &&
     (connectFollowing() || !player.root.classList.contains("connect-cover"));
   let info, full = null;
@@ -251,9 +244,6 @@ export async function watch(page, m, alive) {
     player.setChapterInfo(null);
     player.next = null; player.hasPrev = false;
     try {
-      // the full answer when it is here already (prefetched); else the quick one, so the video starts about half
-      // a second sooner, and the related videos and subscriber count are filled in when the full one arrives
-      // both asked for at once: when the full one is kept (here or on the server) it is the one that wins
       full = videoInfo(id);
       info = await Promise.race([full, videoInfoFast(id).then((f) => (f && !f.error ? f : full), () => full)]);
     }
@@ -262,7 +252,6 @@ export async function watch(page, m, alive) {
       W.id = null;
       player.stop();
       connectLoaded(id);
-      // not started yet (upcoming live / premiere): Invidious says "This live event will begin in 7 hours."
       const up = /(?:begin|premieres?) in (\d+) (minute|hour|day)/i.exec(e.message || "");
       const soon = /begin in a few moments/i.test(e.message || "");
       if (up || soon) {
@@ -288,7 +277,6 @@ export async function watch(page, m, alive) {
   W.related = norm(info.recommendedVideos || []);
   document.title = info.title + " - " + siteName();
 
-  // playlist context
   W.pl = null;
   if (listId) {
     try { W.pl = await loadPlaylist(listId); } catch { }
@@ -300,7 +288,6 @@ export async function watch(page, m, alive) {
   }
   if (!alive()) return;
 
-  // start position: ?t= > resume point > beginning
   if (!same) {
     let start = tParam;
     if (start == null && settings.resume && !info.liveNow) {
@@ -327,7 +314,6 @@ export async function watch(page, m, alive) {
   }
   player.setIcons();
 
-  // started on the quick answer: the rest when the full one comes
   if (info.partial && full) full.then((f) => {
     if (!alive() || W.id !== id || !f || f.error) return;
     W.info = f;
@@ -345,7 +331,6 @@ export async function watch(page, m, alive) {
     const nx = nextItem();
     if (nx) setTimeout(() => prefetch(nx.v.id), 5000);
   }).catch(() => { });
-  // TVs show only the full-page player, so skip description, related videos and comments (less work for a weak TV)
   if (document.documentElement.classList.contains("tv")) {
     const nx = nextItem();
     if (nx) setTimeout(() => prefetch(nx.v.id), 5000);
@@ -368,8 +353,6 @@ export async function watch(page, m, alive) {
   pageCleanup.push(() => removeEventListener("keydown", onKey));
 }
 
-// Invidious sometimes loses a video's channel picture and subscriber count (YouTube's newer page layout
-// for some channels); the channel itself still has both
 async function fillOwner(box, info) {
   if (!/^UC[\w-]{22}$/.test(info.authorId || "")) return;
   let c;
@@ -435,7 +418,6 @@ function renderInfo(page, info) {
     if (s) { e.preventDefault(); player.seek(+s.dataset.seek); scrollTo({ top: 0, behavior: "smooth" }); return; }
     const a = e.target.closest("a[href]");
     if (a) {
-      // time links inside this video's text (/watch?v=sameID&t=..)
       const u = new URL(a.href, location.origin);
       if (u.origin === location.origin && u.searchParams.get("v") === W.id && u.searchParams.get("t")) {
         e.preventDefault(); e.stopPropagation(); player.seek(parseT(u.searchParams.get("t").replace(/s$/, ""))); scrollTo({ top: 0, behavior: "smooth" }); return;
@@ -483,7 +465,6 @@ function renderInfo(page, info) {
   }, { point, pinnedTo: point ? player.root : undefined });
   more.onclick = () => openMore();
   more.addEventListener("player-context", (event) => openMore(event.detail));
-  // dislike count (Return YouTube Dislike)
   if (settings.dislikes) {
     fetch(`https://returnyoutubedislikeapi.com/votes?videoId=${v.id}`, { referrerPolicy: "no-referrer" }).then((r) => r.json()).then((d) => {
       if (W.id !== v.id) return;
@@ -530,11 +511,7 @@ function renderPlaylistPanel(page) {
   box.querySelector(".cl").onclick = () => box.querySelector(".plp").classList.toggle("folded");
 }
 
-// ---------------------------------------------------------------- side panel: transcript / chapters
-// (the transcript's language picker and download came from Vildor Pierre's fork, micronlogivdev/tubehaus)
 const vttSec = (s) => s.split(":").reduce((a, x) => a * 60 + parseFloat(x.replace(",", ".")), 0);
-// a caption file -> transcript lines [{s, e, text}]. Automatic captions roll: each cue repeats the line before it,
-// and between two cues comes a 10 ms one with the same words; both are kept once.
 export function transcriptCues(txt) {
   const out = [];
   let last = "";
@@ -543,8 +520,6 @@ export function transcriptCues(txt) {
     if (i < 0) continue;
     const [s, e] = ls[i].split("-->").map((x) => vttSec(x.trim().split(/\s+/)[0]));
     if (!(e - s >= 0.05)) continue;
-    // the cue's text as the browser reads it (tags gone, &amp; and the like decoded), then without the
-    // word timings <00:01:01.809> of automatic captions, which aren't tags to the browser
     const lines = new DOMParser().parseFromString(ls.slice(i + 1).join("\n"), "text/html").body.textContent.split("\n")
       .map((l) => l.replace(/<\/?\d{1,2}:\d{2}(?::\d{2})?[.,]\d{1,3}>/g, "").replace(/\s{2,}/g, " ").trim()).filter(Boolean);
     while (lines.length && lines[0] === last) lines.shift();
@@ -612,7 +587,7 @@ async function openPanel(kind, refresh = false) {
       L.innerHTML = `<div class="spinner"></div>`;
       try {
         const got = transcriptCues(await capText(c, player.info?.videoId));
-        if (pick !== c || !L.isConnected) return;      // another language was picked meanwhile
+        if (pick !== c || !L.isConnected) return;
         cues = got;
         const langRow = list.length > 1
           ? `<label class="tr-lang">${$t("자막 언어")} <select class="tr-sel">${list.map((x, i) => `<option value="${i}"${x === c ? " selected" : ""}>${esc(x.label)}</option>`).join("")}</select></label>`
@@ -645,12 +620,10 @@ async function openPanel(kind, refresh = false) {
   if (!refresh && box.parentElement !== player.root && innerWidth < 1000) box.scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
-// ---------------------------------------------------------------- comments
 async function renderComments(page, info, sortBy = "top", target) {
   const box = target || $(".w-comments", page);
   if (info.liveNow) { box.innerHTML = `<div class="cm-h"><b>${$t("실시간 채팅은 지원하지 않아요")}</b></div>`; return; }
   if (settings.calm && !target && !box.dataset.open) {
-    // calm mode: comments stay folded until you ask for them
     box.innerHTML = `<button class="pill ghost cm-open">${$t("{0} 댓글 보기", icon("chat"))}</button>`;
     $(".cm-open", box).onclick = () => { box.dataset.open = "1"; renderComments(page, info, sortBy); };
     return;
@@ -713,11 +686,9 @@ async function renderComments(page, info, sortBy = "top", target) {
     const rd = e.target.closest(".cm-more");
     if (rd) { rd.previousElementSibling.classList.toggle("clamp"); rd.textContent = rd.previousElementSibling.classList.contains("clamp") ? $t("자세히 보기") : $t("간략히"); }
   };
-  // fold long comments
   requestAnimationFrame(() => $$(".cm-text", box).forEach((t) => { if (t.scrollHeight > t.clientHeight + 4) t.insertAdjacentHTML("afterend", `<button class="cm-more">${$t("자세히 보기")}</button>`); }));
 }
 function commentHtml(c, reply = false) {
-  // newer Invidious sends one "authorThumbnail" address instead of the "authorThumbnails" list
   const av = pickThumb(c.authorThumbnails, 48) || pickThumb(c.authorThumbnail ? [{ url: c.authorThumbnail, width: 48 }] : [], 48);
   const owner = c.authorIsChannelOwner;
   return `<div class="cm ${reply ? "reply" : ""}">
@@ -731,7 +702,6 @@ function commentHtml(c, reply = false) {
     </div></div>`;
 }
 
-// ---------------------------------------------------------------- Shorts
 export async function shorts(page, m, alive) {
   const first = m[1];
   if (player.mode === "mini" || (player.info && state.route !== "watch")) stopPlayer();
@@ -744,7 +714,6 @@ export async function shorts(page, m, alive) {
   if (i0 < 0) { ids = [first, ...ids.filter((x) => x !== first)]; i0 = 0; }
   ids = ids.slice(i0);
   const slides = new Map();
-  // what this viewing tells the recommender: seconds watched (loops count), like / dislike
   let watched = 0, lastT = 0, cur = null;
   const onTime = () => {
     const t = player.video.currentTime, dt = t - lastT;
@@ -781,7 +750,6 @@ export async function shorts(page, m, alive) {
     if (loadingMore) return;
     loadingMore = true;
     try {
-      // learned on this server from what you watch; popular Shorts if it has nothing yet
       const r = await lib(`shorts/next?n=10&region=${REGION}&skip=${[...slides.keys()].slice(-200).join(",")}`, { quiet: true });
       r.items.forEach((v) => addSlide(v.id));
       if (!r.items.length) throw 0;
@@ -813,7 +781,6 @@ export async function shorts(page, m, alive) {
     if (all.indexOf(id) > all.length - 4) moreShorts();
     let info;
     try { info = await videoInfo(id); } catch (e) { player.showErr(e.message); return; }
-    // prefetch the next 2 Shorts
     const nx = [...slides.keys()];
     nx.slice(nx.indexOf(id) + 1, nx.indexOf(id) + 3).forEach(prefetch);
     if (active !== s) return;

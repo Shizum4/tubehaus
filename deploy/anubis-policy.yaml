@@ -1,5 +1,3 @@
-# Anubis bot policy for a public TubeHaus: every visitor solves the proof-of-work check once
-# (it then keeps a cookie for a week). Only ACME and robots.txt skip it.
 bots:
   - name: well-known
     path_regex: ^/\.well-known/.*$

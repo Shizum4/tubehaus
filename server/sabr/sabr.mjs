@@ -1,26 +1,3 @@
-// SABR for the TubeHaus server (run by deno; started and restarted by tubehaus_server.py).
-//
-// YouTube's web player gets its video as SABR: no plain stream address, but a POST conversation in
-// which the player says where it is and the server sends the next pieces. A web proof-of-origin token
-// rides along; without one the answers stop after about a minute.
-//
-// This helper speaks SABR for the server, so the players (web, apps, TVs) need not:
-//  - /prepare?v=<id>&hl=&gl=   the watch page's player answer, each format's address pointing at
-//                              /companion/sabr on this server (the server's video answer is built from it)
-//  - /track?v=<id>&itag=<n>&xtags=<..>   one format as an ordinary file with byte ranges. Every SABR piece
-//                              says where in YouTube's file it belongs (its byte offset), so the pieces are
-//                              written to their place in a file on disk and ranges are answered from there.
-//                              A range not there yet is fetched: SABR is asked to start at the time that byte
-//                              plays (from the pieces seen, else the bitrate), so a jump far ahead does not
-//                              wait for everything before it.
-//
-// The token: YouTube's own BotGuard challenge from its home page, run in JSDOM, its integrity token from
-// YouTube's /api/jnn, minted for the video id. No account, no cookies (as googlevideo's downloader example
-// does it). About half the minters JSDOM gives are turned down; YouTube says so in its first answer
-// (protection status 2 instead of 1), so a turned-down one is replaced at once and a good one kept.
-//
-// The npm libraries (jsdom, bgutils-js, googlevideo: MIT) are bundled in vendor.mjs, so nothing is
-// downloaded when this runs (see build-vendor.mjs). yt-dlp's EJS solver (server/ejs, Unlicense) solves n.
 import { JSDOM, BotGuardClient, WebPoMinter, getHeaders, buildURL, USER_AGENT, parseLooseJSON, SabrStream, buildSabrFormat } from "./vendor.mjs";
 import vm from "node:vm";
 
@@ -28,18 +5,15 @@ const PORT = +(Deno.env.get("HT_SABR_PORT") || 3033);
 const DIR = (Deno.env.get("HT_SABR_DIR") || "/tmp/tubehaus-sabr").replace(/\/+$/, "");
 const EJS = new URL("../ejs/", import.meta.url);
 const DISK_MAX = +(Deno.env.get("HT_SABR_DISK_MB") || 3000) * 1e6;
-const AHEAD = 24e6;                 // read at most this far past what a player has asked for (it may never want the rest)
-const NEAR = 6e6;                   // a byte this close ahead of where a fetch is will come from it: no new fetch
-const IDLE_MS = 20 * 60e3;          // a format not asked for in 20 minutes is deleted
-const SESSION_MS = 4 * 3600e3;      // the watch page's answer is used for 4 hours (YouTube gives 6)
+const AHEAD = 24e6;
+const NEAR = 6e6;
+const IDLE_MS = 20 * 60e3;
+const SESSION_MS = 4 * 3600e3;
 const UA = USER_AGENT;
 const log = (...a) => console.log("[sabr]", ...a);
 await Deno.mkdir(DIR, { recursive: true });
 for await (const e of Deno.readDir(DIR)) await Deno.remove(DIR + "/" + e.name).catch(() => {});
 
-// ---------------------------------------------------------------- the token
-// One minter (JSDOM + BotGuard) for many tokens, made again before its integrity token runs out or when
-// YouTube turned its token down. `good` once YouTube took one of its tokens.
 let minter = null, minting = null;
 async function makeMinter() {
   const dom = new JSDOM('<!DOCTYPE html><html lang="en"><head><title></title></head><body></body></html>',
@@ -48,7 +22,6 @@ async function makeMinter() {
   const cfg = html.match(/ytcfg\.set\(({.+?})\);/s)?.[1];
   if (!cfg) throw new Error("no ytcfg on YouTube's home page");
   dom.window.yt = { config_: JSON.parse(cfg) };
-  // BotGuard draws on a canvas; JSDOM has none, so a 2D context that draws nothing
   const ctx2d = { fillRect() {}, clearRect() {}, getImageData: (_x, _y, w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }), putImageData() {},
     createImageData: () => [], setTransform() {}, drawImage() {}, save() {}, fillText() {}, restore() {}, beginPath() {}, moveTo() {}, lineTo() {},
     closePath() {}, stroke() {}, translate() {}, scale() {}, rotate() {}, arc() {}, fill() {}, measureText: () => ({ width: 0 }), transform() {}, rect() {}, clip() {} };
@@ -80,8 +53,7 @@ async function getMinter() {
 }
 function turnedDown(m) { if (minter === m) minter = null; }
 
-// ---------------------------------------------------------------- n (yt-dlp's EJS solver)
-const players = new Map();   // player script path -> preprocessed script
+const players = new Map();
 let solverCtx = null;
 async function solverReady() {
   if (solverCtx) return solverCtx;
@@ -90,8 +62,6 @@ async function solverReady() {
   vm.runInContext(lib + ";var meriyah=lib.meriyah,astring=lib.astring;" + core, solverCtx);
   return solverCtx;
 }
-// the TV player first: since 2026-11 the main web player (player_ias) can't be solved outside a browser
-// ("a.addOnDisposeCallback is not a function"), its TV and es6 builds still can; then the page's own
 async function solveN(url, jsUrl) {
   const id = (jsUrl || "").match(/\/s\/player\/(\w+)\//)?.[1];
   if (!id) return await solveWith(url, jsUrl);
@@ -120,11 +90,9 @@ async function solveWith(url, jsUrl) {
   return u.toString();
 }
 
-// ---------------------------------------------------------------- the watch page's answer
-const sessions = new Map();   // video id -> {at, d, sabrUrl, ustreamer, ver, formats}
+const sessions = new Map();
 const preparing = new Map();
 const fkey = (f) => String(f.itag) + ":" + (f.xtags || "");
-// a format by itag and xtags; with no xtags, the original audio track (YouTube lists dubbed ones under the same itag)
 function pick(s, itag, xtags) {
   const exact = s.formats.get(itag + ":" + (xtags || ""));
   if (exact) return exact;
@@ -163,23 +131,19 @@ async function prepare(vid, hl = "en", gl = "US") {
   } finally { preparing.delete(vid); }
 }
 async function answer(vid, s) {
-  // the player answer with each format's address pointing at the server's SABR path
   const d = structuredClone(s.d);
   for (const f of d.streamingData?.adaptiveFormats || []) {
     const q = new URLSearchParams({ v: vid, itag: String(f.itag) });
     if (f.xtags) q.set("xtags", f.xtags);
     f.url = "/companion/sabr?" + q;
   }
-  if (d.streamingData) delete d.streamingData.formats;   // the muxed ones have no SABR path
+  if (d.streamingData) delete d.streamingData.formats;
   return d;
 }
 
-// ---------------------------------------------------------------- a format: pieces written to their place on disk
-// t.ranges: the byte ranges on disk, [start, end) sorted and merged. t.run: the SABR fetch going on (at most one).
-// t.points: [byte, ms] of the pieces seen, to turn a byte into the time SABR is asked to start at.
-const tracks = new Map();   // "<vid>|<itag>:<xtags>" -> track
+const tracks = new Map();
 function wake(t) { const w = t.waiters; t.waiters = []; for (const f of w) f(); }
-function onDisk(t, n) { for (const [a, b] of t.ranges) { if (n < a) return 0; if (n < b) return b; } return 0; }   // end of the range holding n
+function onDisk(t, n) { for (const [a, b] of t.ranges) { if (n < a) return 0; if (n < b) return b; } return 0; }
 function addRange(t, a, b) {
   const r = [...t.ranges, [a, b]].sort((x, y) => x[0] - y[0]), out = [];
   for (const x of r) { const l = out[out.length - 1]; if (l && x[0] <= l[1]) l[1] = Math.max(l[1], x[1]); else out.push([x[0], x[1]]); }
@@ -187,7 +151,6 @@ function addRange(t, a, b) {
   t.done = t.length > 0 && out.length === 1 && out[0][0] === 0 && out[0][1] >= t.length;
 }
 function timeOf(t, n) {
-  // the start time of the piece holding byte n: from the pieces seen around it, else the average bitrate
   if (n <= t.headEnd) return 0;
   let lo = null, hi = null;
   for (const p of t.points) { if (p[0] <= n && (!lo || p[0] > lo[0])) lo = p; if (p[0] > n && (!hi || p[0] < hi[0])) hi = p; }
@@ -198,7 +161,6 @@ function timeOf(t, n) {
   return Math.max(0, Math.floor(ms - 2000));
 }
 async function fetchFrom(t, n, back = 0) {
-  // a SABR fetch starting at the piece holding byte n (back: seconds earlier, after a start that came too late)
   const s = await prepare(t.vid);
   if (s.failed) throw new Error("video not playable over SABR");
   const video = (t.f.mimeType || "").startsWith("video/");
@@ -216,7 +178,6 @@ async function fetchFrom(t, n, back = 0) {
   });
   const run = { stream, from: n, head: n, startMs, bad: false, over: false };
   t.run = run;
-  // YouTube's first word on the token: 1 = taken; anything else = turned down (a new minter for the next fetch)
   let first = true;
   stream.on("streamProtectionStatusUpdate", (p) => {
     if (first) { first = false; if (p.status === 1) m.good = true; }
@@ -224,7 +185,6 @@ async function fetchFrom(t, n, back = 0) {
     else if (p.status === 3) { run.bad = true; m.good = false; turnedDown(m); stream.abort().catch(() => {}); }
   });
   stream.on("error", () => {});
-  // each piece's header (its place in the file) in the order the pieces reach the stream
   const kind = video ? "video" : "audio";
   const heads = [];
   const sb = stream.segmentBuffer, fin = sb.finalizeSegment.bind(sb);
@@ -235,17 +195,15 @@ async function fetchFrom(t, n, back = 0) {
   const { videoStream, audioStream } = stream.start({
     videoFormat: video ? me : undefined, audioFormat: audioOf, startTimeMs: startMs,
     enabledTrackTypes: video ? 2 : 1, isPostLiveDvr: false,
-    stallDetectionMs: 1e12,   // waiting for a player that is not reading on is not a stall
+    stallDetectionMs: 1e12,
   });
   const mine = video ? videoStream : audioStream, other = video ? audioStream : videoStream;
-  // the other kind is not asked for, but its stream is read so nothing waits on it
   (async () => { const r = other.getReader(); while (!(await r.read()).done); })().catch(() => {});
   const fh = await Deno.open(t.path, { write: true, create: true });
   const rd = mine.getReader();
   let media = 0;
   try {
     for (;;) {
-      // far enough ahead of what the players asked for: wait until one reads on (SABR waits with us)
       while (run.head > t.want + AHEAD && t.run === run && !t.dead) await new Promise((r) => { t.wantWaiters.push(r); setTimeout(r, 10e3); });
       if (t.run !== run || t.dead) break;
       const { done, value } = await rd.read();
@@ -258,7 +216,6 @@ async function fetchFrom(t, n, back = 0) {
       else {
         if (h.startMs != null) t.points.push([at, +h.startMs]);
         if (media++ === 0 && at > n) {
-          // started after the byte wanted (the time was guessed late): again, earlier
           run.over = true;
           break;
         }
@@ -270,7 +227,6 @@ async function fetchFrom(t, n, back = 0) {
       if (!h.isInitializationSegment) run.head = at + b.length;
       wake(t);
       if (t.done) break;
-      // caught up with bytes already on disk for a while: this fetch has nothing new to give
       if (!h.isInitializationSegment && onDisk(t, run.head) - run.head > NEAR) break;
     }
   } finally {
@@ -282,12 +238,10 @@ async function fetchFrom(t, n, back = 0) {
   return run;
 }
 function ensure(t, n) {
-  // byte n is wanted: a fetch that will bring it, unless one is on its way
   if (onDisk(t, n) || t.failed || t.dead) return;
   const r = t.run;
-  // (a fetch started a little earlier than its byte is still on its way there while it catches up)
   if (r && r.from <= n && n - Math.max(r.head, r.from) < NEAR) return;
-  if (r) t.run = null;   // that fetch ends at its next piece; this one takes over
+  if (r) t.run = null;
   const tries = (back = 0, left = 4) => fetchFrom(t, n, back).then((run) => {
     t.fails = run.bad ? t.fails + 1 : 0;
     if (run.over && left > 0) return tries(back ? back * 3 : 20, left - 1);
@@ -297,7 +251,7 @@ function ensure(t, n) {
     t.fails++;
     log("format", t.vid, t.key, "fetch FAIL", String(e?.message || e).slice(0, 160));
     if (t.fails >= 6) t.failed = true;
-    if (t.fails === 2) sessions.delete(t.vid);   // a fresh watch page answer for the next try
+    if (t.fails === 2) sessions.delete(t.vid);
     wake(t);
   });
   tries();
@@ -316,7 +270,6 @@ function want(t, n) {
   const w = t.wantWaiters; t.wantWaiters = []; for (const f of w) f();
 }
 async function until(t, n) {
-  // wait for byte n to be on disk; a minute and a half with no piece arriving is a failure
   let quiet = Date.now();
   while (!onDisk(t, n)) {
     if (t.failed || t.dead) throw new Error("format failed");
@@ -348,8 +301,6 @@ async function sweep() {
 }
 setInterval(() => sweep().catch(() => {}), 60e3);
 
-// a caption file whose address wants a token (exp=xpe): with one bound to the video, as the web player sends it.
-// An empty answer means YouTube turned the token down: again with a new minter.
 async function caption(u, vid) {
   const url = new URL(u);
   if (url.hostname !== "www.youtube.com" || url.pathname !== "/api/timedtext" || !/^[\w-]{11}$/.test(vid)) return new Response("bad address", { status: 400 });
@@ -367,7 +318,6 @@ async function caption(u, vid) {
   return new Response("captions turned down", { status: 502 });
 }
 
-// a range of a format, fetched where it is missing
 async function serveTrack(req, url) {
   const vid = url.searchParams.get("v") || "", itag = url.searchParams.get("itag") || "", xtags = url.searchParams.get("xtags") || "";
   if (!/^[\w-]{11}$/.test(vid) || !/^\d+$/.test(itag)) return new Response("bad request", { status: 400 });
@@ -412,17 +362,11 @@ async function serveTrack(req, url) {
   return new Response(body, { status: m && length ? 206 : 200, headers: h });
 }
 
-// ---------------------------------------------------------------- live: SABR segments kept in memory, served as HLS
-// A live stream over SABR has no file to fill: YouTube sends numbered segments near the live edge. Each format
-// that a player watches gets one SABR conversation; its newest LIVE_KEEP segments stay in memory and are listed in
-// a live HLS playlist (fMP4: the init part once as EXT-X-MAP, then the media parts), so every player that plays
-// HLS (Shaka, ExoPlayer, mpv, AVPlayer) plays it. A format nobody asked for in LIVE_IDLE_MS is stopped.
 const LIVE_KEEP = 60;
 const LIVE_IDLE_MS = 60e3;
-const lives = new Map();   // "<vid>|<itag>" -> live track
+const lives = new Map();
 const MEDIA_BOX = new Set(["moof", "styp", "sidx", "emsg", "prft"]);
 function splitInit(b) {
-  // an fMP4 segment that carries its own init (ftyp + moov): [init, media]; else [null, b]
   let o = 0, cut = -1;
   const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
   while (o + 8 <= b.length) {
@@ -441,7 +385,7 @@ function liveFormats(s) {
   const all = [...s.formats.values()].filter((f) => (f.mimeType || "").includes("mp4"));
   const video = all.filter((f) => f.mimeType.startsWith("video/") && /avc1/.test(codecsOf(f)) && f.height)
     .sort((a, b) => a.height - b.height || (a.bitrate || 0) - (b.bitrate || 0));
-  const byHeight = new Map(); for (const f of video) byHeight.set(f.height, f);   // the best one per height
+  const byHeight = new Map(); for (const f of video) byHeight.set(f.height, f);
   const audio = all.filter((f) => f.mimeType.startsWith("audio/") && /mp4a/.test(codecsOf(f))).sort((a, b) => (b.bitrate || 0) - (a.bitrate || 0));
   return { video: [...byHeight.values()], audio: audio[0] || null };
 }
@@ -459,9 +403,6 @@ function liveTrack(vid, f) {
 function liveWake(L) { const w = L.waiters; L.waiters = []; for (const f of w) f(); }
 function liveAudio(vid) { for (const L of lives.values()) if (L.vid === vid && !L.video) return L; return null; }
 function liveStart(vid, L, s) {
-  // a video format runs one conversation for picture and sound together (YouTube answers a picture-only live
-  // conversation with the same sound segment for ever); the sound goes to the stream's audio track. The audio
-  // playlist asked alone starts the lowest picture with it.
   if (!L.video) {
     const anyRun = [...lives.values()].find((x) => x.vid === vid && x.video && x.running && Date.now() - x.used < LIVE_IDLE_MS);
     if (anyRun) return;
@@ -478,10 +419,9 @@ function livePush(T, h, value, state) {
   if (init && !T.init) T.init = init.slice();
   const seq = h?.num != null && +h.num > 0 ? +h.num : state.n;
   const last = T.segs[T.segs.length - 1];
-  if (last && seq <= last.seq) return;          // already have it
+  if (last && seq <= last.seq) return;
   state.n = seq + 1;
   const start = h?.start != null ? +h.start : null;
-  // a live segment's header has no duration: the next one's start tells it (else the one before's)
   let dur = +h?.ms > 0 ? +h.ms / 1000 : 0;
   if (last && last.start != null && start != null && seq === last.seq + 1 && start > last.start) last.dur = (start - last.start) / 1000;
   if (!dur) dur = last?.dur || 2;
@@ -508,7 +448,6 @@ async function liveRun(L) {
       poToken: await m.m.mintAsWebsafeString(L.vid),
       callbacks: { onMintPoToken: async () => (await getMinter()).m.mint(L.vid) },
       fetchFunction: async (u, o = {}) => {
-        // at the live edge the library asks again at once: at most one request a second
         const gap = 1000 - (Date.now() - L.last);
         if (gap > 0) await new Promise((r) => setTimeout(r, gap));
         L.last = Date.now();
@@ -522,7 +461,6 @@ async function liveRun(L) {
       if ((p.status !== 1 && !m.good) || p.status === 3) { bad = true; m.good = false; turnedDown(m); stream.abort().catch(() => {}); }
     });
     stream.on("error", () => {});
-    // each piece's header, in the order the pieces reach each track's stream
     const heads = { video: [], audio: [] };
     const sb = stream.segmentBuffer, fin = sb.finalizeSegment.bind(sb);
     let cur = null;
@@ -567,13 +505,11 @@ async function liveRun(L) {
     if (L.fails >= 6) { L.failed = true; log("live", L.vid, L.f.itag, "gave up"); }
     liveWake(L);
     const A = liveAudio(L.vid); if (A) liveWake(A);
-    // still watched: carry on with a new conversation
     const still = () => Date.now() - Math.max(L.used, liveAudio(L.vid)?.used || 0) < LIVE_IDLE_MS;
     if (L.runId === runId && !L.failed && !L.ended && still()) setTimeout(() => { if (!L.running) liveRun(L); }, 1000 * Math.max(1, L.fails));
   }
 }
 async function liveReady(L, ms = 25e3) {
-  // the init part and a few segments, or a failure
   const end = Date.now() + ms;
   while ((!L.init || L.segs.length < 3) && !L.failed && !L.ended && Date.now() < end)
     await new Promise((r) => { L.waiters.push(r); setTimeout(r, 2e3); });
@@ -618,7 +554,6 @@ async function serveLive(url) {
       return new Response(L.init, { headers: { "Content-Type": type, "Cache-Control": "private, max-age=3600" } });
     }
     const seq = +want;
-    // a segment just past the newest one is waited for (a player a little ahead of the list)
     const end = Date.now() + 15e3;
     let x;
     while (!(x = L.segs.find((y) => y.seq === seq)) && Date.now() < end && !L.failed && L.segs.length && seq > L.segs[L.segs.length - 1].seq)

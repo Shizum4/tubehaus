@@ -1,8 +1,4 @@
-# TubeHaus server + Cloudflare WARP in one container.
-# WARP lives here (not in its own container) so the server can reconnect it for a
-# fresh address whenever YouTube starts answering "confirm you're not a bot".
 
-# ---- whisper.cpp for live captions (optional: --build-arg WITH_WHISPER=0 to skip)
 FROM debian:bookworm-slim AS whisper
 ARG WITH_WHISPER=1
 ARG WHISPER_VERSION=v1.9.4
@@ -15,7 +11,6 @@ RUN mkdir -p /out && if [ "$WITH_WHISPER" = "1" ]; then \
       curl -fL -o /out/ggml-base-q5_1.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base-q5_1.bin; \
     fi
 
-# ---- runtime
 FROM debian:bookworm-slim
 RUN apt-get update && apt-get install -y --no-install-recommends \
       ca-certificates curl gnupg unzip python3 python3-venv ffmpeg socat && \
@@ -25,8 +20,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     apt-get update && apt-get install -y --no-install-recommends cloudflare-warp && \
     rm -rf /var/lib/apt/lists/*
 
-# live streams: yt-dlp + the PO-token plugin (its server runs in the "bgutil" container)
-# and deno, which yt-dlp needs for YouTube's JavaScript challenges
 RUN python3 -m venv /opt/venv && /opt/venv/bin/pip install --no-cache-dir "yt-dlp[default]" bgutil-ytdlp-pot-provider && \
     curl -fsSL https://deno.land/install.sh | DENO_INSTALL=/usr/local sh -s -- -y
 

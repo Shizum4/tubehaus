@@ -5,8 +5,6 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
 <title>Hikari</title>
-<!-- The server's own settings: on a new server the first start (how it will be used, with the setup code
-     from its log), afterwards the settings page its owner changes (STATE/config.json; .env wins over it). -->
 <style>
   :root { --bg: #f9f9f9; --card: #fff; --fg: #0f0f0f; --fg2: #606060; --line: #e5e5e5; --blue: #065fd4; --soft: #f2f2f2; }
   @media (prefers-color-scheme: dark) { :root { --bg: #0f0f0f; --card: #212121; --fg: #f1f1f1; --fg2: #aaa; --line: #3f3f3f; --blue: #3ea6ff; --soft: #2a2a2a; } }
@@ -83,7 +81,6 @@
   if (health.setup) return firstStart();
   return settingsPage();
 
-  // ---------------------------------------------------------------- a new server: how it will be used
   function firstStart() {
     const modes = [
       ["solo", $t("나 혼자"), $t("로그인해서 혼자 써요. 계정은 하나만 만들어져요.")],
@@ -150,7 +147,6 @@
     };
   }
 
-  // ---------------------------------------------------------------- the settings page
   async function settingsPage() {
     let s;
     try { s = await call("/api/p/server/settings"); } catch (e) { return locked(e); }
@@ -260,7 +256,6 @@
       try {
         await call("/api/p/server/settings", body);
         if ("admin_password" in body) try { body.admin_password ? sessionStorage.setItem("th.adminpw", body.admin_password) : sessionStorage.removeItem("th.adminpw"); } catch { }
-        // the page again from what the server now has (a new owner, the password asked or not, ...)
         await settingsPage();
         $("err").textContent = $t("저장했어요");
         $("err").classList.add("ok");
@@ -271,7 +266,6 @@
     };
   }
 
-  // not allowed (yet): sign in, the settings password, or not the owner
   function locked(e) {
     if (e.need === "sign-in") return location.replace("/login?r=" + encodeURIComponent("/y/server.html"));
     if (e.need === "password" || e.need === "wrong" || e.need === "busy") {

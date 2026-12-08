@@ -14,10 +14,9 @@
 <link rel="stylesheet" href="/y/font/pretendard.css?v=1">
 <link rel="stylesheet" href="/y/app.css?v=__V__">
 <link rel="stylesheet" href="/y/spatial.css?v=__V__">
-<script>/* older TV browsers (Chromium 85, #106) */if(!Array.prototype.at)Object.defineProperty(Array.prototype,"at",{value:function(i){i=Math.trunc(i)||0;if(i<0)i+=this.length;return this[i]},writable:true,configurable:true});if(!Object.hasOwn)Object.hasOwn=function(o,k){return Object.prototype.hasOwnProperty.call(o,k)};</script>
-<script>/* and their stylesheets: y/legacy.js rewrites them */if(window.CSS&&!CSS.supports("color","color-mix(in srgb, red 50%, blue)"))addEventListener("DOMContentLoaded",function(){var j=document.createElement("script");j.src="/y/legacy.js?v=__V__";document.head.appendChild(j)});</script>
+<script>if(!Array.prototype.at)Object.defineProperty(Array.prototype,"at",{value:function(i){i=Math.trunc(i)||0;if(i<0)i+=this.length;return this[i]},writable:true,configurable:true});if(!Object.hasOwn)Object.hasOwn=function(o,k){return Object.prototype.hasOwnProperty.call(o,k)};</script>
+<script>if(window.CSS&&!CSS.supports("color","color-mix(in srgb, red 50%, blue)"))addEventListener("DOMContentLoaded",function(){var j=document.createElement("script");j.src="/y/legacy.js?v=__V__";document.head.appendChild(j)});</script>
 <script>
-  // apply the theme early so the first paint does not flash white
   try { var s = JSON.parse(localStorage.getItem("yt.settings") || "{}"), t = s.theme || "system";
     if (t === "system") t = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
     document.documentElement.classList.toggle("amoled", t === "amoled");
@@ -117,7 +116,6 @@
 <div id="toast"></div>
 
 <script>
-  // diagnostics: log where weak devices (TVs) stall to the server (/api/p/plog) - errors, long tasks, boot time.
   (function () {
     var t0 = Date.now(), sent = 0;
     function beacon(o) {
@@ -137,7 +135,6 @@
     if (isTvUa) setTimeout(function () { beacon({ ev: "alive10s", tv: document.documentElement.className, cards: document.querySelectorAll(".card").length, step: window.__step || "" }); }, 10000);
   })();
 </script>
-<!-- the interface language first, then the app (#106: no top-level await for older TV browsers) -->
 <script type="module">import("/y/i18n.js").then((m) => m.ready).then(() => import("/y/main.js?v=__V__"));</script>
 </body>
 </html>

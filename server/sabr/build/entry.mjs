@@ -1,4 +1,3 @@
-// everything server/sabr/sabr.mjs takes from npm, in one file (bundled; licenses in vendor.LICENSES.txt)
 export { JSDOM } from "jsdom";
 export { BotGuardClient } from "bgutils-js/botguard";
 export { WebPoMinter } from "bgutils-js/webpo";

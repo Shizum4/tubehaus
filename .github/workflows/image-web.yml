@@ -1,8 +1,5 @@
 name: Web image
 
-# The web app + Caddy as one image, ghcr.io/<owner>/tubehaus-web (Dockerfile.web), for amd64 and arm64.
-# It only copies files, so one runner builds both. App stores run it next to ghcr.io/<owner>/tubehaus.
-# With the secrets DOCKERHUB_USERNAME and DOCKERHUB_TOKEN, both images are also copied to Docker Hub.
 on:
   release:
     types: [published]

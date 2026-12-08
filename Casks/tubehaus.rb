@@ -1,6 +1,3 @@
-# brew tap biolend83/tubehaus https://github.com/biolend83/tubehaus
-# brew trust biolend83/tubehaus
-# brew install --cask tubehaus
 cask "tubehaus" do
   arch arm: "arm64", intel: "x64"
 
@@ -23,7 +20,6 @@ cask "tubehaus" do
 
   app "TubeHaus.app"
 
-  # the app isn't signed by Apple yet: without this macOS says it is damaged
   postflight do
     system_command "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "#{appdir}/TubeHaus.app"], sudo: false
   end

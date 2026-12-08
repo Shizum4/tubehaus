@@ -24,8 +24,6 @@ import xml.etree.ElementTree as ET
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 
-# The settings a server's owner changes on its settings page (/y/server.html), kept in STATE/config.json.
-# A value in the environment (.env, docker-compose.yml) wins over the page's and shows there as fixed.
 SETTING_KEYS = ("HT_PUBLIC_MODE", "HT_ACCOUNTS", "HT_MAX_ACCOUNTS", "HT_GUESTS", "HT_SAVED_MAX_GB", "HT_MAX_HEIGHT",
                 "HT_MAX_VIEWERS", "HT_RATE_PER_MIN", "HT_NAME", "HT_LINKS", "HT_SUB_LANG", "HT_WHISPER_LANG",
                 "HT_OIDC_ISSUER", "HT_OIDC_CLIENT_ID", "HT_OIDC_CLIENT_SECRET", "HT_OIDC_NAME", "HT_OIDC_ONLY")
@@ -48,7 +46,7 @@ def env_fixed(key):
 
 
 BIND = (env("HT_BIND", "127.0.0.1"), int(env("HT_PORT", "3010")))
-STATE = env("HT_STATE", "./state")                       # library, subtitle cache
+STATE = env("HT_STATE", "./state")
 CONFIG = os.path.join(STATE, "config.json")
 WEB_ROOT = Path(__file__).resolve().parent.parent / "web"
 INVIDIOUS = env("HIKARI_INVIDIOUS_URL", "").rstrip("/")
@@ -100,22 +98,16 @@ def _public_url():
 
 
 PUBLIC = _public_url()
-# YouTube refuses most cloud/VPS addresses ("Sign in to confirm you're not a bot").
-# Sending YouTube traffic out through Cloudflare WARP (warp-cli in proxy mode,
-# which listens on 127.0.0.1:40000 and speaks HTTP CONNECT) is what makes this work.
-YT_PROXY = env("HT_YT_PROXY", "127.0.0.1:40000")        # "" = connect to YouTube directly
-WARP_ROTATE = env("HT_WARP_ROTATE", "1") == "1"         # get a new WARP address when YouTube blocks us
-SABR = env("HT_SABR", "1")                               # "1": SABR when no other client plays a video, "first": before them, "only": SABR for every video but live and age-restricted ones, "0": never
-SABR_PORT = int(env("HT_SABR_PORT", "3033"))             # the SABR helper (server/sabr/sabr.mjs, run by deno), on 127.0.0.1
+YT_PROXY = env("HT_YT_PROXY", "127.0.0.1:40000")
+WARP_ROTATE = env("HT_WARP_ROTATE", "1") == "1"
+SABR = env("HT_SABR", "1")
+SABR_PORT = int(env("HT_SABR_PORT", "3033"))
 YTDLP = env("HT_YTDLP", "yt-dlp")
-LT = env("HT_LIBRETRANSLATE", "")                        # optional LibreTranslate URL (translation fallback)
-WHISPER_BIN = env("HT_WHISPER_BIN", "")                  # whisper.cpp "whisper-cli"; empty = no live captions
-WHISPER_MODEL = env("HT_WHISPER_MODEL", "")              # e.g. ggml-base-q5_1.bin
-# more live-caption engines to choose from in the player, as "name=/path/to/cli,...": each takes whisper-cli's
-# arguments (-m -f -l ...) and prints its "[00:00:01.000 --> 00:00:03.000]  text" lines
+LT = env("HT_LIBRETRANSLATE", "")
+WHISPER_BIN = env("HT_WHISPER_BIN", "")
+WHISPER_MODEL = env("HT_WHISPER_MODEL", "")
 LIVECC_ALT = env("HT_LIVECC_ALT", "")
 YTDL_DIR = env("HT_DOWNLOAD_DIR", "/var/tmp/tubehaus-dl")
-# Load limits, so a crowd can't take the server (or your YouTube access) down. 0 = no limit.
 def env_int(key, default):
     """An empty or unset variable means the default (docker compose passes unset ones as "")."""
     try:
@@ -124,15 +116,10 @@ def env_int(key, default):
         return default
 
 
-MAX_CONN = env_int("HT_MAX_CONNECTIONS", 256)            # requests handled at the same time
-# the key for the usage page (/y/admin.html, public instances); empty = no such page
+MAX_CONN = env_int("HT_MAX_CONNECTIONS", 256)
 ADMIN_TOKEN = env("HT_ADMIN_TOKEN", "")
-# The visitor's address comes from X-Forwarded-For only when the request came from this machine or a
-# private network (a reverse proxy), and it's read from the end, past the proxies' own private
-# addresses: the start of that header is whatever the visitor wrote. Proxies with public addresses in
-# front (Cloudflare's orange cloud) can't be told from visitors, so say how many there are.
 PUBLIC_PROXIES = max(0, env_int("HT_PUBLIC_PROXIES", 0))
-MAX_BODY = env_int("HT_MAX_BODY_MB", 64) * 1024 * 1024     # largest request body (a big YouTube history import fits)
+MAX_BODY = env_int("HT_MAX_BODY_MB", 64) * 1024 * 1024
 def _names(v, n):
     """a name, or one per language as {"ko": "홈튜브", "en": "HomeTube"} (the page picks the visitor's language)"""
     if isinstance(v, dict):
@@ -151,7 +138,7 @@ def _name(raw):
     return raw[:40] or None
 
 
-VERSION = "2.1.0"   # this server's release: health() tells it, the web app shows it at the end of its menu
+VERSION = "2.1.0"
 
 
 def _links(raw):
@@ -176,28 +163,17 @@ def _read_settings():
     """the settings (environment, else the settings page's config.json, else the default)"""
     global SUB_LANG, WHISPER_LANG, SAVED_MAX_GB, PUBLIC_MODE, MAX_VIEWERS, RATE_PER_MIN, MAX_HEIGHT, ACCOUNTS, \
         MAX_ACCOUNTS, GUESTS, NAME, LINKS
-    SUB_LANG = env("HT_SUB_LANG", "en")         # default target of translated subtitles (the app asks for its own language)
+    SUB_LANG = env("HT_SUB_LANG", "en")
     WHISPER_LANG = env("HT_WHISPER_LANG", "auto")
-    # videos kept on the server (#126): saved once, they play from here on every device; at most HT_SAVED_MAX_GB
     SAVED_MAX_GB = env_int("HT_SAVED_MAX_GB", 50)
-    # Public instance: every visitor keeps their own library in their browser, and the server
-    # keeps none. Anything that would be shared between strangers (library, send to TV,
-    # server downloads) is switched off.
     PUBLIC_MODE = env("HT_PUBLIC_MODE", "0") == "1"
-    MAX_VIEWERS = env_int("HT_MAX_VIEWERS", 0)               # people watching at once (by IP, 3 min window)
-    RATE_PER_MIN = env_int("HT_RATE_PER_MIN", 120 if PUBLIC_MODE else 0)   # API requests per IP per minute
-    MAX_HEIGHT = env_int("HT_MAX_HEIGHT", 0)                 # highest quality offered to players, e.g. 1080
-    # Sign-in required: username + password only, no e-mail. The reverse proxy asks GET /api/p/auth/check
-    # before letting anyone in (deploy/Caddyfile.docker does for every request).
-    # On a public instance libraries stay in each visitor's browser; on a household server every
-    # account has a library of its own on the server. TUBEHAUS_AUTH=none or basic in .env keeps them off.
+    MAX_VIEWERS = env_int("HT_MAX_VIEWERS", 0)
+    RATE_PER_MIN = env_int("HT_RATE_PER_MIN", 120 if PUBLIC_MODE else 0)
+    MAX_HEIGHT = env_int("HT_MAX_HEIGHT", 0)
     auth = (os.environ.get("TUBEHAUS_AUTH") or "").strip()
     ACCOUNTS = auth == "accounts" or (auth not in ("none", "basic") and env("HT_ACCOUNTS", "0") == "1")
     MAX_ACCOUNTS = env_int("HT_MAX_ACCOUNTS", 1000)
-    # HT_GUESTS=1 (with accounts, not public): anyone may watch without an account, as on a public instance
-    # (their subscriptions and history stay in their browser); signing in gives them their library on the server
     GUESTS = ACCOUNTS and env("HT_GUESTS", "0") == "1" and not PUBLIC_MODE
-    # The instance's own name in the page title and menu (empty = TubeHaus, in the visitor's language)
     NAME = _name(env("HT_NAME", ""))
     LINKS = _links(env("HT_LINKS", ""))
 
@@ -227,30 +203,20 @@ class _GoogleOnly(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-# every request to YouTube itself goes through YT_PROXY when one is set
 YT = urllib.request.build_opener(urllib.request.ProxyHandler(
     {"http": "http://" + YT_PROXY, "https": "http://" + YT_PROXY} if YT_PROXY else {}), _GoogleOnly())
-# YouTube's pictures, straight (not through YT_PROXY), with the same rule for redirects
 PIC = urllib.request.build_opener(_GoogleOnly())
 LIVE_ORIGIN = PUBLIC
-LIVE_BASE = LIVE_ORIGIN + "/api/p/live/s/"   # + base64url(segment url) + ".ts"; proxies re-decode %-escapes
+LIVE_BASE = LIVE_ORIGIN + "/api/p/live/s/"
 
-# ---------- /api/v1/videos cache ----------
-# Invidious re-fetches any videos row older than ten minutes, and that refetch is
-# a YouTube round trip: measured 0.9-2.1 s on a click, 0.003 s warm.
-# The signed googlevideo URLs in the answer stay valid for six hours, so a recent
-# copy is just as playable. Serve it straight back, refresh behind the user once
-# it ages, and warm the recommendations the user is most likely to click next.
-VID_FRESH = 900        # younger than this: hand it over, do nothing else
-VID_STALE = 7200       # older than this: fetch synchronously (URLs would be near expiry)
-VID_KEEP = 400         # entries
-# recommended videos warmed after a cold click (off on public instances); 0 = never look anything
-# up that nobody asked for, the least traffic to YouTube, at the cost of slower next clicks
+VID_FRESH = 900
+VID_STALE = 7200
+VID_KEEP = 400
 VID_PREFETCH = max(0, env_int("HT_VID_PREFETCH", 4))
-vid_cache = {}         # path -> (ts, code, body)
+vid_cache = {}
 vid_lk = threading.Lock()
-vid_busy = set()       # paths currently being refreshed
-vid_wait = {}          # path -> Event: a cold fetch in flight; others wait for it instead of asking YouTube again
+vid_busy = set()
+vid_wait = {}
 
 
 def vid_store(key, code, body):
@@ -271,11 +237,7 @@ def vid_store(key, code, body):
     return d
 
 
-# YouTube's player response only has the upload *date*, so Invidious reports a video
-# from this morning as published at 00:00 UTC ("17 hours ago" on the watch page while
-# the feeds say "2 hours ago"). The channel's RSS has the exact time: use it for
-# recent videos whose timestamp sits exactly on midnight.
-PUB_RSS = {}           # cid -> (fetched at, {videoId: published})
+PUB_RSS = {}
 PUB_RSS_TTL = 600
 
 
@@ -283,10 +245,10 @@ def exact_published(d):
     pub, cid, vid = d.get("published") or 0, d.get("authorId") or "", d.get("videoId")
     if not pub or pub % 86400 or time.time() - pub > 3 * 86400 or not re.fullmatch(r"UC[\w-]{22}", cid):
         return None
-    for it in yt_feed["items"].get(cid) or []:       # the subscription feed may already know it
+    for it in yt_feed["items"].get(cid) or []:
         if it.get("id") == vid and it.get("published"):
             return it["published"]
-    if time.time() < RSS_DOWN["until"]:            # YouTube's RSS is down: keep the date as it is
+    if time.time() < RSS_DOWN["until"]:
         return None
     hit = PUB_RSS.get(cid)
     if not hit or time.time() - hit[0] > PUB_RSS_TTL:
@@ -307,7 +269,6 @@ def exact_published(d):
             for k in sorted(PUB_RSS, key=lambda k: PUB_RSS[k][0])[:100]:
                 PUB_RSS.pop(k, None)
     exact = hit[1].get(vid)
-    # within two days of the date YouTube gave (that date can be US Pacific, not UTC)
     return exact if exact and 0 <= exact - pub < 2 * 86400 else None
 
 
@@ -324,7 +285,7 @@ def vid_fetch_once(key):
             hit = vid_cache.get(key)
         if hit:
             return hit[1], hit[2]
-        return vid_fetch(key)        # it failed or wasn't cacheable (live): ask ourselves
+        return vid_fetch(key)
     try:
         return vid_fetch(key)
     finally:
@@ -355,7 +316,6 @@ def vid_fetch(key):
         if exact:
             d["published"] = exact
             body = json.dumps(d, ensure_ascii=False).encode()
-        # the caption files come through /companion/api/v1/captions/ (the address the apps know)
         caps = [c for c in d.get("captions") or [] if (c.get("url") or "").startswith("/api/v1/captions/")]
         for c in caps:
             c["url"] = "/companion" + c["url"]
@@ -381,7 +341,6 @@ def vid_bg(key, prefetch_from=None):
         ids = [v.get("videoId") for v in (prefetch_from.get("recommendedVideos") or [])]
         warmed = 0
         for vid in ids:
-            # with SABR only each one is a watch page fetched, which gets the address flagged: just the next
             if warmed >= (min(VID_PREFETCH, 1) if SABR == "only" else VID_PREFETCH):
                 break
             if not vid or not re.fullmatch(r"[\w-]{11}", vid):
@@ -391,7 +350,7 @@ def vid_bg(key, prefetch_from=None):
                 hot = k in vid_cache
             if hot:
                 continue
-            time.sleep(1.0)      # a human clicking, not a crawler
+            time.sleep(1.0)
             vid_fetch(k)
             warmed += 1
         if warmed:
@@ -399,13 +358,8 @@ def vid_bg(key, prefetch_from=None):
     except Exception as ex:
         log("videos", "prefetch FAIL %s" % repr(ex)[:80])
 
-# ---------- HLS for ordinary videos (the iPad/iPhone app) ----------
-# Apple's player plays HLS, not DASH, and YouTube's own HLS is only handed to its
-# iOS client. The same MP4 streams the DASH manifest lists work as HLS too: each
-# format's index (sidx box) gives its segments as byte ranges of the one file,
-# fetched through this server's stream proxy like everything else.
 HLS_KEEP = 300
-hls_cache = {}         # (id, itag) -> (ts, playlist text)
+hls_cache = {}
 hls_lk = threading.Lock()
 
 
@@ -423,7 +377,7 @@ def _companion_url(url):
     """a googlevideo.com stream address as this server's proxy path for it (/companion/videoplayback, the path
     Invidious' companion used, so the apps' server mode finds it where it always did)"""
     if url.startswith("/"):
-        return url        # already on this server (/companion/sabr)
+        return url
     u = urllib.parse.urlsplit(url)
     return "/companion/videoplayback?%s&host=%s" % (u.query, u.netloc)
 
@@ -436,8 +390,6 @@ def _atrack(f):
     t = f.get("audioTrack") or {}
     tid = t.get("id") or ""
     lang = x.get("lang") or tid.split(".")[0]
-    # YouTube marks the track in the request's language as the default (a Korean dub when asked in Korean):
-    # the tags say which one is the original, else the id (".4" the original, ".3" a dub), the default flag last
     dflt = t.get("isDefault", t.get("audioIsDefault"))
     dflt = dflt is True or dflt == "true"
     kind = x.get("acont") or ("original" if tid.endswith(".4") else "dubbed" if tid.endswith(".3") else
@@ -556,7 +508,6 @@ def hls_master(vid, h=0):
         fit = [f for f in video if height(f) <= h] or [min(video, key=height)]
         video = [max(fit, key=lambda f: (height(f), int(f.get("fps") or 0), int(f.get("bitrate") or 0)))]
     out = ["#EXTM3U", "#EXT-X-VERSION:7", "#EXT-X-INDEPENDENT-SEGMENTS"]
-    # one audio per language, the original as the default; the device's own player lists them in its audio menu
     names = set()
     for a in audios:
         t = _atrack(a)
@@ -592,10 +543,10 @@ def _sidx(b):
     box_end = i - 4 + int.from_bytes(b[i - 4:i], "big")
     p = i + 4
     version = b[p]
-    p += 4 + 4                                           # version+flags, reference_ID
+    p += 4 + 4
     scale = int.from_bytes(b[p:p + 4], "big"); p += 4
     n = 8 if version else 4
-    p += n                                               # earliest_presentation_time
+    p += n
     first = int.from_bytes(b[p:p + n], "big"); p += n
     p += 2
     count = int.from_bytes(b[p:p + 2], "big"); p += 2
@@ -618,7 +569,7 @@ def dash_mpd(vid):
     if not fs:
         raise ValueError("no streams")
     esc = lambda s: str(s).replace("&", "&amp;").replace('"', "&quot;").replace("<", "&lt;")
-    sets = {}                                  # (kind, mime, track) -> [formats], in YouTube's order
+    sets = {}
     seen = set()
     hdr = lambda f: "vp9.2" in (f.get("type") or "") or "BT2020" in str(f.get("colorInfo") or "")
     sdr_h = {f.get("size") for f in fs if (f.get("type") or "").startswith("video/") and not hdr(f)}
@@ -627,13 +578,13 @@ def dash_mpd(vid):
         kind = mime.split("/")[0]
         if kind not in ("audio", "video"):
             continue
-        if kind == "video" and hdr(f) and f.get("size") in sdr_h:   # HDR stays only where it's the sole one (often 8K)
+        if kind == "video" and hdr(f) and f.get("size") in sdr_h:
             continue
         tr = _atrack(f) if kind == "audio" else {}
-        if tr.get("drc"):                      # YouTube's "stable volume" copy
+        if tr.get("drc"):
             continue
         key = (str(f.get("itag")), tr.get("id") or "")
-        if key in seen:                        # (when the copy isn't marked: the second one of an itag)
+        if key in seen:
             continue
         seen.add(key)
         sets.setdefault((kind, mime, tr.get("id") or ""), []).append(f)
@@ -645,7 +596,6 @@ def dash_mpd(vid):
         lang = ' lang="%s"' % esc(tr["lang"]) if tr.get("lang") else ""
         out.append('<AdaptationSet id="%d" mimeType="%s" contentType="%s" startWithSAP="1" subsegmentAlignment="true"%s>' % (n, mime, kind, lang))
         if kind == "audio":
-            # the original is "main" (the player starts with it); dubs are "dub", audio description "description"
             role = "main" if tr["orig"] else "description" if tr["kind"] == "descriptive" else "dub"
             out.append('<Role schemeIdUri="urn:mpeg:dash:role:2011" value="%s"/>' % role)
             if tr.get("name"):
@@ -695,7 +645,7 @@ def hls_media(vid, itag):
     i0, i1 = (int(x) for x in f["index"].split("-"))
     init_end = int(f["init"].split("-")[1])
     refs, pos = _sidx(gv_open(f["url"], "bytes=%d-%d" % (i0, i1), 30).read())
-    pos += i0                                            # the box was read from the index range's start
+    pos += i0
     out = ["#EXTM3U", "#EXT-X-VERSION:7", "#EXT-X-TARGETDURATION:%d" % max(1, int(max(r[1] for r in refs) + 0.999)),
            "#EXT-X-PLAYLIST-TYPE:VOD", "#EXT-X-INDEPENDENT-SEGMENTS",
            '#EXT-X-MAP:URI="%s",BYTERANGE="%d@0"' % (url, init_end + 1)]
@@ -712,10 +662,6 @@ def hls_media(vid, itag):
     return text
 
 
-# ---------- journal logging ----------
-# Failures here used to be silent, so a dead proxy or an expired live URL
-# looked like "the video just doesn't play". One compact line per event, and
-# rate-limited per tag because a retrying player can hammer the same path.
 LOG_EVERY = 60
 _log_at, _log_lk = {}, threading.Lock()
 
@@ -734,12 +680,11 @@ def log(tag, msg, t0=None, every=LOG_EVERY):
     print("[%s] %s%s" % (tag, msg, "" if t0 is None else " %dms" % ((now - t0) * 1000)), flush=True)
 
 
-# ---------- machine-translated subtitles ----------
 SUBS = f"{STATE}/subs"
-SUB_MAX = 1200                        # cues; longer videos get truncated, not dropped
-SUB_PAR = 6                           # chunks translated at once
-sub_busy, sub_busy_lk = {}, threading.Lock()   # (video, language) -> the translation under way
-sub_part = {}                                  # (video, language) -> the VTT so far, original lines where not yet translated
+SUB_MAX = 1200
+SUB_PAR = 6
+sub_busy, sub_busy_lk = {}, threading.Lock()
+sub_part = {}
 
 
 def _inv(path, timeout=60):
@@ -755,8 +700,6 @@ def _vtt_cues(text):
             cur = (line, [])
             out.append(cur)
         elif cur is not None:
-            # only an empty line ends a cue: automatic captions start a line after a pause with " " (the empty top
-            # line of two), and ending the cue there lost the words below it
             if line == "":
                 cur = None
             elif line.strip():
@@ -808,7 +751,6 @@ def _translate(lines, tl=SUB_LANG, on_chunk=None):
             except Exception as ex2:
                 log("sub", "libre FAIL %s" % repr(ex2)[:70])
                 return chunk
-    # a few chunks at once: one after another a long video took a minute and a half
     import concurrent.futures
     chunks = [lines[i:i + 20] for i in range(0, len(lines), 20)]
     parts = [None] * len(chunks)
@@ -825,12 +767,8 @@ def _translate(lines, tl=SUB_LANG, on_chunk=None):
     return done
 
 
-# ---------- titles in the viewer's language ----------
-# The web app can show video titles written in another script in the viewer's language (Settings ->
-# Translate titles, off by default). The titles go to the translator the captions use, and the
-# answers are kept, so a title is only ever asked once. Not on public instances.
-TR_FILE = os.path.join(STATE, "titles-tr.json")      # {language: {title: its translation}}
-TR_KEEP = 5000                                        # titles kept per language; the oldest go first
+TR_FILE = os.path.join(STATE, "titles-tr.json")
+TR_KEEP = 5000
 tr_lock = threading.Lock()
 tr_mem = None
 tr_saved = 0.0
@@ -928,7 +866,6 @@ def sub_vtt(vid, tl=SUB_LANG):
 
 
 def _sub_vtt(vid, tl):
-    # both end up in a file name: only a video id and a language code may get through
     if not re.fullmatch(r"[\w-]{11}", vid) or not re.fullmatch(r"[a-z]{2}(-[A-Za-z]{2,4})?", tl):
         raise ValueError("bad video id or language")
     os.makedirs(SUBS, exist_ok=True)
@@ -941,7 +878,6 @@ def _sub_vtt(vid, tl):
     t0 = time.time()
     try:
         tracks = eng_caption_list(vid)
-        # prefer English, else whatever the video has
         pick = next((c for c in tracks if (c.get("languageCode") or "").startswith("en")), None) \
             or (tracks[0] if tracks else None)
         if not pick:
@@ -951,7 +887,6 @@ def _sub_vtt(vid, tl):
     except LookupError:
         raise
     except Exception:
-        # refused (429): the English track straight from YouTube, as made by people, else the automatic one
         raw = None
         for lang, auto in (("en", False), ("en", True)):
             try:
@@ -978,7 +913,6 @@ def _sub_vtt(vid, tl):
     key = (vid, tl)
 
     def landed(at, texts):
-        # the player shows what is translated while the rest is still on its way
         for (ci, li), text in zip(idx[at:at + len(texts)], texts):
             cues[ci][1][li] = text
         sub_part[key] = vtt()
@@ -995,13 +929,9 @@ def _sub_vtt(vid, tl):
     return data
 
 
-# ---------- captions through yt-dlp when YouTube refuses the engine's ----------
-# YouTube answers caption requests from one address with 429 for hours at a time (the engine's and
-# yt-dlp's over the proxy alike). Then yt-dlp fetches the same track over this server's own line (then
-# over the proxy), and the file is kept for a week. Two at a time; one track per (video, language, kind).
 cap_sem = threading.Semaphore(2)
 CAP_KEEP = 7 * 86400
-cap_fail = {}         # (video, language, kind) -> when it last failed: not tried again for 10 minutes
+cap_fail = {}
 
 
 def _cap_cache(vid, lang, auto):
@@ -1028,7 +958,7 @@ def cap_direct(vid, lang, auto=False):
         raise ValueError("Couldn't get the captions")
     t0, err = time.time(), "?"
     with cap_sem:
-        if fresh():      # fetched by another request while this one waited
+        if fresh():
             return open(cache, "rb").read()
         tries = [None] + (["http://" + YT_PROXY] if YT_PROXY else [])
         rotated = False
@@ -1054,7 +984,6 @@ def cap_direct(vid, lang, auto=False):
                     log("cap", "%s %s%s via %s" % (vid, lang, " auto" if auto else "", "proxy" if proxy else "direct"), t0, every=0)
                     return data
                 err = ((out.stderr or "").strip().splitlines() or ["no captions in that language"])[-1][:120]
-                # refused over the proxy: once, a new WARP address (rate-limited by warp_rotate) and again
                 if proxy and "429" in err and not rotated:
                     rotated = True
                     if warp_rotate("captions 429", t0):
@@ -1075,8 +1004,7 @@ def jload(p, d):
 
 
 def jsave(p, v):
-    os.makedirs(os.path.dirname(p) or ".", exist_ok=True)     # an account's own folder, the first time
-    # titles are any language: always UTF-8, whatever the system locale says
+    os.makedirs(os.path.dirname(p) or ".", exist_ok=True)
     t = p + ".tmp"
     with open(t, "w", encoding="utf-8") as f:
         json.dump(v, f, ensure_ascii=False)
@@ -1088,10 +1016,7 @@ def get(url, t=15):
 
 
 def resolve_master(vid):
-    # mweb + a BotGuard PO token (bgutil container) gives HLS URLs that keep
-    # working; android_vr needs no token but its segments 403 after ~20 s.
     t0 = time.time()
-    # (install the bgutil-ytdlp-pot-provider plugin next to yt-dlp for the PO token)
     out = subprocess.run([YTDLP] + (["--proxy", "http://" + YT_PROXY] if YT_PROXY else []) + ["--extractor-args",
                           "youtube:player_client=mweb", "-j", "https://www.youtube.com/watch?v=" + vid],
                          capture_output=True, text=True, timeout=150,
@@ -1117,7 +1042,7 @@ def resolve_master(vid):
     return {"at": time.time(), "variants": variants, "used": time.time()}
 
 
-LIVE_WINDOW = 40          # seconds of live history offered to the player
+LIVE_WINDOW = 40
 
 
 def live_window(text):
@@ -1154,7 +1079,7 @@ def live_segment_retry(u, code):
             text = YT.open(e["variants"][itag][1], timeout=15).read().decode()
             segs = [l for l in text.splitlines() if l.startswith("https://")]
             last = int(re.search(r"/sq/(\d+)/", segs[-1]).group(1))
-            if sq > last:                      # not produced yet: wait for it
+            if sq > last:
                 time.sleep(min(3, sq - last))
                 continue
             u2 = segs[-1].replace("/sq/%d/" % last, "/sq/%d/" % sq, 1)
@@ -1169,7 +1094,6 @@ def live_segment_retry(u, code):
 
 
 def live_entry(vid, force=False):
-    # URLs are re-resolved every 10 min while watched, and at once on a 403.
     e = LIVE_CACHE.get(vid)
     if force or not e or time.time() - e["at"] > 1800:
         e2 = resolve_master(vid)
@@ -1196,20 +1120,12 @@ def live_refresher(vid):
             log("live", f"re-resolve {vid} FAIL {repr(ex)[:120]}", every=0)
 
 
-# ---------- live pull-ahead: segments are fetched before the player asks ----------
-# Measured: a 1-second live segment took 1.5 s through a proxy when every fetch
-# opened a new TCP + CONNECT + TLS session, 0.45 s on a kept-alive one. So:
-#  - GV_POOL keeps HTTPS connections to googlevideo open (through YT_PROXY if set);
-#  - a LivePull per watched (video, itag) polls the playlist every second and pulls each
-#    new segment into memory with a few parallel workers. The player sits ~20 s behind
-#    the edge (the player's liveSegmentsDelay), so slow or failed segments are retried
-#    here long before it needs them, and it is served from RAM at LAN speed.
 import http.client
 import queue
 
-PULL_KEEP = 60        # segments kept per variant (~1 min, ~40 MB at 1080p)
+PULL_KEEP = 60
 PULL_WORKERS = 4
-PULL_IDLE = 30        # stop pulling a variant this long after the player last asked
+PULL_IDLE = 30
 
 
 class GVPool:
@@ -1243,7 +1159,7 @@ class GVPool:
                 c.close()
                 if fresh or attempt:
                     raise
-                continue                      # the pooled connection had gone stale
+                continue
             if r.will_close:
                 c.close()
             else:
@@ -1290,24 +1206,20 @@ class LivePull:
     def __init__(self, vid, itag):
         self.vid, self.itag = vid, itag
         self.cond = threading.Condition()
-        self.segs = {}            # sq -> (content type, bytes)
-        self.inflight = set()     # queued or being fetched
-        self.fetching = set()     # being fetched right now
-        self.urgent = set()       # re-queued at the front because the player is waiting
+        self.segs = {}
+        self.inflight = set()
+        self.fetching = set()
+        self.urgent = set()
         self.tmpl, self.last, self.queued = None, -1, -1
         self.text, self.text_at = None, 0.0
         self.used = time.time()
         self.q = queue.PriorityQueue()
-        # per segment: exact duration, discontinuity before it, discontinuity sequence -
-        # from YouTube's own playlist while the segment is listed there, else worked
-        # out from the video timestamps of the segments we pulled
         self.meta, self.pts = {}, {}
         self.stats = {"pulled": 0, "hit": 0, "miss": 0, "retry": 0, "fail": 0}
         threading.Thread(target=self.watch, name=f"pull-{vid}-{itag}", daemon=True).start()
         for i in range(PULL_WORKERS):
             threading.Thread(target=self.worker, name=f"pullw-{vid}-{itag}-{i}", daemon=True).start()
 
-    # -- the playlist edge
     def watch(self):
         fails = 0
         while time.time() - self.used < PULL_IDLE:
@@ -1341,7 +1253,7 @@ class LivePull:
                 with self.cond:
                     self.meta.update(found)
                     self.text, self.text_at, self.tmpl, self.last = text, time.time(), segs[-1], last
-                    start = max(self.queued + 1, last - 25)       # first poll: backfill what the player will want
+                    start = max(self.queued + 1, last - 25)
                     for sq in range(start, last + 1):
                         if sq not in self.segs and sq not in self.inflight:
                             self.inflight.add(sq)
@@ -1371,7 +1283,6 @@ class LivePull:
             self.q.put((9, -1))
         log("live", f"pull {self.vid}/{self.itag} stopped {self.stats}", every=0)
 
-    # -- segment fetchers
     def worker(self):
         while True:
             _, sq = self.q.get()
@@ -1379,16 +1290,16 @@ class LivePull:
                 return
             with self.cond:
                 if sq in self.segs or sq in self.fetching:
-                    continue                                # duplicate of an urgent re-queue
+                    continue
                 self.fetching.add(sq)
             got = None
             for attempt in range(5):
                 with self.cond:
                     tmpl, last = self.tmpl, self.last
                 if sq < last - PULL_KEEP:
-                    break                                   # fell out of the window
+                    break
                 if sq > last:
-                    time.sleep(0.5)                          # not produced yet
+                    time.sleep(0.5)
                     continue
                 try:
                     st, ctype, body = GV_POOL.get(tmpl.replace("/sq/%d/" % last, "/sq/%d/" % sq, 1), timeout=20)
@@ -1415,7 +1326,6 @@ class LivePull:
                     self.stats["fail"] += 1
                 self.cond.notify_all()
 
-    # -- what the HTTP handler calls
     def playlist(self):
         self.used = time.time()
         with self.cond:
@@ -1445,7 +1355,6 @@ class LivePull:
                 durs[sq] = dt if dt and 0.3 * typical < dt < 1.7 * typical else typical
                 jump = ((a - prev) % (1 << 33)) / 90000 if a is not None and prev is not None else None
                 discs[sq] = bool(jump is not None and abs(jump - durs.get(sq - 1, typical)) > 1.0)
-            # discontinuity sequence of the first segment, counted back from a known one
             anchor = next((sq for sq in range(first, last + 1) if sq in self.meta), None)
             dseq = 0
             if anchor is not None:
@@ -1473,7 +1382,7 @@ class LivePull:
                 if 0 <= sq <= self.last and sq not in self.fetching and sq not in self.urgent:
                     self.inflight.add(sq)
                     self.urgent.add(sq)
-                    self.q.put((0, sq))                     # the player is waiting: jump the queue
+                    self.q.put((0, sq))
                 left = deadline - time.time()
                 if left <= 0:
                     break
@@ -1491,13 +1400,8 @@ def live_pull(vid, itag, create=True):
         return p
 
 
-# ---------- self-healing egress: new WARP address when YouTube starts refusing ----------
-# Sooner or later every uncached video fails with "Sign in to confirm you're not a bot /
-# This helps protect our community" - YouTube has flagged the WARP exit address.
-# A warp-cli disconnect/connect hands out a different one and playback comes straight
-# back, so do that automatically and replay the request.
-ROTATE_GAP = 45            # seconds between two rotations
-ROTATE_BURST = (6, 1800)   # at most 6 rotations per 30 min, then pause and log
+ROTATE_GAP = 45
+ROTATE_BURST = (6, 1800)
 rot_lock, rot_hist = threading.Lock(), []
 
 
@@ -1528,7 +1432,7 @@ def warp_rotate(why, started):
     with rot_lock:
         now = time.time()
         if rot_hist and rot_hist[-1] > started:
-            return True                              # someone rotated while we waited
+            return True
         if rot_hist and now - rot_hist[-1] < ROTATE_GAP:
             return False
         recent = [t for t in rot_hist if now - t < ROTATE_BURST[1]]
@@ -1539,8 +1443,6 @@ def warp_rotate(why, started):
         cli = lambda *a: subprocess.run(["warp-cli", "--accept-tos", *a], capture_output=True, timeout=30)
 
         def wait():
-            # until traffic flows again (in a container the status line can stay at
-            # "Validating proxy configuration" while the proxy already works)
             for _ in range(40):
                 time.sleep(1)
                 ip = warp_ip()
@@ -1551,7 +1453,6 @@ def warp_rotate(why, started):
         time.sleep(1)
         cli("connect")
         new = wait()
-        # a reconnect often keeps the same address: a new registration is a new one
         if new in (old, "?"):
             port = YT_PROXY.rsplit(":", 1)[-1]
             cli("registration", "delete")
@@ -1566,16 +1467,11 @@ def warp_rotate(why, started):
         return True
 
 
-# ---------- library: subscriptions / history / resume points / playlists ----------
-# Without accounts every device shares this one file (put TubeHaus behind a login). With
-# accounts on a household server (HT_ACCOUNTS=1, not public), everyone who signs in has a library
-# of their own in STATE/users/<name>/: subscriptions, history, playlists, Shorts and the TVs
-# they can cast to. The subscription feed is gathered from YouTube RSS every 15 min.
 YTLIB = f"{STATE}/ytlib.json"
 yt_lock = threading.Lock()
-yt_feed = {"items": {}, "updated": 0, "running": False}   # cid -> [entries]
-_req = threading.local()          # .user: the account signed in on the request this thread answers
-_ME = object()                    # "whoever this request belongs to"
+yt_feed = {"items": {}, "updated": 0, "running": False}
+_req = threading.local()
+_ME = object()
 
 
 def guest():
@@ -1646,8 +1542,6 @@ def _pl_summary(pl):
             "updated": pl.get("updated", 0), "ids": [x["id"] for x in items]}
 
 
-# The music tab's memory (songs played, liked songs, albums and artists opened, searches), kept with
-# the library so the web and the apps share it. Newest first, each list capped.
 MUSIC_LISTS = {"recent": 200, "likes": 500, "opened": 40, "searches": 30}
 
 
@@ -1697,7 +1591,6 @@ def music_state_post(d, b):
 
 
 def _hikari_history_revision(history):
-    # Include order and titles while ignoring playback position updates.
     import hashlib
     summary = [(item.get("id"), item.get("title")) for item in history]
     return hashlib.sha256(json.dumps(summary).encode()).hexdigest()
@@ -1804,7 +1697,6 @@ def ytlib_post(path, b):
             title = str(b.get("title") or "").strip()[:150]
             if not title:
                 return 400, {"error": "Please enter a name"}
-            # the apps make the ID themselves (so a playlist made offline keeps it); the web lets the server choose
             pid = str(b.get("id") or "")
             if not re.fullmatch(r"HP[0-9a-f]{16}", pid) or pid in d["playlists"]:
                 pid = "HP" + secrets.token_hex(8)
@@ -1813,7 +1705,7 @@ def ytlib_post(path, b):
             res.update(id=pid, playlist=_pl_summary(d["playlists"][pid]))
         elif path.endswith("/yt/pl/del"):
             d["playlists"].pop(str(b.get("id")), None)
-        elif path.endswith("/yt/pl/move"):          # the apps reorder a playlist one video at a time
+        elif path.endswith("/yt/pl/move"):
             pl = d["playlists"].get(str(b.get("id")))
             if not pl:
                 return 404, {"error": "Playlist not found"}
@@ -1873,10 +1765,6 @@ def ytlib_query(path, qs):
     return {"error": "not found"}
 
 
-# ---------- import / export: your data is never stuck here ----------
-# Export: a full TubeHaus backup (re-importable), Invidious' export format, the CSV Google
-# Takeout uses for subscriptions, or OPML for any feed reader.
-# Import: any of those, plus NewPipe and FreeTube exports and Google Takeout's watch-history.json.
 UCID = re.compile(r"UC[\w-]{22}")
 VID = re.compile(r"[\w-]{11}")
 
@@ -1886,7 +1774,7 @@ def ytlib_export(fmt, d=None):
     if d is None:
         with yt_lock:
             d = _yt_load()
-    else:   # public mode: the visitor's own library, sent from their browser
+    else:
         d = {k: d.get(k) or ({} if k in ("subs", "pos", "playlists") else []) for k in
              ("subs", "hist", "pos", "wl", "likes", "dislikes", "playlists")}
     day = time.strftime("%Y-%m-%d")
@@ -1959,7 +1847,7 @@ def _takeout_cells(text):
         if k < 0:
             return
         pos = k + 6
-        head = text[i + 12:j]                  # content-cell mdl-cell ... body-1
+        head = text[i + 12:j]
         if head.endswith("body-1") and '"' not in head and k - j < 20000:
             yield text[j + 2:k]
 
@@ -2030,8 +1918,6 @@ def ytlib_parse_import(text, name=""):
         data = json.loads(text)
     except Exception:
         pass
-    # FreeTube's .db exports: one JSON object per line, each a profile (its subscriptions), a
-    # playlist or a watched video; playlists exported before 0.20 are one JSON array
     rows = None
     if data is None and text.startswith("{"):
         rows = []
@@ -2112,7 +1998,6 @@ def ytlib_parse_import(text, name=""):
         return out
     if isinstance(data, list) and data and isinstance(data[0], dict):
         if "titleUrl" in data[0] or "header" in data[0]:
-            # Google Takeout watch-history.json
             out["format"] = "takeout-history"
             for x in data[:20000]:
                 m = re.search(r"[?&]v=([\w-]{11})", str(x.get("titleUrl", "")))
@@ -2181,7 +2066,7 @@ def ytlib_import(b):
     if not p["format"] or not any((p["subs"], p["hist"], p["playlists"], p["wl"], p["likes"])):
         return 400, {"error": "Couldn't find anything to import in this file"}
     if PUBLIC_MODE or guest() or b.get("dry"):
-        return 200, dict(p, dry=True)       # the browser merges it into its own library
+        return 200, dict(p, dry=True)
     now = int(time.time())
     n = {"format": p["format"], "subs": 0, "hist": 0, "playlists": 0, "videos": 0}
     with yt_lock:
@@ -2250,18 +2135,13 @@ def _yt_import_fill(new_subs, ids, owner=None):
     log("import", f"filled {len(got)}/{len(ids)} video titles", every=0)
 
 
-# ---------- Shorts recommendations, learned on this server only ----------
-# No Google account and no cloud: every Short you watch reports how long you watched it,
-# whether you looped, liked, disliked or swiped away. That moves a score per channel and
-# per keyword (the video's tags, hashtags and genre). The next Shorts are picked from a few
-# candidate pools and ranked by those scores, with some room for new things.
 SHORTS = f"{STATE}/shorts.json"
 sh_lock = threading.Lock()
-sh_cand = {}                 # pool key -> (time, [items])
-SH_DECAY = 0.97              # per day: old tastes fade
-SH_CAP = 10.0                # an affinity never goes beyond +-10
-SH_SEEN_DAYS = 30            # a Short you've seen doesn't come back for this long
-SH_MAX_LEN = 180             # what counts as a Short among search results (seconds)
+sh_cand = {}
+SH_DECAY = 0.97
+SH_CAP = 10.0
+SH_SEEN_DAYS = 30
+SH_MAX_LEN = 180
 
 
 def _sh_load():
@@ -2429,7 +2309,7 @@ def shorts_rank(d, items, n, skip=(), now=None, rnd=None):
     for s, v in ranked:
         if len(out) >= n:
             break
-        if len(out) % 4 == 3 and explore:          # every 4th slot: something new
+        if len(out) % 4 == 3 and explore:
             e = explore.pop()
             if e["id"] not in {x["id"] for x in out} and per_ch.get(e["authorId"], 0) < 2:
                 out.append(dict(e, why="new"))
@@ -2438,7 +2318,7 @@ def shorts_rank(d, items, n, skip=(), now=None, rnd=None):
                     break
         if v["id"] in {x["id"] for x in out} or per_ch.get(v["authorId"], 0) >= 2:
             continue
-        if d["ch"].get(v["authorId"], 0) <= -3:      # channels you keep swiping away
+        if d["ch"].get(v["authorId"], 0) <= -3:
             continue
         out.append(dict(v, why=v.get("src")))
         per_ch[v["authorId"]] = per_ch.get(v["authorId"], 0) + 1
@@ -2463,19 +2343,13 @@ def shorts_next(qs):
             "learned": {"channels": len([1 for s in d["ch"].values() if s > 0]), "keywords": len(d["kw"])}}
 
 
-# ---------- YouTube's topic pages: Music, Live, News, Sports, Learning, Gaming, Fashion & beauty ----------
-# The pages YouTube's own app opens from its top tabs and from "Explore". Each is a channel of YouTube's
-# whose first tab is a few titled shelves ("Live now", "This week's best", ...). Read straight from
-# YouTube's browse API (through YT_PROXY like every other YouTube request), then the same shapes as
-# Invidious' API, so the web page draws them with its usual cards. What they hold depends on the
-# region: some are empty in some countries (News in Korea), and the web page falls back to a search.
 TOPICS = {
     "music": "UC-9-kyTW8ZkZNDHQJ6FgpwQ", "live": "UC4R8DWoMoI7CAwX8_LjQHig", "news": "UCYfdidRxbB8Qhf0Nx7ioOYw",
     "sports": "UCEgdi0XIXXZ-qJOFPf4JSKw", "learning": "UCtFRv9O2AHqOZjjynzrv-xg", "gaming": "UCOpNcN46UbXVtpKMrmU4Abg",
     "fashion": "UCrpQ4p1Ql_hG8rKXIKM1MOQ",
 }
-TOPIC_TTL = 1800          # YouTube refreshes these pages a few times a day
-topic_cache = {}          # (key, region, hl) -> (time, answer)
+TOPIC_TTL = 1800
+topic_cache = {}
 topic_lock = threading.Lock()
 WEB_CLIENT = {"clientName": "WEB", "clientVersion": "2.20251101.00.00"}
 BROWSER_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36"
@@ -2577,7 +2451,7 @@ def topic_item(kind, v):
         badges = [b for b in _all(v.get("badges") or [], "style") if isinstance(b, str)]
         overlays = [b for b in _all(v.get("thumbnailOverlays") or [], "style") if isinstance(b, str)]
         if any("MEMBERS" in b for b in badges):
-            return None                     # members only: it won't play without their account
+            return None
         live = "BADGE_STYLE_TYPE_LIVE_NOW" in badges or "LIVE" in overlays
         upcoming = "UPCOMING" in overlays or bool(v.get("upcomingEventData"))
         length = _secs(_txt(v.get("lengthText"))) or next(
@@ -2600,7 +2474,6 @@ def topic_item(kind, v):
             parts = [p for p in parts if p]
             if parts:
                 rows.append(parts)
-        # the channel is the metadata part that links to one ("재생목록" / "Playlist" next to it does not)
         owner = next((_txt(p.get("text")) for row in _dig(meta, "metadata", "contentMetadataViewModel", "metadataRows") or []
                       for p in row.get("metadataParts") or [] if isinstance(p, dict)
                       and any(isinstance(i, str) and i.startswith("UC") for i in _all(p.get("text") or {}, "browseId"))), "")
@@ -2615,8 +2488,6 @@ def topic_item(kind, v):
             return _video(cid_, title, author, ids[0] if ids else "", _secs(badge), stats[0] if stats else "",
                           stats[1] if len(stats) > 1 else "", live, False, False, _thumbs(_dig(meta, "image", "decoratedAvatarViewModel", "avatar", "avatarViewModel", "image") or {}))
         if ctype in ("LOCKUP_CONTENT_TYPE_PLAYLIST", "LOCKUP_CONTENT_TYPE_PODCAST") and re.fullmatch(r"(PL|OLAK|RDCLAK)[\w-]+", cid_):
-            # a playlist (an album, a chart): it opens on the playlist page. Mixes ("stations") are left
-            # out: they are made for one listener on YouTube and don't open as a playlist
             th = _thumbs(_dig(v, "contentImage", "collectionThumbnailViewModel", "primaryThumbnail", "thumbnailViewModel", "image") or {})
             count = re.sub(r"\D", "", badge or "")
             return {"type": "playlist", "playlistId": cid_, "title": title, "author": owner,
@@ -2656,7 +2527,7 @@ def topic_items(root):
                     try:
                         it = topic_item(k, v)
                     except Exception:
-                        it = None             # one odd item must never sink the whole page
+                        it = None
                     key = it and (it.get("videoId") or it.get("playlistId"))
                     if key and key not in seen:
                         seen.add(key)
@@ -2705,32 +2576,25 @@ def topic_page(qs):
     except Exception as ex:
         log("topic", f"{key} {region} FAIL {repr(ex)[:100]}")
         if hit:
-            return hit[1]                     # an old copy beats an error
+            return hit[1]
         return {"error": "YouTube didn't answer"}
     out = {"key": key, "region": region, "shelves": shelves}
     with topic_lock:
         topic_cache[ck] = (time.time(), out)
-        if len(topic_cache) > 200:            # many regions x languages: keep the newest
+        if len(topic_cache) > 200:
             for k in sorted(topic_cache, key=lambda k: topic_cache[k][0])[:50]:
                 topic_cache.pop(k, None)
     return out
 
 
-# ---------- Music: albums and artists from YouTube Music, songs from YouTube, lyrics from LRCLIB ----------
-# The lookups the apps make (engine/Music.kt), for the web page's Music tab. No account and no Premium:
-# where YouTube keeps Music's songs and charts for Premium (Korea among other countries, November 2026),
-# its albums and artists still answer, and so do YouTube's own radio mixes of a song ("RDAMVM" + id),
-# which are mostly the songs' audio tracks. So: albums and artists from music.youtube.com, songs from
-# YouTube's search, the radio from YouTube's watch page. Everything goes through YT_PROXY.
 MUSIC_CLIENT = {"clientName": "WEB_REMIX", "clientVersion": "1.20261104.00.00"}
 M_ARTISTS = "EgWKAQIgAWoQEBAQBRAJEAoQBBAVEA4QEQ=="
 M_ALBUMS = "EgWKAQIYAWoQEBAQBRAJEAoQBBAVEA4QEQ=="
 YT_ONLY_VIDEOS = "EgIQAQ=="
 MUSIC_TTL = 6 * 3600
-music_cache = {}          # (kind, args) -> (time, answer)
+music_cache = {}
 music_lock = threading.Lock()
 LYRICS_UA = "TubeHaus (https://github.com/biolend83/tubehaus)"
-# pictures a music page may show; they come through here so the viewer's browser only talks to this server
 MUSIC_IMG_HOSTS = ("lh3.googleusercontent.com", "yt3.googleusercontent.com", "yt3.ggpht.com", "i.ytimg.com")
 
 
@@ -2750,37 +2614,19 @@ def _first(o, key):
     return a[0] if a else None
 
 
-# ---------- the built-in YouTube engine (in place of Invidious and invidious-companion) ----------
-# TubeHaus used to stand on Invidious (lists, video pages) and its companion (streams). This
-# section asks YouTube itself, the way the apps do (common/src/app/tubehaus/engine in the app
-# branch), and answers with Invidious' JSON, so the web page, the apps' server mode and the
-# rest of this file keep working unchanged:
-#   * lists (search, channels, playlists, comments, related videos) from the WEB client;
-#   * streams from VISIONOS (plain URLs to the end, no PO token), ANDROID_VR as a fallback;
-#   * the exact upload time, category and like count from WEB's own player answer (which has
-#     no streams any more, but still the page's details);
-#   * every stream, caption and picture through this server (and WARP): a stream only plays
-#     from the address it was given to, and the viewer's browser never talks to Google.
-# Every request carries a visitor identity, as a browser's cookie would; YouTube's bot wall is
-# tied to it, so when every player client is walled the identity is replaced once (at most twice
-# in six hours), then the WARP address.
 import gzip, math, random
 from concurrent.futures import ThreadPoolExecutor
 
-ENG_HL = env("HT_HL", "")                   # YouTube's language for texts ("3 days ago"); "" = the viewer's browser
-ENG_REGION = env("HT_REGION", "US")         # the default region of searches and topic pages
+ENG_HL = env("HT_HL", "")
+ENG_REGION = env("HT_REGION", "US")
 ENG_POOL = ThreadPoolExecutor(16, thread_name_prefix="eng")
 ENG_VISITOR = f"{STATE}/visitor.json"
 VIS_UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15"
 IOS_PRODUCER_UA = "com.google.ios.youtubeproducer/0.147.945 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)"
 VR_UA = "com.google.android.apps.youtube.vr.oculus/1.65.10 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip"
-# (context.client, X-YouTube-Client-Name, User-Agent), in the order they are tried. When YouTube
-# stops answering one, its version here is the first thing to update (the app's clients.json has
-# the same list and an automatic repair, android-app .github/workflows/engine-check.yml).
 ENG_PLAYERS = [
     ({"clientName": "VISIONOS", "clientVersion": "1.02", "deviceMake": "Apple", "deviceModel": "RealityDevice17,1",
       "osName": "visionOS", "osVersion": "26.5.23O471"}, 101, VIS_UA),
-    # YouTube Studio's iPhone app: plain URLs to the end, H.264/AAC up to 1080p (added in yt-dlp 2026-11)
     ({"clientName": "IOS_PRODUCER", "clientVersion": "0.147.945", "deviceMake": "Apple", "deviceModel": "iPhone16,2",
       "osName": "iPhone", "osVersion": "18.3.2.22D82"}, 92, IOS_PRODUCER_UA),
     ({"clientName": "ANDROID_VR", "clientVersion": "1.65.10", "deviceMake": "Oculus", "deviceModel": "Quest 3",
@@ -2843,7 +2689,7 @@ def eng_reroll():
         return True
 
 
-_it_idle = queue.LifoQueue()      # open connections to www.youtube.com, reused: a new one costs a TLS handshake through WARP
+_it_idle = queue.LifoQueue()
 
 
 def _it_conn(timeout):
@@ -2875,7 +2721,7 @@ def _it_post(path, data, headers, timeout):
             body, status, enc = r.read(), r.status, (r.getheader("Content-Encoding") or "").lower()
         except (http.client.HTTPException, OSError):
             c.close()
-            if reused and attempt == 0:      # YouTube closed it while it sat idle: once more on a new one
+            if reused and attempt == 0:
                 continue
             raise
         if r.will_close or _it_idle.qsize() >= 8:
@@ -2905,7 +2751,6 @@ def it_call(endpoint, body, client=None, cid=1, ua=BROWSER_UA, hl="en", gl="US",
             status, raw = _it_post(path, data, headers, timeout)
         except (http.client.HTTPException, OSError) as e:
             if rot_lock.locked():
-                # WARP is changing its address (a few seconds without a proxy): wait for it, not an error
                 with rot_lock:
                     pass
                 continue
@@ -2926,7 +2771,6 @@ def it_call(endpoint, body, client=None, cid=1, ua=BROWSER_UA, hl="en", gl="US",
     raise EngError("YouTube is busy", 502)
 
 
-# ---------- linked YouTube account (same first-party session as Hikari Music) ----------
 yt_account_lock = threading.Lock()
 yt_account_syncing = set()
 yt_account_last_pull = {}
@@ -2954,7 +2798,6 @@ def _yt_account_session(raw, index):
 
 
 def _yt_account_save(owner, account):
-    # Keep the credential out of library exports and readable by the local service user only.
     path = _yt_account_file(owner)
     os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
     tmp = path + ".tmp"
@@ -3229,7 +3072,6 @@ def _yt_account_sync_playlist(owner, account, local_id, remote_id):
                                    + list(incoming.values()))
                 latest["updated"] = int(time.time())
                 jsave(_ytlib_file(owner), data)
-            # Wait for YouTube to expose acknowledged edits before treating an absence as a new removal.
             membership = sorted((baseline & visible) | (remote.keys() & local) | incoming.keys())
             current.setdefault("playlistMembership", {})[local_id] = membership
             _yt_account_save(owner, current)
@@ -3254,7 +3096,6 @@ def _yt_account_queue_like(owner, body):
 
 def _yt_account_flush(owner, account):
     for vid, vote in list(account.get("pending", {}).items())[:10]:
-        # Hikari likes include every video. Confirm the category from YouTube before sending a vote.
         video = eng_video(vid, hl="en", fast=True)
         music = video.get("genre") == "Music" and not video.get("liveNow") and not video.get("isUpcoming")
         with yt_account_lock:
@@ -3384,7 +3225,6 @@ def _yt_account_action(owner, body):
     return 400, {"error": "Unknown YouTube account action"}
 
 
-# The two libraries can share Music's existing local sync hub without a Google session.
 _music_bridge_lock = threading.Lock()
 _music_bridge_id = re.compile(r"[a-z0-9-]{36}")
 _music_bridge_video = re.compile(r"[A-Za-z0-9_-]{11}")
@@ -3611,7 +3451,6 @@ def _music_bridge_loop():
         time.sleep(30)
 
 
-# ---- numbers and times in YouTube's texts, in the languages it writes them in ----
 _MULT = {"k": 1e3, "m": 1e6, "b": 1e9, "천": 1e3, "만": 1e4, "억": 1e8, "千": 1e3, "万": 1e4, "萬": 1e4, "亿": 1e8, "億": 1e8,
          "mil": 1e3, "mio": 1e6, "mln": 1e6, "mrd": 1e9, "tys": 1e3, "тыс": 1e3, "млн": 1e6, "млрд": 1e9, "lakh": 1e5, "crore": 1e7,
          "jt": 1e6, "rb": 1e3, "bin": 1e3, "mn": 1e6, "md": 1e9}
@@ -3780,7 +3619,7 @@ def eng_items(root, author="", author_id=""):
                 else:
                     walk(v)
             except Exception:
-                pass                # one odd item must never sink the whole list
+                pass
     walk(root)
     return out
 
@@ -3826,7 +3665,6 @@ def eng_chitem(v):
     cid = v.get("channelId")
     if not isinstance(cid, str):
         return None
-    # since 2024 "subscriberCountText" holds the @handle and "videoCountText" the subscribers
     a, b = _txt(v.get("subscriberCountText")), _txt(v.get("videoCountText"))
     handle = next((x for x in (a, b) if x.startswith("@")), "")
     subs = next((x for x in (a, b) if x and not x.startswith("@")), "")
@@ -3858,7 +3696,6 @@ def eng_text_html(desc):
     text, runs = desc["content"], sorted((r for r in desc.get("commandRuns") or [] if isinstance(r, dict)),
                                          key=lambda r: r.get("startIndex", 0))
     out, pos = [], 0
-    # YouTube counts in UTF-16 units
     u16 = text.encode("utf-16-le")
     sub = lambda a, b: u16[a * 2:b * 2].decode("utf-16-le", "replace")
     for r in runs:
@@ -3885,7 +3722,6 @@ def eng_text_html(desc):
     return "".join(out)
 
 
-# ---- a video: streams, details, related videos ----
 def eng_player(vid):
     """the first player answer with streams: each client in turn; all walled -> a new identity, then a new WARP address"""
     t0, first = time.time(), None
@@ -3919,10 +3755,6 @@ def eng_player(vid):
     return first or {}, None
 
 
-# ---- SABR: what YouTube's own web player gets ----
-# When no client above gives plain stream addresses (or with HT_SABR=first), the helper server/sabr/sabr.mjs
-# reads the watch page, makes a web proof-of-origin token (BotGuard in JSDOM, no account) and speaks SABR;
-# each format is then a file on this server, /companion/sabr?v=&itag=, with byte ranges like any other.
 SABR_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sabr")
 _sabr = {"proc": None, "ok": False, "fails": 0}
 
@@ -3964,7 +3796,6 @@ def sabr_loop():
         except Exception as ex:
             log("sabr", "start FAIL " + repr(ex)[:120], every=0)
         _sabr["ok"] = False
-        # a helper that keeps dying: wait longer before the next start (up to 10 minutes)
         _sabr["fails"] = 0 if time.time() - t0 > 600 else _sabr["fails"] + 1
         time.sleep(min(600, 5 * 2 ** min(_sabr["fails"], 7)))
 
@@ -4000,7 +3831,6 @@ def eng_sabr(vid, hl="", gl="", retry=False):
             d = json.loads(r.read())
     except Exception as ex:
         log("engine", "video %s SABR FAIL %s" % (vid, repr(ex)[:120]), t0, every=0)
-        # Google's "sorry" check in place of the watch page: the address is flagged
         if isinstance(ex, urllib.error.HTTPError) and ex.code == 502 and not retry and warp_sorry() and warp_rotate("watch page sorry", t0):
             return eng_sabr(vid, hl, gl, retry=True)
         return None
@@ -4009,11 +3839,6 @@ def eng_sabr(vid, hl="", gl="", retry=False):
     return d
 
 
-# ---- the TV client: what the others call "not available" (made for kids, some labels' music videos) ----
-# A Samsung TV's YouTube still serves those, but its links come locked: each one's signature and its
-# "n" parameter are challenges set by YouTube's player script. yt-dlp's EJS solver (server/ejs, run by
-# deno or node, both in the image for yt-dlp) answers them. The script changes every week or two; its
-# id is checked every six hours and a new one is read once (a second or two) and kept in STATE/ejs.
 EJS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ejs")
 TV_UA = "Mozilla/5.0 (SMART-TV; Linux; Tizen 2.4.0) AppleWebKit/538.1 (KHTML, like Gecko) Version/2.4.0 TV Safari/538.1"
 ENG_TV = ({"clientName": "TVHTML5", "clientVersion": "5.20260707", "deviceMake": "Samsung", "deviceModel": "SmartTV",
@@ -4059,8 +3884,6 @@ def _ejs_ready():
             return _ejs["sts"]
         d = os.path.join(STATE, "ejs")
         os.makedirs(d, exist_ok=True)
-        # the TV player: since 2026-11 the main web player can't be solved outside a browser (yt-dlp too:
-        # "a.addOnDisposeCallback is not a function"); the main one only when the TV one can't be read
         pre, stsf = os.path.join(d, pid + ".tv.pre.js"), os.path.join(d, pid + ".sts")
         try:
             if not (os.path.exists(pre) and os.path.exists(stsf)):
@@ -4078,7 +3901,7 @@ def _ejs_ready():
                     raise RuntimeError("the solver couldn't read player " + pid)
                 with open(stsf, "w") as f:
                     f.write(sts)
-                for old in os.listdir(d):          # keep only this player's files
+                for old in os.listdir(d):
                     if not old.startswith(pid):
                         try:
                             os.remove(os.path.join(d, old))
@@ -4093,8 +3916,6 @@ def _ejs_ready():
         return _ejs["sts"]
 
 
-# YouTube Kids for Android serves only what YouTube Kids allows, but those with plain links (no solver,
-# no start ad to wait out), up to 2160p: tried before the TV client.
 KIDS_UA = "com.google.android.apps.youtube.kids/7.36.1 (Linux; U; Android 11) gzip"
 ENG_KIDS = ({"clientName": "ANDROID_KIDS", "clientVersion": "7.36.1", "androidSdkVersion": 30,
              "osName": "Android", "osVersion": "11"}, 18, KIDS_UA)
@@ -4155,14 +3976,12 @@ def eng_tv(vid):
         f.pop("cipher", None)
     if not any(f.get("url") for f in sd.get("adaptiveFormats") or []):
         return None
-    # YouTube holds the links back behind the start ad it placed, about 0.8 of its skip offset
     wait = 0
     for p in d.get("adPlacements") or []:
         r = (p or {}).get("adPlacementRenderer") or {}
         if _dig(r, "config", "adPlacementConfig", "kind") == "AD_PLACEMENT_KIND_START":
             off = _dig(r, "renderer", "instreamVideoAdRenderer", "skipOffsetMilliseconds")
             wait = max(wait, min(8.0, int(off) * 0.8 / 1000 if off else 8.0))
-    # ... but often opens sooner than that: ask for one byte until it answers instead of sleeping it all
     if wait > 0:
         probe = next((f["url"] for f in sd.get("adaptiveFormats") or [] if f.get("url")), None)
         while time.time() - answered < wait:
@@ -4221,7 +4040,7 @@ def _fmt(f):
         if isinstance(t, dict):
             out["audioTrack"] = {"id": t.get("id") or "", "displayName": t.get("displayName") or "",
                                  "isDefault": bool(t.get("audioIsDefault"))}
-    if f.get("quality") and kind == "video" and "audioQuality" in f:     # a muxed one (formatStreams)
+    if f.get("quality") and kind == "video" and "audioQuality" in f:
         out["quality"] = f["quality"]
     return out
 
@@ -4246,11 +4065,11 @@ def _storyboards(spec, vid):
     return out
 
 
-eng_caps = {}            # video -> (time, [caption tracks with YouTube's address])
+eng_caps = {}
 eng_caps_lk = threading.Lock()
 
 
-eng_futs = {}             # (video, hl, gl) -> (streams, details, watch page futures, when): shared by ?fast=1 and the full answer
+eng_futs = {}
 eng_futs_lk = threading.Lock()
 
 
@@ -4279,7 +4098,6 @@ def eng_video(vid, hl="", gl="", fast=False):
         web = {}
     d, client = {}, None
     if fp is None:
-        # SABR only: what YouTube's own web player plays; live streams and age-restricted videos as before
         wps = web.get("playabilityStatus") or {}
         live = (web.get("videoDetails") or {}).get("isLive") or "liveStreamability" in wps
         if not live and "age" not in (wps.get("reason") or "").lower():
@@ -4300,8 +4118,6 @@ def eng_video(vid, hl="", gl="", fast=False):
     meta = (web.get("microformat") or {}).get("playerMicroformatRenderer") or {}
     ps = d.get("playabilityStatus") or {}
     reason = ps.get("reason") or ""
-    # "not available" to the token-free clients (made for kids, some labels): YouTube Kids for the ones
-    # made for kids, the TV client (links unlocked) for the rest
     if not client and (ps.get("status") == "UNPLAYABLE" or ps.get("status") == "LOGIN_REQUIRED" and "age" not in reason.lower()):
         try:
             kids = eng_kids(vid)
@@ -4310,12 +4126,10 @@ def eng_video(vid, hl="", gl="", fast=False):
             log("engine", "video %s KIDS FAIL %s" % (vid, repr(ex)[:120]), t0, every=0)
         if kids:
             d, client = kids, "ANDROID_KIDS"
-    # nothing gave plain addresses (or SABR is asked for first): what YouTube's own web player gets
     if (not client and "age" not in reason.lower() and SABR != "only") or (SABR == "first" and client):
         sb = eng_sabr(vid, hl, gl)
         if sb:
             d, client = sb, "WEB_SABR"
-    # the TV client last: its links wait behind the start ad it places (up to 8 s), SABR opens in 2 or 3
     if not client and (ps.get("status") == "UNPLAYABLE" or ps.get("status") == "LOGIN_REQUIRED" and "age" not in reason.lower()):
         try:
             tv = eng_tv(vid)
@@ -4345,7 +4159,6 @@ def eng_video(vid, hl="", gl="", fast=False):
     primary = _first(watch, "videoPrimaryInfoRenderer") or {}
     secondary = _first(watch, "videoSecondaryInfoRenderer") or {}
     owner = _first(watch, "videoOwnerRenderer") or {}
-    # the exact upload time (WEB's details), else the date the watch page writes
     published = 0
     for k in ("publishDate", "uploadDate"):
         try:
@@ -4444,7 +4257,6 @@ def eng_caption(vid, label="", lang="", tlang=""):
         raise EngError("No such caption track", 404)
     u = t["baseUrl"] + "&fmt=vtt" + ("&tlang=" + urllib.parse.quote(tlang) if tlang else "")
     if re.search(r"[?&]exp=[^&]*xpe", u) and _sabr["ok"]:
-        # a web caption address that wants a token (a video only SABR plays): the SABR helper fetches it with one
         try:
             with sabr_get("/caption?" + urllib.parse.urlencode({"u": u, "v": vid}), timeout=40) as r:
                 return r.read()
@@ -4457,7 +4269,6 @@ def eng_caption(vid, label="", lang="", tlang=""):
         raise EngError("YouTube answered %d for the captions" % e.code, 502)
 
 
-# ---- search ----
 _FEATURES = {"hd": 4, "subtitles": 5, "creative_commons": 6, "3d": 7, "live": 8, "purchased": 9, "4k": 14, "360": 15,
              "location": 23, "hdr": 25, "vr180": 26}
 
@@ -4467,7 +4278,7 @@ def _search_params(qs):
     sort = {"rating": 1, "upload_date": 2, "date": 2, "views": 3, "view_count": 3}.get(qs.get("sort") or qs.get("sort_by") or "", 0)
     f = []
 
-    def field(n, v):              # a varint field: tag (n << 3, as a varint), then the value (< 128 here)
+    def field(n, v):
         if v:
             tag = n << 3
             f.extend([tag] if tag < 0x80 else [tag & 0x7F | 0x80, tag >> 7])
@@ -4486,7 +4297,7 @@ def _search_params(qs):
     return base64.b64encode(bytes(out)).decode() if out else None
 
 
-eng_pages = {}           # (kind, key) -> [token of page 2, token of page 3, ...]
+eng_pages = {}
 eng_pages_lk = threading.Lock()
 
 
@@ -4548,13 +4359,11 @@ def eng_suggest(qs, hl, gl):
     q = qs.get("q") or ""
     if not q.strip():
         return {"query": q, "suggestions": []}
-    # client=youtube, as YouTube's own search box asks (client=firefox has answered 400 since November 2026);
-    # the answer is a script call: window.google.ac.h(["q", [["suggestion", 0, [...]], ...], {...}])
     url = "https://suggestqueries-clients6.youtube.com/complete/search?" + urllib.parse.urlencode(
         {"client": "youtube", "ds": "yt", "gs_ri": "youtube", "hl": qs.get("hl") or hl or "en", "gl": qs.get("gl") or gl or "US", "q": q})
     try:
         r = YT.open(urllib.request.Request(url, headers={"User-Agent": BROWSER_UA}), timeout=8)
-        t = r.read().decode(r.headers.get_content_charset() or "utf-8", "replace")     # EUC-KR for hl=ko, for one
+        t = r.read().decode(r.headers.get_content_charset() or "utf-8", "replace")
         d = json.loads(t[t.index("(") + 1:t.rindex(")")] if "(" in t[:40] else t)
         out = [x[0] if isinstance(x, list) and x else x for x in d[1]]
         return {"query": q, "suggestions": [x for x in out if isinstance(x, str)][:15]}
@@ -4563,10 +4372,9 @@ def eng_suggest(qs, hl, gl):
         return {"query": q, "suggestions": []}
 
 
-# ---- channels ----
 CH_TABS = {"videos": "EgZ2aWRlb3PyBgQKAjoA", "shorts": "EgZzaG9ydHPyBgUKA5oBAA%3D%3D", "streams": "EgdzdHJlYW1z8gYECgJ6AA%3D%3D",
            "playlists": "EglwbGF5bGlzdHPyBgQKAkIA", "search": "EgZzZWFyY2jyBgQKAloA"}
-eng_ch_cache = {}        # (ucid, hl) -> (time, browse answer of the first tab)
+eng_ch_cache = {}
 eng_ch_lk = threading.Lock()
 
 
@@ -4763,7 +4571,6 @@ def eng_community(ucid, qs, hl, gl):
     return {"authorId": cid, "comments": posts, "continuation": eng_cont(root)}
 
 
-# ---- playlists and mixes ----
 def eng_playlist(plid, qs, hl, gl):
     bid = plid if plid.startswith("VL") else "VL" + plid
     plid = bid[2:]
@@ -4787,7 +4594,7 @@ def eng_playlist(plid, qs, hl, gl):
         page = 1
     videos = [v for v in _paged("playlist", (plid, hl), page, first, more, 50) if v.get("type") == "video"]
     d = holder.get("d")
-    if d is None:                         # a later page: the header from page 1 again (cached by YouTube's side cheaply)
+    if d is None:
         d = it_call("browse", {"browseId": bid}, hl=hl, gl=gl)
     head = _first(d.get("header") or {}, "pageHeaderViewModel") or {}
     old = _first(d.get("header") or {}, "playlistHeaderRenderer") or {}
@@ -4825,7 +4632,6 @@ def eng_mix(mid, hl, gl):
     return {"title": _txt(pl.get("title")), "mixId": mid, "videos": videos}
 
 
-# ---- comments ----
 def _comment_page(d):
     pay = {}
     for m in _dig(d, "frameworkUpdates", "entityBatchUpdate", "mutations") or []:
@@ -4918,7 +4724,6 @@ def eng_comments(vid, qs, hl, gl):
             if nxt:
                 out["continuation"] = nxt
             return out
-        # no comments that way (turned off, or YouTube changed the token): find the token on the watch page
         n = it_call("next", {"videoId": vid}, hl=hl, gl=gl)
         panel = next((_dig(p, "engagementPanelSectionListRenderer") for p in n.get("engagementPanels") or []
                       if _dig(p, "engagementPanelSectionListRenderer", "panelIdentifier") == "engagement-panel-comments-section"), None)
@@ -4949,10 +4754,9 @@ def eng_comments(vid, qs, hl, gl):
     return out
 
 
-eng_trend = {}           # (topics, hl, gl) -> (time, videos)
+eng_trend = {}
 
 
-# ---- trending (YouTube took its Trending page down in 2025): the topic pages' shelves instead ----
 def eng_trending(qs, hl, gl):
     kind = (qs.get("type") or "").lower()
     keys = {"music": ["music"], "gaming": ["gaming"], "news": ["news"], "movies": ["live"], "sports": ["sports"]}.get(kind) \
@@ -4966,7 +4770,7 @@ def eng_trending(qs, hl, gl):
     def one(k):
         r = topic_page({"key": k, "region": gl, "hl": hl})
         got = [eng_vitem(i) for s in r.get("shelves") or [] for i in s.get("items") or [] if i.get("type") == "video"]
-        if not got:              # no such topic page in this region (gaming in Korea): this week's most watched instead
+        if not got:
             try:
                 got = eng_search({"q": {"learning": "lecture", "live": "movie trailer"}.get(k, k), "type": "video",
                                   "date": "week", "sort": "views"}, hl, gl)
@@ -5018,15 +4822,12 @@ def _fields(obj, fields):
     return [pick(o) for o in obj] if isinstance(obj, list) else pick(obj)
 
 
-# Answers kept for a while, so a page seen again (Back, another tab, the next person at home) is there at
-# once instead of after YouTube's half a second. Past its time an answer is still sent straight away and
-# fetched again behind it; past STALE it is fetched first. Videos have their own cache (vid_cache).
 API_TTL = (("/api/v1/search/suggestions", 3600), ("/api/v1/search", 900), ("/api/v1/comments/", 600),
            ("/api/v1/channels/", 600), ("/api/v1/playlists/", 900), ("/api/v1/mixes/", 1800),
            ("/api/v1/trending", 1800), ("/api/v1/popular", 1800), ("/api/v1/resolveurl", 86400))
 API_STALE = 6 * 3600
-api_cache = {}            # (path, query, hl, gl) -> (time, status, answer)
-api_busy = {}             # the same key being fetched now -> threading.Event (one request to YouTube, not several)
+api_cache = {}
+api_busy = {}
 api_lk = threading.Lock()
 
 
@@ -5085,14 +4886,14 @@ def eng_api(path, qs, hl="", gl=""):
         if hit and now - hit[0] < ttl:
             return hit[1], hit[2]
         if hit and now - hit[0] < API_STALE:
-            if key not in api_busy:              # sent as it is, fetched again behind it
+            if key not in api_busy:
                 api_busy[key] = threading.Event()
                 threading.Thread(target=_api_refresh, args=(key, path, qs, hl, gl), name="api-refresh", daemon=True).start()
             return hit[1], hit[2]
         wait = api_busy.get(key)
         if not wait:
             api_busy[key] = threading.Event()
-    if wait:                                     # someone else is asking YouTube for this very thing
+    if wait:
         wait.wait(20)
         with api_lk:
             hit = api_cache.get(key)
@@ -5112,7 +4913,6 @@ def _api_refresh(key, path, qs, hl, gl):
                     for k in sorted(api_cache, key=lambda k: api_cache[k][0])[:600]:
                         api_cache.pop(k, None)
             if key[0] == "/api/v1/search" and isinstance(obj, list):
-                # the first results are the likely clicks: their videos are fetched now, as related videos already are
                 ids = [x.get("videoId") for x in obj if isinstance(x, dict) and not is_short(x) and x.get("type") == "video"][:VID_PREFETCH]
                 if ids:
                     threading.Thread(target=vid_bg, args=(None, {"recommendedVideos": [{"videoId": v} for v in ids]}),
@@ -5141,7 +4941,6 @@ def eng_api_now(path, qs, hl="", gl=""):
             if fast:
                 v = dict(v, partial=True)
             if (qs.get("local") or "").lower() in ("true", "1"):
-                # as Invidious' ?local=true: the streams through this server (other Invidious clients ask for it)
                 v = dict(v, **{k: [dict(x, url=_companion_url(x["url"])) if str(x.get("url", "")).startswith("http") else x
                                    for x in v.get(k) or []] for k in ("adaptiveFormats", "formatStreams")})
             return 200, _fields(v, qs.get("fields"))
@@ -5219,9 +5018,9 @@ def gv_open(url, rng=None, timeout=60):
     return gv_fetch(url, h, timeout)
 
 
-_gv_idle = {}                 # host -> [(when, connection)]: kept-open tunnels to googlevideo.com servers
+_gv_idle = {}
 _gv_lk = threading.Lock()
-GV_KEEP, GV_IDLE_S = 6, 50    # per host; YouTube drops an idle connection after about a minute
+GV_KEEP, GV_IDLE_S = 6, 50
 
 
 def _gv_conn(host, timeout):
@@ -5331,7 +5130,7 @@ def eng_format_url(vid, itag):
         t = _atrack(f) if f.get("audioTrack") or "xtags=" in f["url"] else None
         if t and t["orig"] and not t["drc"]:
             return f["url"]
-    for f in same:                                      # no original marked: at least not the stable-volume copy
+    for f in same:
         t = _atrack(f) if f.get("audioTrack") or "xtags=" in f["url"] else None
         if not t or not t["drc"]:
             return f["url"]
@@ -5420,7 +5219,6 @@ def _m_row(r):
         return None
     by = (_dig(cols[1], "runs") if len(cols) > 1 else None) or []
     runs = [x for x in by if isinstance(x, dict) and str(_dig(x, "navigationEndpoint", "browseEndpoint", "browseId") or "").startswith("UC")]
-    # "IU • Palette • 3:38" on an artist's top songs; just the artists on an album's (or nothing)
     artist = ", ".join(x.get("text", "") for x in runs)
     if not artist and by and isinstance(by[0], dict):
         t = by[0].get("text", "")
@@ -5498,7 +5296,6 @@ def music_songs_first_from_albums(q, artists, albums, videos, hl, region):
     YouTube's video search alone is mostly music videos, lyric uploads, TV stages and live clips."""
     from concurrent.futures import ThreadPoolExecutor
     nq = _norm_t(q)
-    # what the search means: its own words, and the songs and artists of the top videos ("[MV] IU(아이유) _ Blueming")
     want, by = {nq}, set()
     tops = [v for v in videos[:6] if not SONG_KEEP.search(v["title"])]
     for v in tops:
@@ -5540,9 +5337,8 @@ def music_songs_first_from_albums(q, artists, albums, videos, hl, region):
     for al in opened:
         for s in al.get("songs") or []:
             n = _norm_t(s["title"])
-            if len(n) >= 3 and n in nq:          # "아이유 좋은날" -> "좋은 날"
+            if len(n) >= 3 and n in nq:
                 take(s)
-    # nothing on those albums: the recording the top videos are of, looked up the way the player does
     if not found:
         for v in tops[:2]:
             try:
@@ -5551,15 +5347,13 @@ def music_songs_first_from_albums(q, artists, albums, videos, hl, region):
                 r = None
             if r:
                 take(r)
-    # just an artist's name: the first songs of their albums
     if not found and any(_norm_t(a["title"]) == nq for a in artists):
         for al in opened:
             for s in (al.get("songs") or [])[:4]:
                 take(s)
     if not found:
         return videos
-    # the same song again (music video, lyric upload, TV stage): left out; other versions (live, covers) last
-    flat = lambda t: re.sub(r"\W", "", (t or "").lower())     # brackets kept: "Through the Night(밤편지)"
+    flat = lambda t: re.sub(r"\W", "", (t or "").lower())
     same = lambda v: any(len(n) >= 3 and n in flat(v["title"]) for n in seen)
     rest = [v for v in videos if not same(v) and not SONG_KEEP.search(v["title"])]
     versions = [v for v in videos if SONG_KEEP.search(v["title"])]
@@ -5604,7 +5398,6 @@ def music_artist(bid, hl, region):
                 s["artist"] = s["artist"] or name
                 songs.append(s)
     if not songs and name:
-        # no "Top songs" without Premium in some countries (Korea): YouTube's songs for the name instead
         try:
             songs = music_songs_for(name, hl, region)[:12]
         except Exception:
@@ -5626,15 +5419,12 @@ def music_mix(list_id, vid, hl, region):
     for p in _all(_dig(d, "contents", "twoColumnWatchNextResults", "playlist", "playlist", "contents") or [], "playlistPanelVideoRenderer"):
         v = p.get("videoId")
         if not isinstance(v, str) or not re.fullmatch(r"[\w-]{11}", v) or not p.get("lengthText"):
-            continue                          # no length: a live stream
+            continue
         name, cid = _byline(p.get("shortBylineText") or p.get("longBylineText"))
         out.append(_m_song(v, _txt(p.get("title")), name, cid, _secs(_txt(p.get("lengthText")))))
     return out
 
 
-# lyrics: what to search LRCLIB for. YouTube's titles carry extras ("[MV] IU(아이유) _ Blueming(블루밍)",
-# "Palette (feat. G-DRAGON)") and channel names ("이지금 [IU Official]", "IU - Topic"); the lyrics are
-# under the plain title and artist. The same rules as the apps' (engine/Lyrics.kt).
 def _ly_clean(s):
     return re.sub(r"\s+", " ", re.sub(r"[\"'“”‘’|]", " ", s)).strip()
 
@@ -5710,8 +5500,6 @@ def music_lyrics(title, artist, length):
             found = json.loads(r.read(3_000_000))
         found = [x for x in found if isinstance(x, dict) and not x.get("instrumental")] if isinstance(found, list) else []
         named = lambda x: len(_ly_clean(x.get("trackName") or "")) >= 3 and _ly_clean(x.get("trackName") or "").lower() in q.lower()
-        # LRCLIB keeps copies: the song's timed words uploaded again under a music video's length (or
-        # any other). The same words under many lengths belong to the length most of them give
         groups = {}
         for x in found:
             lines = lyrics_lrc((x.get("syncedLyrics") or "").strip())
@@ -5725,10 +5513,8 @@ def music_lyrics(title, artist, length):
             g["len"] = max(set(ls), key=lambda d: (ls.count(d), -abs(d - ls[len(ls) // 2])))
         pick = None
         if groups:
-            # first the timing made for this very recording, then words whose copies only say so
             near = [g for g in groups.values() if length and abs(g["len"] - length) <= 2]
             copy = [g for g in groups.values() if length and any(abs(d - length) <= 5 for d in g["lens"])]
-            # a music video a little longer than the song (up to 90 s): the song's timing, the page nudges it
             mv = [g for g in groups.values() if g["named"] and length and 0 < length - g["len"] <= 90]
             pool = near or copy or mv or ([g for g in groups.values()] if not length else [])
             if pool:
@@ -5744,11 +5530,6 @@ def music_lyrics(title, artist, length):
     return {"synced": False, "lines": []}
 
 
-# A music video's sound is the song with more around it (an intro, a scene, an ending), so lyrics timed
-# for the song run early on it. YouTube Music plays such a video as the song's own recording: the same
-# title on an album or single of the same artist. Found the same way here: one album search, at most
-# three albums opened (kept like any album). Versions are left alone: a live stage, a cover, a remix
-# is what the listener chose.
 SONG_KEEP = re.compile(r"(?i)live|cover|remix|acoustic|\bver\b|ver\.|version|perform|stage|practice|dance|sped|slowed|\binst|karaoke|"
                        r"piano|concert|fancam|teaser|relay|mashup|nightcore|medley|full album|playlist|커버|라이브|무대|직캠|교차|리믹스|연습")
 
@@ -5775,9 +5556,7 @@ def music_song_of(title, channel, length, hl, region):
         return {}
     titles, artists = _song_parts(title, channel)
     want = {_norm_t(t) for t in titles} - {""}
-    # the names in brackets too: "IU(아이유)", "RESCENE (리센느)" (YouTube Music shows either, by language)
     extra = re.findall(r"[(（]([^()（）]+)[)）]", title + " " + channel)
-    # and each word of a name: "IVE 아이브" is the album's "IVE (아이브)"
     words = [w for x in artists + extra for w in x.split() if len(_norm_t(w)) >= 2]
     arts = [a for a in dict.fromkeys(_norm_t(x) for x in artists + extra + words) if a and not re.match(r"(?i)^(feat|ft|prod|official|mv|part)", a)]
     if not want or not arts:
@@ -5790,13 +5569,11 @@ def music_song_of(title, channel, length, hl, region):
     opened = 0
     for a in [x for x in _m_cards(d) if x["kind"] == "album"][:8]:
         parts = [p.strip() for p in (a.get("sub") or "").split("•")]
-        # "EP • RESCENE • 2024": the artists are between the kind and the year
         if not any(same_artist(p) for p in parts[1:-1] or parts):
             continue
         al = _album_cached(a["id"], hl, region)
         opened += 1
         for s in al.get("songs") or []:
-            # the song can't be longer than its video (a few seconds of rounding aside)
             if s.get("len") and _norm_t(s["title"]) in want and (not length or s["len"] <= length + 3):
                 return {"song": s}
         if opened >= 3:
@@ -5881,12 +5658,8 @@ def music_img(qs):
         return 404, "text/plain", b"no picture"
 
 
-# ---------- "Most replayed": the heat line YouTube draws over its progress bar ----------
-# YouTube's watch page carries, for videos with enough views, a hundred points of how much each part of
-# the video is replayed, and where the peak is. Read from its /next answer (through YT_PROXY), kept
-# 6 hours; the web player draws it above the progress bar.
 HEAT_TTL, HEAT_MISS_TTL = 6 * 3600, 600
-heat_cache = {}           # video id -> (time, answer)
+heat_cache = {}
 heat_lock = threading.Lock()
 
 
@@ -5940,11 +5713,6 @@ def heat_page(qs):
     return out
 
 
-# ---------- DeArrow thumbnails ----------
-# DeArrow (dearrow.ajay.app, by the SponsorBlock people) replaces clickbait titles and thumbnails with
-# ones its users chose. The browser asks for titles itself, sending only 4 characters of the video ID's
-# hash, like SponsorBlock; the thumbnails are frames that DeArrow's server cuts, and those come through
-# here so DeArrow sees this server instead of each viewer.
 DEARROW_THUMB = "https://dearrow-thumb.ajay.app/api/v1/getThumbnail"
 
 
@@ -5966,8 +5734,8 @@ def dearrow_thumb(qs):
         return 404, "text/plain", b"no thumbnail"
 
 
-RSS_DOWN = {"until": 0, "fails": 0}   # YouTube takes its RSS feeds down now and then (404 for every channel)
-RSS_DOWN_AFTER = 8        # failures in a row before that's assumed; one 404 is often just a deleted channel
+RSS_DOWN = {"until": 0, "fails": 0}
+RSS_DOWN_AFTER = 8
 
 
 def yt_feed_channel_page(cid):
@@ -5984,10 +5752,6 @@ def yt_feed_channel_page(cid):
         if not v.get("videoId"):
             continue
         pub, views = int(v.get("published") or 0), v.get("viewCount")
-        # Invidious can't read the date and views of some videos in YouTube's newer layout and
-        # says "0 seconds ago, 0 views" for them, which put months-old videos on top as new (#33).
-        # Keep what was known; a video never seen before gets no date (unless the channel was
-        # already known, so it really is new) rather than "just now"
         if now - pub < 600 and not views:
             o = old.get(v["videoId"])
             pub, views = (o["published"], o.get("views")) if o else (int(now) if old else 0, None)
@@ -5996,7 +5760,7 @@ def yt_feed_channel_page(cid):
     return out
 
 
-CH_GONE = {}   # channel id -> until when it's skipped: its feed and its page both said it isn't there
+CH_GONE = {}
 
 
 def yt_feed_one(cid):
@@ -6011,9 +5775,6 @@ def yt_feed_one(cid):
             root = ET.fromstring(get(f"https://www.youtube.com/feeds/videos.xml?channel_id={cid}", 15))
         except Exception as ex:
             log("ytfeed", f"{cid} FAIL {repr(ex)[:100]}")
-            # many 404s or 5xx in a row are YouTube's feed service, not the channels: skip RSS for an
-            # hour. One alone is usually a deleted channel, and with a big subscription list that used
-            # to send every channel to Invidious all the time (#33)
             gone = isinstance(ex, urllib.error.HTTPError) and ex.code == 404
             if isinstance(ex, urllib.error.HTTPError) and (ex.code == 404 or ex.code >= 500):
                 RSS_DOWN["fails"] += 1
@@ -6027,7 +5788,6 @@ def yt_feed_one(cid):
             _feed_lengths(cid, got)
             yt_feed["items"][cid] = got
         elif gone:
-            # a deleted or closed channel: asked again in a day, not every 15 minutes
             CH_GONE[cid] = time.time() + 86400
         return
     out = []
@@ -6068,7 +5828,6 @@ def _feed_lengths(cid, out):
             return
         for e in need:
             e["len"] = got.get(e["id"], 0)
-    # not on the first page of the tab: the video itself, once (a live stays 0), a few per refresh
     recent = time.time() - 14 * 86400
     for e in [e for e in out if not e.get("len") and not e["short"] and not e.get("lenAsked") and e["published"] > recent]:
         if _FEED_ASK["left"] <= 0:
@@ -6081,7 +5840,7 @@ def _feed_lengths(cid, out):
             pass
 
 
-_FEED_ASK = {"left": 0}       # videos asked one by one for their length, per refresh
+_FEED_ASK = {"left": 0}
 
 
 def yt_fill_thumbs():
@@ -6122,7 +5881,7 @@ def yt_feed_refresh():
     yt_feed["running"] = True
     t0 = time.time()
     try:
-        with yt_lock:            # everyone's channels: one fetch each, however many people follow it
+        with yt_lock:
             subs = list(dict.fromkeys(c for u in _lib_owners() for c in _yt_load(u)["subs"]))
         from concurrent.futures import ThreadPoolExecutor
         _FEED_ASK["left"] = 300
@@ -6144,8 +5903,6 @@ def yt_feed_loop():
         time.sleep(900)
 
 
-# ---------- high-quality offline save: YouTube serves 720p+ as separate video and
-# audio, so fetch both (through YT_PROXY) and merge them with ffmpeg ----------
 ytdl_jobs = {}
 ytdl_lock = threading.Lock()
 
@@ -6186,7 +5943,6 @@ def _ytdl_part(vid, itag, path, prog, url=None):
         list(ex.map(get, range(0, size, step)))
 
 
-# ISO 639-2 codes for the language tags in a saved file (MP4 wants three letters)
 _ISO3 = {"ar": "ara", "bn": "ben", "de": "deu", "en": "eng", "es": "spa", "fr": "fra", "hi": "hin", "id": "ind", "it": "ita",
          "ja": "jpn", "ko": "kor", "nl": "nld", "pl": "pol", "pt": "por", "ru": "rus", "th": "tha", "tr": "tur", "uk": "ukr",
          "vi": "vie", "zh": "zho"}
@@ -6261,7 +6017,7 @@ def _ytdl_run(jid, vid, vitag, aitag, ext, name, track="", sub="", sub_lang="", 
             if sj:
                 try:
                     sj.result()
-                except Exception as e:                  # the video still gets saved, without them
+                except Exception as e:
                     sub = ""
                     j["warn"] = "The captions couldn't be added, the video was saved without them"
                     log("ytdl", f"{vid} captions {repr(e)[:100]}", every=0)
@@ -6330,8 +6086,8 @@ def ytdl_start(b):
         if same:
             sj = ytdl_jobs[same]
             if keep and not sj.get("keep"):
-                sj["keep"] = keep               # still downloading: kept when it's done
-                if sj["status"] == "done":      # already done (its file stays two hours): kept now
+                sj["keep"] = keep
+                if sj["status"] == "done":
                     try:
                         saved_add(vid, sj["path"], sj["path"].rsplit(".", 1)[-1], keep)
                     except Exception as e:
@@ -6360,7 +6116,6 @@ def ytdl_status(jid):
     return {"status": j["status"], "pct": pct, "name": j["name"], "size": j.get("size") or tot, "err": j.get("err"), "warn": j.get("warn")}
 
 
-# ---------- videos kept on the server (#126): one file each in STATE/saved, listed in index.json ----------
 saved_lock = threading.Lock()
 
 
@@ -6437,8 +6192,6 @@ def saved_file(vid):
 
 
 def ytdl_gc():
-    # Delete files two hours after they finished. A restart empties the job list, so
-    # judge by each folder's last change instead (folders in use keep changing).
     try:
         names = os.listdir(YTDL_DIR)
     except FileNotFoundError:
@@ -6467,7 +6220,6 @@ def ytdl_gc_loop():
         time.sleep(1800)
 
 
-# ---------- optional providers ----------
 _provider_lock = threading.Lock()
 
 
@@ -6576,12 +6328,8 @@ def instagram_post(body):
     return 200, {"count": len(items)}
 
 
-# ---------- Hikari Connect: one shared playback session per account ----------
-# Every screen that takes part long-polls cast/wait. The screen playing is the "active" one and posts
-# its state to cast/send (type "state"); the others mirror it and send their controls to it as commands.
-# "Move playback to" hands the session to another screen, "Watch separately" splits it again.
 cast_cond = threading.Condition()
-cast_sessions = {}   # uid -> {"devices", "active", "state", "queue", "separate", "rev", "pending", "claim", "claimTo"}
+cast_sessions = {}
 CAST_ACTIONS = ("play", "pause", "next", "previous", "seek")
 CAST_MAX_QUEUE = 500
 CAST_STALE = 75
@@ -6756,7 +6504,6 @@ def _cast_command(b, uid):
 
 def _cast_claim(s, source, target):
     device = s["devices"].get(source, {})
-    # A connected remote's local player is only a preview of the shared session.
     if not s["separate"] and s["state"]:
         state, queue = s["state"], s["queue"]
     else:
@@ -6876,12 +6623,8 @@ def cast_wait(qs):
             d["seen"] = time.time()
 
 
-# ---------- watch together: a room that keeps everyone's player on the same video and moment ----------
-# One person opens a room and gets a six-letter code (and a link); others join with it. Whoever plays,
-# pauses, seeks or picks another video moves everyone. A short chat sits beside it. Rooms live in memory
-# only and close 30 minutes after the last member left; nothing about them is written anywhere.
 party_cond = threading.Condition()
-parties = {}       # code -> {"seq", "state": {"v", "t", "playing", "at", "by"}, "members": {mid: {"name", "seen"}}, "chat": [...]}
+parties = {}
 PARTY_CODE = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 PARTY_REACTS = ("❤️", "😂", "😮", "👏", "🔥")
 
@@ -7001,12 +6744,6 @@ def party_wait(qs):
             party_cond.wait(left)
 
 
-# ---------- live captions: YouTube gives none for live streams, so transcribe them ----------
-# whisper.cpp + a small ggml model (base-q5_1 keeps up with real time on 2 ARM cores).
-# Audio of the lightest variant is cut into ~10 s chunks (two segments); the text is
-# stored per segment number (sq), relative to that segment's start. The player knows
-# which sq it is playing and asks /api/p/live/<id>/cc.json for that range.
-# A captioner stops 2 minutes after nobody asks for it.
 LIVE_CC, LIVE_CC_LOCK = {}, threading.Lock()
 
 
@@ -7021,9 +6758,8 @@ def _livecc_engines():
     return out
 
 
-LIVECC_ENGINES = _livecc_engines()     # name -> program; the first is the default
-CC_TAG = re.compile(r"[\[(（【♪*].*[\])）】♪*]")   # sound tags like [Music] (applause)
-# phrases whisper invents over music or silence (mostly Korean broadcast sign-offs)
+LIVECC_ENGINES = _livecc_engines()
+CC_TAG = re.compile(r"[\[(（【♪*].*[\])）】♪*]")
 CC_JUNK = re.compile(r"^(감사합니다|시청해 ?주셔서 감사합니다|구독과 좋아요|자막 제공|"
                      r"Thanks? (you )?for watching|Subscribe|[.\-…♪\s]*)[.!]?$", re.I)
 
@@ -7038,11 +6774,11 @@ class LiveCaptioner:
         self.vid = vid
         self.engine = engine
         self.bin = LIVECC_ENGINES.get(engine) or WHISPER_BIN
-        self.cues = {}          # sq -> [[start, end, text]] (seconds from the segment start)
+        self.cues = {}
         self.used = time.time()
         self.status = "starting"
         self.lag = None
-        self.want = None        # the segment the viewer is watching: transcribe from there
+        self.want = None
         threading.Thread(target=self.run, name="cc-" + vid, daemon=True).start()
 
     def _itag(self):
@@ -7054,9 +6790,6 @@ class LiveCaptioner:
         return min(e["variants"].items(), key=bw)[0]
 
     def run(self):
-        # Transcription runs at about real-time speed, so starting where the viewer is
-        # would always be one step late. Start 3 segments (~15 s) ahead of the viewer
-        # and jump ahead again whenever it falls behind.
         itag, nxt = None, None
         fail_at, fails = None, 0
         while time.time() - self.used < 120:
@@ -7064,7 +6797,7 @@ class LiveCaptioner:
                 if itag is None:
                     itag = self._itag()
                 pl = live_pull(self.vid, itag)
-                pl.used = time.time()                      # keep the segments coming meanwhile
+                pl.used = time.time()
                 want = self.want
                 with pl.cond:
                     last = pl.last
@@ -7077,12 +6810,12 @@ class LiveCaptioner:
                     meta = {k: pl.meta.get(k, {}).get("dur") for k in chunk}
                 if not chunk or chunk[0] != nxt:
                     if nxt < last - 3:
-                        nxt += 1                            # a segment we never got: skip it
+                        nxt += 1
                     else:
                         time.sleep(1)
                     continue
                 if len(chunk) < 2 and nxt + 1 >= last - 3:
-                    time.sleep(1)                           # next segment still coming: wait to make 10 s
+                    time.sleep(1)
                     continue
                 try:
                     self.transcribe(chunk, [data[k] for k in chunk], [meta.get(k) or 5.0 for k in chunk])
@@ -7091,7 +6824,7 @@ class LiveCaptioner:
                     fails = fails + 1 if fail_at == nxt else 1
                     fail_at = nxt
                     if fails < 3:
-                        raise                               # retried below, same chunk
+                        raise
                     log("livecc", f"{self.vid} sq {chunk[0]}-{chunk[-1]} skipped after {fails} failures: {repr(ex)[:120]}", every=0)
                     fails = 0
                 nxt = chunk[-1] + 1
@@ -7117,11 +6850,9 @@ class LiveCaptioner:
                             "-ar", "16000", "-ac", "1", wav], input=b"".join(blobs), capture_output=True, timeout=30)
         if r.returncode != 0:
             raise RuntimeError("ffmpeg " + r.stderr.decode()[-120:])
-        # one thread and a 768-frame audio window (~15 s instead of 30 s): same speed
-        # on a 10 s chunk, never more than one core, and no 100 % CPU bursts
         r = subprocess.run(["nice", "-n", "10", self.bin, "-m", WHISPER_MODEL, "-f", wav, "-l", WHISPER_LANG,
                             "-t", "1", "-ac", "768", "-np", "-sns"], capture_output=True, timeout=60)
-        if r.returncode != 0:     # e.g. a bad model path or a crash: no text is not "silence"
+        if r.returncode != 0:
             raise RuntimeError("%s exit %d: %s" % (self.engine, r.returncode, r.stderr.decode("utf-8", "replace").strip()[-160:]))
         starts, acc = [], 0.0
         for dd in durs:
@@ -7136,7 +6867,7 @@ class LiveCaptioner:
             text = re.sub(r"^[-–]\s*", "", text).strip()
             if not text or CC_JUNK.match(text) or CC_TAG.fullmatch(text):
                 continue
-            i = max(i for i, st in enumerate(starts) if st <= a + 0.01)   # the segment the line starts in
+            i = max(i for i, st in enumerate(starts) if st <= a + 0.01)
             self.cues.setdefault(sqs[i], []).append([round(a - starts[i], 2), round(b - starts[i], 2), text[:200]])
             n += 1
         log("livecc", f"{self.vid} {self.engine} sq {sqs[0]}-{sqs[-1]} {n} cues", t0, every=60)
@@ -7156,7 +6887,6 @@ def live_cc(vid, engine=None):
         return c
 
 
-# ---------- self-check: `python3 tubehaus_server.py --doctor` / GET /api/p/health ----------
 def doctor():
     """Check every piece TubeHaus depends on and print one line each. Returns the
     number of failed required checks (the exit code), so it can run in scripts."""
@@ -7173,7 +6903,6 @@ def doctor():
     def get(url, opener=None, timeout=10):
         return (opener or urllib.request.build_opener()).open(url, timeout=timeout).read()
 
-    # 1. WARP (or no proxy)
     if YT_PROXY:
         try:
             t = get("https://www.cloudflare.com/cdn-cgi/trace", YT).decode()
@@ -7186,7 +6915,6 @@ def doctor():
     else:
         line(True, "WARP proxy", "disabled (HT_YT_PROXY empty): YouTube is reached directly", required=False)
 
-    # 2. YouTube itself, through the same path
     try:
         body = get("https://www.youtube.com/generate_204", YT)
         line(True, "YouTube reachable", "via WARP" if YT_PROXY else "direct")
@@ -7195,7 +6923,6 @@ def doctor():
     except Exception as ex:
         line(False, "YouTube reachable", f"{type(ex).__name__}: {str(ex)[:80]}")
 
-    # 3. the built-in engine: a search, then a real video with its streams
     try:
         found = eng_search({"q": "me at the zoo", "type": "video"}, "en", "US")
         line(bool(found), "Search", f"{len(found)} results" if found else "no results")
@@ -7212,7 +6939,6 @@ def doctor():
     except Exception as ex:
         line(False, "Video lookup", f"{type(ex).__name__}: {str(ex)[:80]}")
 
-    # 5. optional tools
     yt = shutil.which(YTDLP) or (YTDLP if os.path.exists(YTDLP) else "")
     line(bool(yt), "yt-dlp (live streams)", yt or f"not found ({YTDLP})", required=False)
     ff = shutil.which("ffmpeg")
@@ -7221,7 +6947,6 @@ def doctor():
     line(wok, "whisper (live captions)", f"{WHISPER_BIN} + {os.path.basename(WHISPER_MODEL)}" if wok else
          "not configured (HT_WHISPER_BIN / HT_WHISPER_MODEL)", required=False)
 
-    # 6. state directory
     try:
         os.makedirs(STATE, exist_ok=True)
         probe = os.path.join(STATE, ".doctor")
@@ -7235,9 +6960,6 @@ def doctor():
     return fails
 
 
-# ---------- accounts: sign-up required on a public instance ----------
-# Users live in STATE/users.json as PBKDF2-SHA256 hashes (600k rounds, random salt). A session
-# is an HMAC-signed cookie (user, expiry, password generation); the key never leaves the server.
 import hashlib
 import hmac
 
@@ -7246,8 +6968,8 @@ SESSION_KEY = f"{STATE}/session.key"
 SESSION_DAYS = 30
 COOKIE = "th_session"
 auth_lk = threading.Lock()
-auth_tries = {}      # key -> [timestamps] for sign-up / login rate limits
-basic_fails = {}     # address -> times Caddy's basic_auth refused a password from it (TUBEHAUS_AUTH=basic)
+auth_tries = {}
+basic_fails = {}
 USERNAME = re.compile(r"[a-z0-9_]{3,24}")
 
 
@@ -7277,8 +6999,6 @@ def _too_many(key, limit, window):
     with auth_lk:
         hits = [t for t in auth_tries.get(key, []) if now - t < window]
         if len(auth_tries) > 50000:
-            # forget only the old entries: clearing everything would let a flood of made-up
-            # names wipe the counts of someone who is guessing passwords right now
             for k in [k for k, v in auth_tries.items() if not v or now - v[-1] > 3600]:
                 del auth_tries[k]
             if len(auth_tries) > 50000:
@@ -7312,10 +7032,6 @@ def session_user(token):
     return user if u and str(u.get("gen", 0)) == gen else None
 
 
-# Signing an app in through the browser, for single sign-on (Authentik, ...) or when typing a
-# password on a TV is a pain: the app asks for a code and opens this server's page with it; who is
-# signed in there (or signs in) presses Allow; the app, asking every few seconds, then gets a session
-# token of its own (Authorization: Bearer), which "Sign out everywhere" ends like any other.
 app_pairs = {}
 app_lock = threading.Lock()
 APP_CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
@@ -7394,10 +7110,6 @@ def _take_shared_library(user):
     log("auth", "first account: took over the shared library", every=0)
 
 
-# ---------- first start and the server settings page (/y/server.html) ----------
-# A new server (no config.json, nothing set in .env, no library or accounts yet) asks how it will be used
-# before anything else: alone, a family with accounts, anyone (public) or no sign-in at all. Whoever opens
-# it first types the setup code from the server's log, so a stranger who finds the address can't take it.
 setup = {"needed": False, "code": ""}
 SETUP_CODE_FILE = os.path.join(STATE, "setup-code.txt")
 SETTING_INTS = {"HT_MAX_ACCOUNTS": (1, 100000), "HT_SAVED_MAX_GB": (0, 1000000), "HT_MAX_HEIGHT": (0, 4320),
@@ -7481,7 +7193,7 @@ def settings_access(user, password, ip):
         if ADMIN_TOKEN and password and hmac.compare_digest(password, ADMIN_TOKEN):
             return "ok"
         return "password"
-    return "ok"           # no sign-in at all: whoever can open the server runs it, as before
+    return "ok"
 
 
 def settings_view():
@@ -7565,7 +7277,7 @@ def settings_save(b):
             if k not in SETTING_KEYS or env_fixed(k):
                 continue
             if k in SETTING_SECRETS and (v is None or v == ""):
-                continue           # left empty: the one saved before stays
+                continue
             d[k] = _setting_value(k, v)
         if "admin_password" in b:
             pw = str(b.get("admin_password") or "")
@@ -7580,7 +7292,6 @@ def settings_save(b):
         accounts_on = (os.environ.get("TUBEHAUS_AUTH") or "").strip() == "accounts" or (
             not env_fixed("HT_ACCOUNTS") and d.get("HT_ACCOUNTS") == "1")
         made = None
-        # accounts turned on with none there yet: the owner's account comes with it (else a stranger could be first)
         if accounts_on and not jload(USERS, {}):
             o = b.get("owner") if isinstance(b.get("owner"), dict) else {}
             if not o.get("username"):
@@ -7656,7 +7367,7 @@ def setup_finish(b, ip):
 def auth_signup(b, ip):
     user = str(b.get("username", "")).strip().lower()
     pw = str(b.get("password", ""))
-    if b.get("website"):                      # honeypot field real people never fill in
+    if b.get("website"):
         return 400, {"error": "Could not create the account"}
     if not USERNAME.fullmatch(user):
         return 400, {"error": "Use 3-24 letters, numbers or _ for the user name"}
@@ -7719,7 +7430,6 @@ def auth_login(b, ip):
     if _too_many("login:" + ip, 10, 600) or _too_many("user:" + user, 10, 600):
         return 429, {"error": "Too many attempts. Please wait a few minutes"}
     u = jload(USERS, {}).get(user) if USERNAME.fullmatch(user) else None
-    # same work whether or not the user exists, so timing doesn't reveal names
     salt = bytes.fromhex(u["salt"]) if u else b"\0" * 16
     ok = hmac.compare_digest(_pw_hash(pw, salt), u["hash"]) if u else (_pw_hash(pw, salt) and False)
     if not ok:
@@ -7728,7 +7438,7 @@ def auth_login(b, ip):
     return 200, {"ok": True, "user": user, "cookie": session_make(user, u.get("gen", 1))}
 
 
-basic_ok = {}      # sha256(user:password:gen) -> until when: the hash is slow, the apps send it with every request
+basic_ok = {}
 
 
 def basic_account(user, pw, ip):
@@ -7750,20 +7460,12 @@ def basic_account(user, pw, ip):
         if len(basic_ok) > 1000:
             basic_ok.clear()
         basic_ok[key] = now + 600
-        # a right password isn't a try against the limit
         for k in ("login:" + ip, "user:" + user):
             if auth_tries.get(k):
                 auth_tries[k].pop()
     return user
 
 
-# ---------- single sign-on (OpenID Connect) ----------
-# Signing in through your own identity provider (Authentik, Authelia, Keycloak, Pocket ID, Google, ...)
-# next to, or instead of, passwords. The provider's client gets the redirect URI
-# <HT_PUBLIC_URL>/api/p/auth/oidc/callback. It's the code flow with PKCE, and who signed in is read
-# from the provider's userinfo endpoint over HTTPS, so no token signature needs checking here.
-# A first sign-in makes an account named after the provider's user name, tied to the provider's
-# "sub": never to a password account that happens to have the same name.
 oidc_meta = {}
 
 
@@ -7772,16 +7474,16 @@ def _read_oidc():
     OIDC_ISSUER = env("HT_OIDC_ISSUER", "").strip().rstrip("/")
     OIDC_ID = env("HT_OIDC_CLIENT_ID", "").strip()
     OIDC_SECRET = env("HT_OIDC_CLIENT_SECRET", "").strip()
-    OIDC_NAME = env("HT_OIDC_NAME", "").strip()[:40] or "SSO"           # on the button: "Continue with ..."
+    OIDC_NAME = env("HT_OIDC_NAME", "").strip()[:40] or "SSO"
     OIDC_CLAIM = env("HT_OIDC_USER_CLAIM", "").strip() or "preferred_username"
     OIDC_SCOPES = env("HT_OIDC_SCOPES", "").strip() or "openid profile email"
     OIDC = bool(ACCOUNTS and OIDC_ISSUER and OIDC_ID)
-    OIDC_ONLY = OIDC and env("HT_OIDC_ONLY", "0") == "1"     # no passwords at all: only the provider signs people in
+    OIDC_ONLY = OIDC and env("HT_OIDC_ONLY", "0") == "1"
     oidc_meta.clear()
 
 
 _read_oidc()
-oidc_pending = {}          # state -> (PKCE verifier, where to go back to, expiry)
+oidc_pending = {}
 
 
 def _oidc_conf():
@@ -7804,8 +7506,6 @@ def _safe_back(back):
     back = str(back or "/")
     if not back.startswith("/") or back.startswith("//") or chr(92) in back or len(back) >= 1000:
         return "/"
-    # it ends up in a Location header: line breaks and other control or non-ASCII characters are
-    # %-escaped, so nothing can start a header of its own
     return urllib.parse.quote(back, safe="/?&=%#:@!$'()*+,;~-._")
 
 
@@ -7852,7 +7552,6 @@ def oidc_finish(q):
             "client_id": OIDC_ID, "code_verifier": pend[0]}
     head = {"Content-Type": "application/x-www-form-urlencoded", "Accept": "application/json"}
     if OIDC_SECRET:
-        # one way of sending the secret, the one the provider takes (client_secret_basic when it doesn't say)
         if "client_secret_basic" in conf.get("token_endpoint_auth_methods_supported", ["client_secret_basic"]):
             pair = urllib.parse.quote(OIDC_ID, safe="") + ":" + urllib.parse.quote(OIDC_SECRET, safe="")
             head["Authorization"] = "Basic " + base64.b64encode(pair.encode()).decode()
@@ -7882,7 +7581,6 @@ def oidc_finish(q):
             if len(users) >= MAX_ACCOUNTS:
                 raise ValueError("no new accounts are taken")
             user = _oidc_username(claims, sub, users)
-            # no password: this account signs in only through the provider
             users[user] = {"salt": "", "hash": "", "gen": 1, "created": int(time.time()), "oidc": key}
             jsave(USERS, users)
             os.chmod(USERS, 0o600)
@@ -7897,14 +7595,10 @@ def oidc_finish(q):
     return user, gen, pend[1]
 
 
-# ---------- usage counts (public instances only) ----------
-# How many people visit and watch, per hour, so the operator can see how the instance is used.
-# Only numbers are kept: no addresses, accounts or videos. People are told apart within an hour
-# by a hash with a key that exists only in memory, so the counts can't be tied to anyone later.
 STATS = f"{STATE}/stats.json"
 STATS_DAYS = 60
 stats_lk = threading.Lock()
-stats = {}                                    # "2026-10-24T11" (UTC) -> {"visitors": 3, "plays": 5, ...}
+stats = {}
 stats_seen = {"hour": "", "visitors": set(), "watchers": set()}
 STATS_KEY = secrets.token_bytes(16)
 
@@ -7947,7 +7641,7 @@ def stats_loop():
             log("stats", "save FAIL %s" % repr(ex)[:80])
 
 
-admin_fails = {}                              # ip -> times of wrong admin keys (last 10 minutes)
+admin_fails = {}
 
 
 def admin_stats():
@@ -7979,7 +7673,7 @@ def health():
             "setup": setup["needed"]}
 
 
-viewers, rate, load_lk = {}, {}, threading.Lock()   # ip -> last seen / (tokens, time)
+viewers, rate, load_lk = {}, {}, threading.Lock()
 
 
 def viewer_admit(ip):
@@ -8007,7 +7701,6 @@ def rate_ok(ip):
         tokens, last = rate.get(ip, (RATE_PER_MIN, now))
         tokens = min(RATE_PER_MIN, tokens + (now - last) * RATE_PER_MIN / 60)
         if len(rate) > 20000:
-            # a full bucket after a quiet minute is the same as no entry, so only those go
             for k in [k for k, (_, t) in rate.items() if now - t > 60]:
                 del rate[k]
             if len(rate) > 20000:
@@ -8029,7 +7722,7 @@ def public_blocked(method, path):
     return not any(method == m and path.endswith(suffix) for m, suffix in allowed)
 
 
-yt_feed_at = {}              # cid -> last RSS fetch (public mode: feeds for any visitor's channels)
+yt_feed_at = {}
 feed_busy = set()
 
 
@@ -8038,7 +7731,7 @@ def feed_for(chs):
     from concurrent.futures import ThreadPoolExecutor
     chs = list(dict.fromkeys(c for c in chs if UCID.fullmatch(c)))[:300]
     now = time.time()
-    with load_lk:      # a channel another visitor is already fetching isn't fetched twice
+    with load_lk:
         stale = [c for c in chs if now - yt_feed_at.get(c, 0) > 900 and c not in feed_busy][:60]
         feed_busy.update(stale)
     if stale:
@@ -8058,13 +7751,6 @@ def feed_for(chs):
     return {"items": items, "updated": now, "updating": any(c not in yt_feed_at for c in chs)}
 
 
-# The personal parts (library, history, downloads, casting, sign-in, usage) answer only pages of
-# TubeHaus' own address: another web site open in the same browser can neither read nor change
-# them. The playback parts below stay open to every origin, like Invidious' API, because players
-# on other origins (Invidious' own page for live streams) load them.
-# Requests are routed by how their path ends or what it contains, so a path is open only when it is
-# nothing but one open part: no second part (/api/p/sub/x/api/p/yt/hist, /api/p/auth/x/yt/lib)
-# hides a personal one behind it, and a personal part without /api/p/ in front is still personal.
 _MARKS = ("/api/p/", "/yt/", "/cast/", "/server/", "/admin/", "/auth/", "/stat/")
 _OPEN = re.compile(r"/api/p/(health|plog|yt/dathumb|yt/music/img|auth/check|live|hls|dash|sub)(?=/|$)")
 _OPEN_EXACT = ("health", "plog", "yt/dathumb", "yt/music/img", "auth/check")
@@ -8075,7 +7761,7 @@ def _only(p, part):
     i = p.find("/api/p/")
     if i < 0 or not p.startswith(part, i) or any(m in p[:i] for m in _MARKS):
         return False
-    return not any(m in p[i + len(part) - 1:] for m in _MARKS)     # (part ends in "/": kept, so /yt/ right after it counts)
+    return not any(m in p[i + len(part) - 1:] for m in _MARKS)
 
 
 def personal(path):
@@ -8099,20 +7785,14 @@ def _private_peer(ip):
     except ValueError:
         return False
     a = getattr(a, "ipv4_mapped", None) or a
-    return not a.is_global          # this machine, a home or Docker network, Tailscale's 100.64/10, ...
+    return not a.is_global
 
 
 class H(BaseHTTPRequestHandler):
-    # Invidious re-dialled TCP for every companion call under HTTP/1.0; 1.1 keeps
-    # the socket. Every reply below either sends a real Content-Length or sets
-    # close_connection, so the framing stays honest. Bodies are unchanged.
     protocol_version = "HTTP/1.1"
-    # a connection that says nothing for this long is dropped, so idle or deliberately slow
-    # clients can't sit on the request slots (kept-alive sockets wait for their next request the same way)
     timeout = 30
 
     def handle_one_request(self):
-        # Handler exceptions used to escape into a socketserver traceback nobody reads.
         t0 = time.time()
         try:
             return BaseHTTPRequestHandler.handle_one_request(self)
@@ -8188,7 +7868,7 @@ class H(BaseHTTPRequestHandler):
 
     def do_OPTIONS(self):
         self.send_response(204)
-        if personal(self.path):                # no permission for other web sites: the browser stops there
+        if personal(self.path):
             self.send_header("Content-Length", "0")
             self.end_headers()
             return
@@ -8204,21 +7884,19 @@ class H(BaseHTTPRequestHandler):
         return {k: v[0] for k, v in urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).items()}
 
     def client_ip(self):
-        # a proxy adds the address it saw to the end of X-Forwarded-For; what comes before that is
-        # whatever the visitor wrote, so it's read from the end, and only from a proxy we can trust
         peer = self.client_address[0]
         hops = [h.strip() for h in (self.headers.get("X-Forwarded-For") or "").split(",") if h.strip()]
         if not hops or not _private_peer(peer):
             return peer
         skip = PUBLIC_PROXIES
         for h in reversed(hops):
-            if _private_peer(h):           # another proxy of ours (or a visitor on the home network)
+            if _private_peer(h):
                 continue
             if skip:
                 skip -= 1
                 continue
             return h
-        return hops[0]                     # all private: someone at home, as the first proxy saw them
+        return hops[0]
 
     def basic_guard(self, p):
         """TUBEHAUS_AUTH=basic: Caddy's basic_auth has no limit on wrong passwords, so Caddy asks here first
@@ -8261,7 +7939,6 @@ class H(BaseHTTPRequestHandler):
         """True, with a 401 sent, for a household library call from someone not signed in."""
         if not (ACCOUNTS and not PUBLIC_MODE) or _req.user or not personal(p) or _only(p, "/api/p/auth/") or _only(p, "/api/p/admin/"):
             return False
-        # guests use what a public instance's visitors use (the library itself is in their browser)
         if GUESTS and _only(p, "/api/p/yt/") and not public_blocked(self.command, p):
             return False
         self.send(401, {"error": "Please sign in"})
@@ -8277,7 +7954,7 @@ class H(BaseHTTPRequestHandler):
         """the app's sign-in page: who, which app, Allow (signing in first when nobody is)"""
         c = self.qs().get("c", "")
         user = self.cookie_user()
-        if not user:      # sign in first (single sign-on or password), then back here
+        if not user:
             c = re.sub(r"[^A-Za-z0-9]", "", c)[:8]
             self.send_response(302)
             self.send_header("Location", "/login?r=" + urllib.parse.quote("/api/p/auth/app?c=" + c, safe=""))
@@ -8333,7 +8010,7 @@ class H(BaseHTTPRequestHandler):
             if k == COOKIE:
                 return session_user(v)
         a = self.headers.get("Authorization") or ""
-        if a[:7].lower() == "bearer ":          # an app signed in through the browser (app_pair_*)
+        if a[:7].lower() == "bearer ":
             return session_user(a[7:].strip())
         return self.basic_user()
 
@@ -8346,12 +8023,11 @@ class H(BaseHTTPRequestHandler):
             user, _, pw = base64.b64decode(a[6:].strip()).decode().partition(":")
         except Exception:
             return None
-        if not hasattr(self, "_basic"):           # asked several times a request: one try against the limit
+        if not hasattr(self, "_basic"):
             self._basic = basic_account(user, pw, self.client_ip())
         return self._basic
 
     def send_cookie(self, code, obj, value, max_age):
-        # session tokens are user.expiry.generation.hex-signature; anything else is never sent
         if not (isinstance(value, str) and re.fullmatch(r"[a-z0-9_]{3,24}\.\d+\.\d+\.[0-9a-f]{64}", value)):
             value = ""
         value = "".join(c for c in value if c in "abcdefghijklmnopqrstuvwxyz0123456789_.")
@@ -8401,7 +8077,7 @@ class H(BaseHTTPRequestHandler):
             return self.send(404, {"error": "Page not found"})
         if self.hikari_page(p or "/"):
             return
-        if p.endswith("/api/p/auth/check"):         # asked by the reverse proxy for every request
+        if p.endswith("/api/p/auth/check"):
             if not ACCOUNTS or GUESTS or self.cookie_user():
                 stat("visitors", self.client_ip())
                 self.send_response(204)
@@ -8409,7 +8085,6 @@ class H(BaseHTTPRequestHandler):
                 self.end_headers()
                 return
             return self.send(401, {"error": "Please sign in"})
-        # single sign-on: before the other-site check, since the provider's page sends the browser back here
         if OIDC and (p.endswith("/api/p/auth/oidc") or p.endswith("/api/p/auth/oidc/callback")):
             q = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
             cookie = None
@@ -8425,7 +8100,6 @@ class H(BaseHTTPRequestHandler):
                 log("auth", "single sign-on failed: %s" % str(ex)[:200], every=0)
                 back = (q.get("r") or ["/"])[0] if p.endswith("/oidc") else "/"
                 to = "/login?sso=fail&r=" + urllib.parse.quote(_safe_back(back), safe="")
-            # never a line break in a header, whatever the address was made from
             to = to.replace("\r", "").replace("\n", "")
             self.send_response(302)
             self.send_header("Location", to)
@@ -8436,9 +8110,6 @@ class H(BaseHTTPRequestHandler):
             self.send_header("Content-Length", "0")
             self.end_headers()
             return
-        # the page that lets an app sign in: opened by hand in the browser, and at the end of a single sign-on round
-        # trip (provider → callback → here), which browsers call cross-site. It only shows who and an Allow button
-        # (no frames, the button's form posts from this same site), so a page opened in the browser is let through
         if ACCOUNTS and p.endswith("/api/p/auth/app") and self.top_page():
             return self.app_page()
         if self.cross_site(p) or self.needs_sign_in(p):
@@ -8449,7 +8120,6 @@ class H(BaseHTTPRequestHandler):
             return self.app_page()
         if p.endswith("/api/p/auth/me"):
             who = self.cookie_user() if ACCOUNTS else None
-            # the settings page: "ok" (the owner, or a server without sign-in), "password" (it asks one), else no
             acc = settings_access(who, None, self.client_ip()) if not setup["needed"] else "setup"
             return self.send(200, {"accounts": ACCOUNTS, "user": who, "guests": GUESTS,
                                    "sso": OIDC_NAME if OIDC else None, "passwords": not OIDC_ONLY,
@@ -8462,7 +8132,6 @@ class H(BaseHTTPRequestHandler):
         if self.over_limit(p):
             return
         if p.endswith("/api/p/admin/stats"):
-            # the key, not the account, opens it; after 10 wrong keys in 10 minutes nothing is checked
             if not (PUBLIC_MODE and ADMIN_TOKEN):
                 return self.send(404, {"error": "not found"})
             ip, now = self.client_ip(), time.time()
@@ -8475,7 +8144,6 @@ class H(BaseHTTPRequestHandler):
                     admin_fails.setdefault(ip, []).append(now)
                 return self.send(403, {"error": "Wrong key"})
             return self.send(200, admin_stats())
-        # (a /latest_version without a title is the music player's audio, a redirect to the stream: open)
         if public_blocked("GET", p) and not (p.endswith("/latest_version") and not self.qs().get("title")):
             return self.send(403, {"error": "Not available on public instances"})
         if (PUBLIC_MODE or guest()) and p.endswith("/yt/feed"):
@@ -8591,7 +8259,7 @@ class H(BaseHTTPRequestHandler):
             return self.send(404 if d.get("error") else 200, d)
         if "/hls/" in p:
             return self.hls(p)
-        if "/dash/" in p:          # /api/p/dash/<id>.mpd, or Invidious' /api/manifest/dash/id/<id>
+        if "/dash/" in p:
             return self.dash(p if p.endswith(".mpd") else "/dash/%s.mpd" % p[-11:])
         if "/live/" in p:
             if p.endswith("/cc.json") and not LIVECC_ENGINES:
@@ -8616,13 +8284,11 @@ class H(BaseHTTPRequestHandler):
             if not re.fullmatch(r"[\w-]{11}", vid):
                 return self.send(400, {"error": "Invalid video ID"})
             try:
-                tl = self.qs().get("tl") or SUB_LANG     # the viewer's interface language
+                tl = self.qs().get("tl") or SUB_LANG
                 if not re.fullmatch(r"[a-z]{2}(-[A-Za-z]{2,4})?", tl):
                     return self.send(400, {"error": "bad language"})
                 done = True
                 if self.qs().get("part") == "1":
-                    # ?part=1: what is translated so far, untranslated lines in the original; X-Sub-Done says
-                    # whether to ask again. The translation goes on in the background meanwhile
                     fut = ENG_POOL.submit(sub_vtt, vid, tl)
                     t1 = time.time()
                     while not fut.done() and (vid, tl) not in sub_part and time.time() - t1 < 20:
@@ -8662,10 +8328,8 @@ class H(BaseHTTPRequestHandler):
         if p.endswith("/api/p/health"):
             return self.send(200, health())
         if p.endswith("/plog"):
-            # the player is the only place that sees a playback failure; without this
-            # beacon a video that dies mid-playback leaves no trace on the server
             log("player", " ".join("%s=%s" % (re.sub(r"[\x00-\x1f\x7f]", " ", k[:30]), re.sub(r"[\x00-\x1f\x7f]", " ", v[:120]))
-                                     for k, v in sorted(self.qs().items())[:20]) or "?", every=0)   # no line breaks: one beacon, one log line
+                                     for k, v in sorted(self.qs().items())[:20]) or "?", every=0)
             self.send_response(204)
             self.send_header("Access-Control-Allow-Origin", "*")
             self.send_header("Content-Length", "0")
@@ -8702,7 +8366,7 @@ class H(BaseHTTPRequestHandler):
             n = int(self.headers.get("Content-Length") or 0)
         except ValueError:
             n = -1
-        if n < 0 or n > MAX_BODY:        # never wait for, or keep, more than that in memory
+        if n < 0 or n > MAX_BODY:
             self.close_connection = True
             return self.send(413, {"error": "That is too much to send at once"})
         if self.cross_site(p) or self.needs_sign_in(p):
@@ -8742,7 +8406,7 @@ class H(BaseHTTPRequestHandler):
             code, d = auth_password(body, _req.user, self.client_ip())
             if code != 200:
                 return self.send(code, d)
-            gen = int(jload(USERS, {}).get(_req.user, {}).get("gen", 1))     # the one the change just made
+            gen = int(jload(USERS, {}).get(_req.user, {}).get("gen", 1))
             return self.send_cookie(200, d, session_make(_req.user, gen), SESSION_DAYS * 86400)
         if ACCOUNTS and (p.endswith("/api/p/auth/signup") or p.endswith("/api/p/auth/login")):
             if OIDC_ONLY:
@@ -8755,7 +8419,7 @@ class H(BaseHTTPRequestHandler):
             return self.send_cookie(200, d, cookie, SESSION_DAYS * 86400)
         if self.over_limit(p):
             return
-        if p.endswith("/api/p/stat/play"):           # the player started a video (public instances count it)
+        if p.endswith("/api/p/stat/play"):
             stat("plays")
             return self.send(200, {"ok": True})
         if public_blocked("POST", p):
@@ -8768,8 +8432,6 @@ class H(BaseHTTPRequestHandler):
             except (EngError, OSError, ValueError, KeyError):
                 return self.send(502, {"error": "Could not reach the Hikari Music profile"})
         if p.endswith("/yt/youtube-account"):
-            # Only the PC's loopback listener accepts new session credentials. Hikari accounts
-            # can refresh their own library over their existing signed-in connection.
             host = (self.headers.get("Host") or "").strip().lower()
             local = (self.client_address[0] in ("127.0.0.1", "::1")
                      and re.fullmatch(r"(?:127\.0\.0\.1|localhost|\[::1\])(?::[0-9]{1,5})?", host)
@@ -8810,7 +8472,7 @@ class H(BaseHTTPRequestHandler):
             return self.send(*shorts_signal(body))
         if p.endswith("/yt/shorts/reset"):
             return self.send(*shorts_reset())
-        if p.endswith("/yt/tr"):                     # titles in the viewer's language (Settings -> Translate titles)
+        if p.endswith("/yt/tr"):
             return self.send(*titles_tr(body))
         if "/yt/" in p and "/api/p/" in p:
             result = ytlib_post(p, body)
@@ -8852,7 +8514,7 @@ class H(BaseHTTPRequestHandler):
                     self.wfile.write(chunk)
                 except Exception:
                     getattr(resp, "close", lambda: None)()
-                    return          # client went away mid-download
+                    return
                 sent += len(chunk)
                 continue
             if want is None or sent >= want or resumes >= 8:
@@ -8874,9 +8536,6 @@ class H(BaseHTTPRequestHandler):
         return
 
     def captions_clean(self):
-        # /companion/api/v1/captions/<id>: the list of tracks (JSON), or with ?label= (or ?lang=, and ?tlang= for
-        # YouTube's machine translation) one track as plain WebVTT: YouTube's automatic captions have a timestamp
-        # before every word, which Apple's player (the iPad/iPhone app) shows as text
         vid, q = self.path.split("?")[0].rstrip("/")[-11:], self.qs()
         try:
             if not q.get("label") and not q.get("lang"):
@@ -8920,8 +8579,6 @@ class H(BaseHTTPRequestHandler):
                 self.wfile.write(chunk)
 
     def stream(self):
-        # /companion/videoplayback?<YouTube's query>&host=<its server>: a video or audio stream, through YT_PROXY
-        # (a stream only plays from the address it was given to). Ranges pass through; a cut connection resumes.
         url = gv_url(self.path)
         if not url:
             return self.send(400, {"error": "Not a stream address"})
@@ -8941,7 +8598,6 @@ class H(BaseHTTPRequestHandler):
         return self._pipe_resume(req, r, r.status, r.headers, t0)
 
     def sabr_stream(self):
-        # /companion/sabr?v=<id>&itag=<n>[&xtags=]: a format YouTube gives only over SABR, from the helper (ranges pass through)
         t0 = time.time()
         try:
             r = sabr_get("/track?" + self.path.split("?", 1)[-1], self.headers.get("Range"), 90)
@@ -8969,7 +8625,6 @@ class H(BaseHTTPRequestHandler):
             r.close()
 
     def image(self):
-        # /vi/<id>/<name>.jpg, /ggpht/..., /sb/i/...: pictures from YouTube's servers, so the viewer's browser talks only to this one
         code, ctype, body = eng_img(self.path)
         self.send_response(code)
         self.send_header("Content-Type", ctype)
@@ -8979,12 +8634,9 @@ class H(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def videos_api(self):
-        # The engine's answer, with hlsUrl pointing at our own live proxy for live streams,
-        # from the cache above when we can, because otherwise every click waits on YouTube.
         t0 = time.time()
         key = self.path
         if key.endswith("?fast=1"):
-            # the quick answer is asked for when the full one isn't at hand: if it is (prefetched), that one
             with vid_lk:
                 if key[:-7] in vid_cache:
                     key = key[:-7]
@@ -9013,7 +8665,6 @@ class H(BaseHTTPRequestHandler):
                 threading.Thread(target=vid_bg, args=(None, d), name="vid-warm", daemon=True).start()
             m = re.match(r"/api/v1/videos/([\w-]{11})", key)
             if m and code == 200:
-                # the comments are YouTube's slowest answer (~0.8 s): asked for now, they're ready when the page scrolls there
                 threading.Thread(target=eng_api, args=("/api/v1/comments/" + m.group(1), {"sort_by": "top"}),
                                  name="comments-warm", daemon=True).start()
         self.send_response(code)
@@ -9029,21 +8680,18 @@ class H(BaseHTTPRequestHandler):
         super().end_headers()
 
     def do_HEAD(self):
-        # Shaka guesses the manifest type from a HEAD's Content-Type
         p = self.path.split("?")[0]
         if self.basic_guard(p.rstrip("/")):
             return
         if not DISABLED_SHORTS_PATH.search(p) and self.hikari_page(p):
             return
         self.send_response(404 if DISABLED_SHORTS_PATH.search(p) else 200)
-        self.send_header("Connection", "close")   # nothing to frame a HEAD reply with
+        self.send_header("Connection", "close")
         if "/live/" in p:
             self.send_header("Content-Type", "video/mp2t" if "/live/s/" in p else "application/vnd.apple.mpegurl")
         self.end_headers()
 
     def download(self):
-        # Browsers fetch a download in one un-ranged request, which YouTube
-        # throttles to a crawl for adaptive formats; pull it in 10 MB ranges instead.
         qs = {k: v[0] for k, v in urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).items()}
         vid, itag = qs.get("id", ""), qs.get("itag", "")
         if not re.fullmatch(r"[\w-]{11}", vid) or not itag.isdigit():
@@ -9065,7 +8713,6 @@ class H(BaseHTTPRequestHandler):
         log("download", f"latest_version {vid}/{itag} ok clen={size}", t0, every=0)
         name = qs.get("title") or f"{vid}.{itag}"
         if size is None:
-            # muxed formats (e.g. itag 18) carry no clen but are ratebypass: pass the single stream through
             try:
                 up = gv_open(url, timeout=60)
             except Exception as ex:
@@ -9076,7 +8723,7 @@ class H(BaseHTTPRequestHandler):
             if up.headers.get("Content-Length"):
                 self.send_header("Content-Length", up.headers["Content-Length"])
             else:
-                self.send_header("Connection", "close")   # unknown length frames by close
+                self.send_header("Connection", "close")
             self.send_header("Content-Disposition", "attachment; filename*=UTF-8''" + urllib.parse.quote(name))
             self.end_headers()
             try:
@@ -9115,10 +8762,9 @@ class H(BaseHTTPRequestHandler):
             self.close_connection = True
             log("download", f"stream {vid}/{itag} FAIL at {pos}/{size} {repr(ex)[:120]}", t0, every=0)
         if pos < size:
-            self.close_connection = True   # short body: the socket must not be reused
+            self.close_connection = True
 
     def dash(self, p):
-        # /api/p/dash/<id>.mpd: every quality for the web player (dash_mpd)
         m = re.search(r"/dash/([\w-]{11})\.mpd$", p)
         if not m:
             return self.send(404, {"error": "not found"})
@@ -9137,7 +8783,6 @@ class H(BaseHTTPRequestHandler):
         self.wfile.write(b)
 
     def hls(self, p):
-        # /api/p/hls/<id>.m3u8 (the list of qualities), /api/p/hls/<id>/<itag>.m3u8 (one of them)
         m = re.search(r"/hls/([\w-]{11})(?:/(\d+(?:-[A-Za-z]{2,3}(?:-[A-Za-z0-9]{1,8})*)?))?\.m3u8$", p)
         if not m:
             return self.send(404, {"error": "not found"})
@@ -9172,7 +8817,7 @@ class H(BaseHTTPRequestHandler):
         except Exception as ex:
             log("live", "SABR %s FAIL %s" % (part, repr(ex)[:80]), t0, every=0)
             return self.send(502, {"error": "No live SABR stream"})
-        if vid is not None:                            # the master, asked at /api/p/live/<id>.m3u8: absolute addresses
+        if vid is not None:
             b = re.sub(rb"(?m)^(media\.m3u8\?)", ("%s/api/p/live/sabr/" % LIVE_ORIGIN).encode() + rb"\1", b)
             b = b.replace(b'URI="media.m3u8?', ('URI="%s/api/p/live/sabr/media.m3u8?' % LIVE_ORIGIN).encode())
         self.send_response(200)
@@ -9188,9 +8833,9 @@ class H(BaseHTTPRequestHandler):
         t0 = time.time()
         try:
             ms = re.search(r"/live/sabr/(master\.m3u8|media\.m3u8|seg\.mp4)$", p)
-            if ms:                                     # a live stream over SABR (the helper's HLS)
+            if ms:
                 return self.sabr_live(ms.group(1), t0)
-            if "/live/s/" in p:                        # media segment
+            if "/live/s/" in p:
                 b = p.rsplit("/", 1)[1].removesuffix(".ts")
                 u = base64.urlsafe_b64decode(b + "=" * (-len(b) % 4)).decode()
                 if not re.match(r"^https://[\w.-]+\.googlevideo\.com/videoplayback/", u):
@@ -9215,7 +8860,6 @@ class H(BaseHTTPRequestHandler):
                         log("live", f"segment 403 {m2.group(1)} -> forcing re-resolve", t0, every=0)
                     else:
                         log("live", f"segment {he.code}", t0)
-                    # rebuild the same segment from a fresh playlist instead of failing the player
                     r = live_segment_retry(u, he.code)
                     if r is None:
                         raise
@@ -9224,7 +8868,7 @@ class H(BaseHTTPRequestHandler):
                 if r.headers.get("Content-Length"):
                     self.send_header("Content-Length", r.headers["Content-Length"])
                 else:
-                    self.send_header("Connection", "close")   # unknown length frames by close
+                    self.send_header("Connection", "close")
                 self.end_headers()
                 while True:
                     chunk = r.read(65536)
@@ -9233,7 +8877,7 @@ class H(BaseHTTPRequestHandler):
                     self.wfile.write(chunk)
                 return
             mc = re.search(r"/live/([\w-]{11})/cc\.json$", p)
-            if mc:                                     # live captions
+            if mc:
                 q = {k: v[0] for k, v in qs.items()}
                 try:
                     lo, hi = int(q.get("from", "0")), int(q.get("to", "0"))
@@ -9250,18 +8894,17 @@ class H(BaseHTTPRequestHandler):
             try:
                 e = live_entry(vid)
             except Exception as ex:
-                # no HLS from the usual clients: SABR, the way youtube.com itself plays it
                 if itag is None and SABR != "0":
                     log("live", "%s no HLS (%s) -> SABR" % (vid, repr(ex)[:80]), t0, every=0)
                     return self.sabr_live("master.m3u8", t0, vid)
                 raise
-            if itag is None:                           # master playlist
+            if itag is None:
                 lines = ["#EXTM3U", "#EXT-X-INDEPENDENT-SEGMENTS"]
                 for t, (inf, _) in sorted(e["variants"].items(), key=lambda kv: int(kv[0])):
                     inf = re.sub(r',SUBTITLES="[^"]*"', "", inf)
                     lines += [inf, f"{LIVE_ORIGIN}/api/p/live/{vid}/{t}.m3u8"]
                 body = ("\n".join(lines) + "\n").encode()
-            else:                                      # media playlist
+            else:
                 pl = live_pull(vid, itag) if itag in e["variants"] else None
                 text = pl.playlist() if pl else None
                 win = pl.window() if text else None
@@ -9287,7 +8930,7 @@ class H(BaseHTTPRequestHandler):
             self.close_connection = True
         except Exception as ex:
             log("live", f"502 {p[:60]} {type(ex).__name__}: {str(ex)[:120]}", t0, every=0)
-            self.close_connection = True   # headers may already be out
+            self.close_connection = True
             try:
                 self.send(502, {"error": str(ex)[:300]})
             except Exception:
@@ -9304,14 +8947,14 @@ class Server(ThreadingHTTPServer):
     allowed_peer = ""
 
     def verify_request(self, request, client_address):
-        if self.allowed_peer == "private":   # any home-network or Tailscale device (no accounts: keep it off public IPs)
+        if self.allowed_peer == "private":
             return _private_peer(client_address[0])
         return not self.allowed_peer or client_address[0] == self.allowed_peer
 
     BUSY = b'{"error": "This server is busy right now. Try again soon"}'
 
     def process_request(self, request, client_address):
-        if self.slots and not self.slots.acquire(timeout=0.2):   # short: never stall the accept loop
+        if self.slots and not self.slots.acquire(timeout=0.2):
             try:
                 request.sendall(b"HTTP/1.1 503 Service Unavailable\r\nContent-Type: application/json\r\n"
                                 b"Retry-After: 10\r\nConnection: close\r\nContent-Length: %d\r\n\r\n" % len(self.BUSY) + self.BUSY)
@@ -9345,7 +8988,7 @@ if __name__ == "__main__":
     with Server(BIND, H) as local:
         tail_bind = env("HIKARI_TAIL_BIND", "")
         tail_peer = env("HIKARI_TAIL_PEER", "")
-        for addr in (a.strip() for a in tail_bind.split(",") if tail_peer):   # e.g. the Tailscale IP,the LAN IP
+        for addr in (a.strip() for a in tail_bind.split(",") if tail_peer):
             if not addr:
                 continue
             try:

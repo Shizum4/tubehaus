@@ -1,4 +1,3 @@
-// TubeHaus interface text: ja. Key = the Korean original.
 export default {
  "평탄": "フラット",
  "저음 강화": "低音強調",

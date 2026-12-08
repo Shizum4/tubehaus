@@ -1,5 +1,4 @@
 import { updateTabs, livePage, reelsPage, communityPage } from "./integrations.js";
-// Entry point: header (search, notifications, account), side menu, routes, global shortcuts
 import { $, $$, esc, icon, api, lib, settings, local, toast, thumb, normVideo, ago, modeReady, PUBLIC, siteName, pickName, LINKS, GUEST, toGate, dropCache, ACCENTS } from "./util.js";
 import { dialog } from "./core.js";
 import { player, routes, state, loadLib, navigate, render, renderGuideSubs, popup, mi, keysDialog, initCardHover, markRestore, saveScroll, known, videoMenu, pageCleanup } from "./core.js";
@@ -12,10 +11,8 @@ import { initAvatars } from "./avatars.js";
 import { startReceiver, deviceName } from "./cast.js";
 import { $t, LANG, LANGS, LOCALE, REGION, translateDom, langLabel } from "./i18n.js";
 
-// static text of index.html in the interface language
 translateDom(document.body);
 document.title = "Hikari";
-// the instance's own name and menu links (HT_NAME, HT_LINKS), once the server has said them
 modeReady.then(() => {
   document.title = siteName();
   for (const a of document.querySelectorAll(".logo[aria-label]")) a.setAttribute("aria-label", siteName());
@@ -27,7 +24,6 @@ modeReady.then(() => {
   if (set) set.before(sec);
 });
 
-// ---------------------------------------------------------------- routes (same URLs as YouTube)
 routes.push(
   [/^\/$/, P.home, { name: "home" }],
   [/^\/watch$/, watch, { name: "watch" }],
@@ -52,9 +48,7 @@ routes.push(
   [/^\/settings$/, P.settingsPage, { name: "settings" }],
 );
 
-// ---------------------------------------------------------------- theme
 function applyTheme() {
-  // following the system: the light or dark theme picked for it (#78)
   const stored = settings.theme;
   const amoled = stored === "amoled";
   const dark = amoled || stored === "dark" || stored === "spatial" ||
@@ -74,7 +68,6 @@ const applyMotion = () => { document.documentElement.dataset.motion = settings.m
 applyMotion();
 addEventListener("settings", (e) => { if (e.detail === "motion") applyMotion(); });
 
-// ---------------------------------------------------------------- link interception (no page reloads)
 function openVideoMenu(menu, point) {
   const ctx = menu.closest("[data-ctx]")?.dataset || {};
   const video = known.get(menu.dataset.menu);
@@ -116,7 +109,7 @@ document.addEventListener("click", (e) => {
   if (!a || a.target === "_blank" || e.ctrlKey || e.metaKey || e.shiftKey || e.button !== 0 || a.hasAttribute("download")) return;
   const u = new URL(a.href, location.href);
   if (u.origin !== location.origin) return;
-  if (!routes.some(([re]) => re.test(u.pathname))) return;   // leave Invidious' own pages (/login etc.) alone
+  if (!routes.some(([re]) => re.test(u.pathname))) return;
   e.preventDefault();
   if (u.pathname + u.search === location.pathname + location.search && state.route !== "watch") { scrollTo({ top: 0, behavior: "smooth" }); return; }
   navigate(u.pathname + u.search + u.hash);
@@ -125,7 +118,6 @@ addEventListener("popstate", () => { markRestore(); render(); });
 history.scrollRestoration = "manual";
 addEventListener("beforeunload", saveScroll);
 
-// leaving the watch page moves the player into the mini player (before the page is cleared)
 routes.forEach((r) => {
   if (r[2]?.name !== "watch") return;
   const fn = r[1];
@@ -135,7 +127,6 @@ routes.forEach((r) => {
   };
 });
 
-// ---------------------------------------------------------------- header: search
 const q = $("#q"), sugg = $("#sugg"), form = $("#sform");
 let sTimer, sIdx = -1, sItems = [];
 function showSugg(items, hist = false) {
@@ -153,7 +144,6 @@ q.addEventListener("input", () => {
   sTimer = setTimeout(async () => {
     try {
       const r = await api(`/api/v1/search/suggestions?q=${encodeURIComponent(v)}&hl=ko&gl=KR`, { ttl: 300000 });
-      // a late answer must not reopen the list after Enter or after leaving the box
       if (q.value.trim() === v && document.activeElement === q) showSugg(r.suggestions || []);
     } catch { }
   }, 120);
@@ -189,7 +179,6 @@ function doSearch() {
   sugg.hidden = true;
   q.blur();
   document.body.classList.remove("msearch");
-  // pasting a YouTube link opens that video directly
   if (/youtube\.com\/shorts\//i.test(v)) return toast("Hikari plays regular videos.");
   const m = v.match(/(?:youtu\.be\/|v=|live\/)([\w-]{11})/);
   if (m) return navigate(`/watch?v=${m[1]}`);
@@ -197,7 +186,6 @@ function doSearch() {
   if (pl) return navigate(`/playlist?list=${pl[1]}`);
   navigate(`/results?search_query=${encodeURIComponent(v)}`);
 }
-// voice search (Chrome / Edge / Safari)
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 if (!SR) $("#voice").hidden = true;
 $("#voice").onclick = () => {
@@ -217,7 +205,6 @@ $("#voice").onclick = () => {
 $("#msearch").onclick = () => { document.body.classList.add("msearch"); q.focus(); };
 $("#mback").onclick = () => { document.body.classList.remove("msearch"); q.blur(); };
 
-// ---------------------------------------------------------------- things switched off in Settings, titles in your language
 const applyHidden = () => {
   document.documentElement.classList.toggle("no-music", !!settings.hideMusic);
   document.documentElement.classList.toggle("no-logo", !!settings.hideLogo);
@@ -232,16 +219,12 @@ addEventListener("settings", (e) => {
 });
 applyHidden();
 addEventListener("settings", (e) => { if (["hideMusic", "hideLogo", "hideSubscriptions", "hideNotifications"].includes(e.detail)) applyHidden(); });
-// its own file: it needs regular expressions older TV browsers don't have, and those just go without it
 modeReady.then((pub) => { if (!pub) import("./titletr.js").then((m) => m.startTitleTr()).catch(() => { }); });
 
-// ---------------------------------------------------------------- side menu
-// installed as an app there is no browser bar: back and forward sit at the top of the side menu
 if (navigator.standalone || ["standalone", "minimal-ui", "window-controls-overlay"].some((m) => matchMedia(`(display-mode: ${m})`).matches)) document.documentElement.classList.add("installed");
 $("#gback").onclick = () => history.back();
 $("#gfwd").onclick = () => history.forward();
 if (window.navigation && "canGoForward" in navigation) {
-  // dimmed when there is nowhere to go (browsers without the Navigation API leave both lit)
   const lit = () => { $("#gback").disabled = !navigation.canGoBack; $("#gfwd").disabled = !navigation.canGoForward; };
   navigation.addEventListener("currententrychange", lit);
   lit();
@@ -272,7 +255,6 @@ addEventListener("click", (e) => {
   if (!desktopGuide.matches && e.target.closest("#guide a[data-nav]")) setGuide(false);
 });
 
-// ---------------------------------------------------------------- notifications (new videos from subscriptions)
 async function bell() {
   if (settings.hideNotifications) return [];
   try {
@@ -300,7 +282,6 @@ $("#bell").onclick = async (e) => {
 };
 setInterval(bell, 10 * 60000);
 
-// ---------------------------------------------------------------- account menu
 $("#acct").onclick = () => {
   const row = (id, glyph, label) => `<button class="mi" data-a="${id}">${icon(glyph)}<span>${label}</span></button>`;
   const profile = state.lib.profile;
@@ -351,8 +332,6 @@ function editProfile() {
   };
 }
 
-// ---------------------------------------------------------------- language
-// asked once on the first visit (the browser's language is preselected), and from the account menu
 function langPicker(first) {
   const { box, close } = dialog(`<div class="dh"><b>${icon("globe")} ${langLabel()}</b>${first ? "" : `<button data-close>${icon("close")}</button>`}</div>
     <div class="langs">${LANGS.map(([c, n]) => `<button class="lang ${c === LANG ? "on" : ""}" data-l="${c}">${n}</button>`).join("")}</div>`, { cls: "narrow" });
@@ -363,7 +342,6 @@ function langPicker(first) {
   setTimeout(() => box.querySelector(".lang.on")?.focus(), 50);
 }
 
-// ---------------------------------------------------------------- global shortcuts
 addEventListener("keydown", (e) => {
   if (e.target.closest("input,textarea,select,[contenteditable]")) return;
   if (e.key === "/" ) { e.preventDefault(); q.focus(); return; }
@@ -375,8 +353,6 @@ addEventListener("keydown", (e) => {
   }
 });
 
-// ---------------------------------------------------------------- start
-// start-up steps: if one fails the page still comes up, and the failure is logged on the server
 function step(name, fn) {
   window.__step = name;
   try { fn(); } catch (e) { console.error(name, e); window.__beacon?.({ ev: "initfail", step: name, msg: e && (e.stack || e.message || e) }); }
@@ -386,7 +362,6 @@ step("hover", initCardHover);
 step("tv", initTV);
 step("dearrow", initDeArrow);
 step("avatars", initAvatars);
-// pictures fade in once loaded (app.css: Motion): mark each picture when it is there, or when it failed
 step("imgfx", () => {
   const done = (e) => { if (e.target instanceof HTMLImageElement) e.target.classList.add("ld"); };
   document.addEventListener("load", done, true);
@@ -394,7 +369,7 @@ step("imgfx", () => {
   document.querySelectorAll("img").forEach((i) => { if (i.complete) i.classList.add("ld"); });
   document.documentElement.classList.add("imgfx");
 });
-step("cast", () => modeReady.then((pub) => { if (!pub) startReceiver(); }));   // no send-to-TV on public instances
+step("cast", () => modeReady.then((pub) => { if (!pub) startReceiver(); }));
 addEventListener("settings", (e) => { if (e.detail === "castReceive") startReceiver(); });
 function paintProfile() {
   const profile = state.lib.profile;

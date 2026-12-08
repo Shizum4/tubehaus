@@ -1,6 +1,3 @@
-// Titles in your language (Settings -> Translate titles, off by default): video titles written in
-// another script are asked from this server, which asks a translator and remembers the answers.
-// The original stays in the tooltip. Loaded on its own, so a browser too old for it just goes without.
 import { settings, api } from "./util.js";
 import { LANG } from "./i18n.js";
 
@@ -10,19 +7,15 @@ const OWN = { ko: /\p{Script=Hangul}/gu, ja: /[\p{Script=Hiragana}\p{Script=Kata
 const LETTER = /\p{L}/gu, LATIN = /\p{Script=Latin}/gu;
 const count = (re, t) => (t.match(re) || []).length;
 
-/** does this title need translating for someone who reads LANG? */
 export function wants(text) {
   const all = count(LETTER, text);
   if (all < 2) return false;
-  // a language with its own script: mostly written in something else
   if (OWN) return count(OWN, text) / all < 0.3;
-  // a language in Latin letters: at least two letters of another script (a title in another
-  // Latin-script language can't be told apart here, and stays as it is)
   return all - count(LATIN, text) >= 2;
 }
 
-const memo = new Map();          // title -> its translation, for this visit
-const state = new WeakMap();     // element -> { src, out }
+const memo = new Map();
+const state = new WeakMap();
 let timer = 0, busy = false, again = false;
 
 function put(el, src, out) {
@@ -38,10 +31,10 @@ async function scan() {
   if (busy) { again = true; return; }
   busy = true;
   try {
-    const need = new Map();      // title -> the elements that show it
+    const need = new Map();
     for (const el of document.querySelectorAll(SEL)) {
       const text = el.textContent.trim(), st = state.get(el);
-      if (st && st.out === text) continue;                     // ours, or already looked at
+      if (st && st.out === text) continue;
       if (!wants(text)) { state.set(el, { src: text, out: text }); continue; }
       if (memo.has(text)) put(el, text, memo.get(text));
       else (need.get(text) || need.set(text, []).get(text)).push(el);

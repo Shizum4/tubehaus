@@ -1,11 +1,10 @@
-// App skeleton: router, shared state (my library), cards, popup menus, dialogs
 import { $, $$, el, esc, icon, api, lib, settings, local, toast, copy, fmtTime, fmtViews, ago, exactTime, thumb, normVideo, metaOf, pickThumb, dropCache, PUBLIC, siteName, KEEP, kept } from "./util.js";
 import { Player, audioName } from "./player.js";
 import { knownAvatar } from "./avatars.js";
 import { $t, $tMsg, fmtShort, LANG, LOCALE } from "./i18n.js";
 
 export const player = new Player();
-export const routes = [];        // [regex, handler]
+export const routes = [];
 export const state = {
   lib: { subs: {}, wl: [], likes: [], dislikes: [], playlists: {} },
   libReady: null,
@@ -13,7 +12,6 @@ export const state = {
   hidden: new Set(local.get("hidden", [])),
 };
 
-// ---------------------------------------------------------------- my library (stored on the server -> same on every device)
 export function loadLib({ strict = false } = {}) {
   const request = lib("lib").then((data) => {
     if (data) state.lib = data;
@@ -63,14 +61,12 @@ export async function setList(list, v, on, quiet) {
   } catch (e) { toast(e.message); }
 }
 
-// ---------------------------------------------------------------- current queue (this tab only)
 export const queue = {
   get() { try { return JSON.parse(sessionStorage.getItem("yt.queue") || "[]"); } catch { return []; } },
   set(a) { sessionStorage.setItem("yt.queue", JSON.stringify(a)); },
   add(v) { const q = this.get().filter((x) => x.id !== v.id); q.push(metaOf(v)); this.set(q); toast($t("현재 재생목록에 추가됨")); },
 };
 
-// ---------------------------------------------------------------- resume positions
 const posCache = new Map();
 export async function fillProgress(root) {
   const cards = $$("[data-vid]", root).filter((c) => !c.dataset.pos);
@@ -93,7 +89,6 @@ export async function fillProgress(root) {
 export function setPosCache(id, t, len) { posCache.set(id, [t, len]); }
 export function getPos(id) { return posCache.get(id); }
 
-// ---------------------------------------------------------------- cards
 function badge(v) {
   if (v.live) return `<span class="dur live">${$t("{0}실시간", icon("live"))}</span>`;
   if (v.upcoming) return `<span class="dur up">${$t("예정")}</span>`;
@@ -124,7 +119,6 @@ export function chAvatar(v) {
   return s;
 }
 
-// kind: grid | row (search results / history) | compact (related videos) | short
 export function card(v, kind = "grid", extra = "") {
   if (!v || !v.id || state.hidden.has(v.id) || v.short) return "";
   const href = `/watch?v=${v.id}${extra}`;
@@ -145,7 +139,6 @@ export function card(v, kind = "grid", extra = "") {
       ${v.desc ? `<div class="d">${esc(v.desc.slice(0, 160))}</div>` : ""}
       <div class="bd">${v.isNew ? `<i>${$t("새 동영상")}</i>` : ""}${v.is4k ? "<i>4K</i>" : ""}${v.cc ? `<i>${$t("자막")}</i>` : ""}</div></div>${more}</div>`;
   }
-  // compact
   return `<div class="card compact" data-vid="${esc(v.id)}">${th}<div class="tx"><a href="${href}" data-nav class="t" title="${esc(v.title)}">${esc(v.title)}</a>${by}<div class="s">${metaLine(v)}</div></div>${more}</div>`;
 }
 export function channelCard(c) {
@@ -164,7 +157,6 @@ export function playlistCard(p) {
     <div class="meta"><div class="tx"><a href="${href}" data-nav class="t">${esc(p.title)}</a><span class="by">${esc(p.author || "")}</span><a href="${href}" data-nav class="s">${$t("전체 재생목록 보기")}</a></div></div></div>`;
 }
 
-// keep video objects where the card menu can find them
 export const known = new Map();
 export function remember(list) {
   for (const v of list) if (v && v.id) known.set(v.id, v);
@@ -172,7 +164,6 @@ export function remember(list) {
 }
 export const norm = (list) => remember((list || []).filter((x) => x && !x.short && x.type !== "shortVideo" && (x.type === undefined || x.type === "video" || x.videoId)).map(normVideo));
 
-// ---------------------------------------------------------------- infinite scroll
 export function infinite(container, loadMore) {
   const sent = el(`<div class="sentinel"><div class="spinner"></div></div>`);
   container.after(sent);
@@ -190,7 +181,6 @@ export function infinite(container, loadMore) {
 }
 export const pageCleanup = [];
 
-// ---------------------------------------------------------------- popup menu (⋮)
 export function popup(anchor, html, onClick, { align = "right", point, pinnedTo } = {}) {
   closePopup();
   const p = $("#popup");
@@ -290,7 +280,6 @@ export function videoMenu(anchor, v, ctx = {}, point) {
   }, { point, pinnedTo: point ? (anchor.closest(".card") || anchor) : undefined });
 }
 
-// ---------------------------------------------------------------- dialogs
 export function dialog(html, { cls = "", onClose } = {}) {
   const m = $("#modal");
   m.innerHTML = `<div class="dlg ${cls}" role="dialog">${html}</div>`;
@@ -339,10 +328,8 @@ export async function downloadDialog(v) {
   const name = (info.title || v.id).replace(/[\/:*?"<>|]+/g, " ").slice(0, 120);
   const af = info.adaptiveFormats || [];
   const audAll = af.filter((f) => /^audio/.test(f.type));
-  // "stable volume" (drc) copies are left out, as the player does
   const aud = audAll.filter((f) => !atrack(f).drc).length ? audAll.filter((f) => !atrack(f).drc) : audAll;
   const best = (list) => list.sort((a, b) => b.bitrate - a.bitrate)[0];
-  // the audio tracks (original, dubs, audio description): one per language and role, the original first
   const tracks = [];
   for (const f of aud) { const t = atrack(f); if (!tracks.some((x) => x.id === t.id)) tracks.push(t); }
   for (const t of tracks) t.label = (t.lang ? audioName({ lang: t.lang, orig: t.orig, desc: t.kind === "descriptive" }) : t.name || $t("오디오")) + (t.kind === "dubbed-auto" ? ` (${$t("자동 더빙")})` : "");
@@ -364,7 +351,6 @@ export async function downloadDialog(v) {
     const mine = aud.filter((f) => !tr || atrack(f).id === tr.id);
     const m4a = best(mine.filter((f) => /mp4/.test(f.type)));
     const opus = best(mine.filter((f) => /webm/.test(f.type)));
-    // one per quality: H.264 (MP4) plays everywhere -> else AV1 (MP4) -> else VP9 (WebM)
     hd = [];
     for (const h of heights) {
       const at = vids.filter((f) => (parseInt(f.qualityLabel || f.resolution) || 0) === h);
@@ -380,7 +366,6 @@ export async function downloadDialog(v) {
     direct = [];
     if (m4a) direct.push({ itag: m4a.itag, label: `${$t("음악만 · M4A {0}kbps", Math.round(m4a.bitrate / 1000))}`, ext: "m4a", size: m4a.clen });
     if (opus) direct.push({ itag: opus.itag, label: `${$t("음악만 · Opus {0}kbps", Math.round(opus.bitrate / 1000))}`, ext: "webm", size: opus.clen });
-    // the original sound comes straight from YouTube; another track has to be picked out by the server
     opts.innerHTML =
       (hd.length ? `<div class="dlsec">${$t("동영상 (소리 포함)")}</div>` + hd.map((o, i) =>
         `<button class="dlopt" data-i="${i}">${icon("download")}<span><b>${esc(o.label)}</b> <small>${esc(o.sub)}</small></span><em>${mb(o.size)}</em></button>`).join("") : "") +
@@ -409,8 +394,6 @@ export async function downloadDialog(v) {
   box.querySelector(".dl-at")?.addEventListener("change", (e) => { tr = tracks[+e.target.value]; draw(); });
   draw();
 }
-// an audio stream's track, as the server reads it (_atrack): from audioTrack, else from the address's xtags
-// (acont=dubbed:lang=ko, drc=1 = stable volume)
 function atrack(f) {
   const x = {};
   try { for (const p of (new URL(f.url, location.href).searchParams.get("xtags") || "").split(":")) { const i = p.indexOf("="); if (i > 0) x[p.slice(0, i)] = p.slice(i + 1); } } catch { }
@@ -419,7 +402,6 @@ function atrack(f) {
   const kind = x.acont || (t.isDefault ? "original" : Object.keys(t).length ? "dubbed" : "");
   return { id: t.id || (lang ? `${lang}.${kind}` : ""), lang, kind, orig: kind === "original" || !!t.isDefault || !lang, drc: x.drc === "1", name: t.displayName || "" };
 }
-// follow the server job and download the file when it is done (keeps going if the dialog is closed)
 function watchDl(job, box, keep) {
   const prog = box.querySelector(".dlprog");
   prog.hidden = false;
@@ -459,7 +441,6 @@ export function keysDialog() {
   dialog(`<div class="dh"><b>${$t("단축키")}</b><button data-close>${icon("close")}</button></div><table class="keys">${k.map(([a, b]) => `<tr><td><kbd>${esc(a)}</kbd></td><td>${esc(b)}</td></tr>`).join("")}</table>`);
 }
 
-// ---------------------------------------------------------------- side menu
 export function renderGuideSubs() {
   const box = $("#guide .g-subs");
   if (!box) return;
@@ -473,7 +454,6 @@ export function renderGuideSubs() {
   if (m) m.onclick = () => { if (box.dataset.all) delete box.dataset.all; else box.dataset.all = "1"; renderGuideSubs(); };
 }
 
-// ---------------------------------------------------------------- router
 let renderSeq = 0;
 export function navigate(url, { replace = false, connect = false } = {}) {
   const u = new URL(url, location.origin);
@@ -510,8 +490,8 @@ export async function render() {
     if (previousRoute !== state.route) dispatchEvent(new CustomEvent("routechange", { detail: previousRoute }));
     $$("#guide .gi, #mguide a, #bnav a").forEach((a) => a.classList.toggle("act", a.dataset.r === state.route));
     page.innerHTML = "";
-    document.title = siteName();            // a page with a name of its own (a video, music) sets it again
-    page.classList.remove("enter");         // restart the "rise in" of the new page (app.css: Motion)
+    document.title = siteName();
+    page.classList.remove("enter");
     void page.offsetWidth;
     page.classList.add("enter");
     const restoring = _restore;
@@ -529,16 +509,10 @@ export async function render() {
   document.title = siteName();
   page.innerHTML = `<div class="empty">${icon("info")}<p>${$t("페이지를 찾을 수 없어요")}</p><a class="pill" href="/" data-nav>${$t("홈으로")}</a></div>`;
 }
-// restore the old scroll position only when going back
 let _restore = false;
 export const markRestore = () => (_restore = true);
 
-// ---------------------------------------------------------------- prefetch / moving thumbnails
-// When a finger touches a card or the mouse rests on it, fetch the video info early -> it opens instantly.
-// Hovering flips through storyboard frames (like YouTube's moving previews).
 export const videoInfo = (id) => api(`/api/v1/videos/${id}`, { ttl: 300000 });
-// the streams and the title without the related videos (the server doesn't wait for YouTube's watch page):
-// the player starts on this while the full answer is still coming
 export const videoInfoFast = (id) => api(`/api/v1/videos/${id}?fast=1`, { ttl: 60000 });
 const prefetched = new Set();
 export function prefetch(id) {
@@ -625,8 +599,6 @@ export function initCardHover() {
     const c = e.target.closest("[data-vid]");
     if (c) prefetch(c.dataset.vid);
   }, { passive: true });
-  // the video is asked for when the mouse rests on its card a moment (anywhere on it, not only the picture),
-  // and at the latest when the button goes down: a click comes about 100 ms after that
   let restT = 0, restOn = null;
   document.addEventListener("pointerover", (e) => {
     if (e.pointerType !== "mouse") return;

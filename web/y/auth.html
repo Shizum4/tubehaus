@@ -5,8 +5,6 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
 <title>Hikari</title>
-<!-- Sign-up / sign-in page of a public instance started with HT_ACCOUNTS=1.
-     The reverse proxy sends anyone without a session here (see deploy/Caddyfile.public). -->
 <style>
   :root { --bg: #f9f9f9; --card: #fff; --fg: #0f0f0f; --fg2: #606060; --line: #e5e5e5; --red: #ff0033; --blue: #065fd4; }
   @media (prefers-color-scheme: dark) { :root { --bg: #0f0f0f; --card: #212121; --fg: #f1f1f1; --fg2: #aaa; --line: #3f3f3f; --blue: #3ea6ff; } }
@@ -27,7 +25,6 @@
   .err { color: #d93025; font-size: 14px; min-height: 20px; margin-top: 12px; }
   .switch { margin-top: 18px; text-align: center; font-size: 14px; color: var(--fg2); }
   .switch a { color: var(--blue); text-decoration: none; font-weight: 500; }
-  /* language: asked first on a first visit, a small selector afterwards */
   .langs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
   .langs .lang { margin: 0; height: 44px; border: 1px solid var(--line); border-radius: 10px; background: transparent; color: var(--fg); font-weight: 400; }
   .langs .lang:hover, .langs .lang:focus { border-color: var(--blue); outline: 0; }
@@ -69,10 +66,9 @@
   </section>
 </main>
 <script type="module">
-  import { $t, $tMsg, LANG, LANGS, FIRST_VISIT, langLabel, ready } from "/y/i18n.js";   // absolute: this page is served at /signup and /login
+  import { $t, $tMsg, LANG, LANGS, FIRST_VISIT, langLabel, ready } from "/y/i18n.js";
   ready.then(() => {
   const $ = (id) => document.getElementById(id);
-  // the language comes first, like in the app: saved in the same settings, so the app follows it
   const setLang = (c) => {
     let s = {};
     try { s = JSON.parse(localStorage.getItem("yt.settings") || "{}") || {}; } catch { }
@@ -97,7 +93,6 @@
     $("langs").querySelector(".on")?.focus();
   }
   const signup = !location.pathname.startsWith("/login");
-  // where to go afterwards: only a path on this site (parsed, so "/\\evil.com" and friends can't leave it)
   const back = (() => {
     try {
       const u = new URL(new URLSearchParams(location.search).get("r") || "/", location.origin);
@@ -134,10 +129,8 @@
       $("go").disabled = false;
     }
   };
-  // single sign-on (HT_OIDC_*): a button to the provider; with passwords off it's the only way in
   if (new URLSearchParams(location.search).get("sso") === "fail") $("err").textContent = $t("SSO 로그인이 되지 않았어요. 다시 해 보세요");
   fetch("/api/p/auth/me", { credentials: "same-origin" }).then((r) => r.json()).then((d) => {
-    // HT_GUESTS: an account is optional here, so say so and offer the way back
     if (d.guests) {
       $("sub").textContent = $t("계정이 있으면 구독과 기록이 서버에 저장돼서 어느 기기에서나 이어져요. 이메일 같은 개인정보는 받지 않아요.");
       const g = document.createElement("p");

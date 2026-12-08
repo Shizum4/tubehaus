@@ -1,8 +1,5 @@
 name: Packaging
 
-# The package manager files (Homebrew cask, Scoop bucket, AUR PKGBUILD, winget manifests) are
-# written by scripts/packaging.mjs after each app release. This installs each one the way a
-# person would, on a clean machine, so a wrong checksum or path is caught here and not by them.
 on:
   push:
     branches: [main]

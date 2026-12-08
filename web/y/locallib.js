@@ -1,10 +1,5 @@
-// The library (subscriptions, history, resume points, playlists) kept in this browser.
-// Used on public instances (HT_PUBLIC_MODE=1), where the server keeps nothing about its
-// visitors. Same paths and answers as the server's /api/p/yt/* so the rest of the app
-// doesn't need to know which one it talks to.
 const KEY = "yt.library";
 const VID = /^[\w-]{11}$/, UCID = /^UC[\w-]{22}$/, PLID = /^HP[0-9a-f]{16}$/;
-// only our own playlist IDs ever index the playlists object (no "__proto__" and friends)
 const plOf = (d, id) => (PLID.test(String(id)) && Object.hasOwn(d.playlists, id) ? d.playlists[id] : null);
 const now = () => Math.floor(Date.now() / 1000);
 
@@ -17,13 +12,11 @@ function load() {
 function save(d) {
   try { localStorage.setItem(KEY, JSON.stringify(d)); }
   catch {
-    // storage full: drop the oldest half of the history and try once more
     d.hist = d.hist.slice(0, Math.floor(d.hist.length / 2));
     try { localStorage.setItem(KEY, JSON.stringify(d)); } catch { }
   }
 }
 
-// same rules as the server's _yt_meta
 export function meta(v) {
   v = v || {};
   const out = { id: String(v.id || "").slice(0, 11) };
@@ -112,13 +105,12 @@ export function libPost(path, b) {
     if (b.all) { d.hist = []; d.pos = {}; }
     else { d.hist = d.hist.filter((x) => x.id !== String(b.id || "")); delete d.pos[String(b.id || "")]; }
   } else if (path === "shorts/sig" || path === "shorts/reset") {
-    return res;                       // no learning on public instances
+    return res;
   } else fail(404, "not found");
   save(d);
   return res;
 }
 
-// an import parsed by the server (dry run), merged here like the server would
 export function libMerge(p) {
   const d = load(), t = now();
   const n = { format: p.format, subs: 0, hist: 0, playlists: 0 };

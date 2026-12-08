@@ -1,6 +1,3 @@
-// Music: the apps' Music tab on the web. Albums and artists from YouTube Music, songs from YouTube,
-// lyrics from LRCLIB, all through this server (/api/p/yt/music/*). Sound only: an <audio> element with
-// Shaka leaving the video streams out, so a song plays like in a music app and keeps going on a locked phone.
 import { $, $$, esc, icon, api, local, toast, thumb, fmtTime, el, IPHONE, siteName, modeReady, settings } from "./util.js";
 import { player, navigate, popup, mi, videoInfoFast } from "./core.js";
 import { sound } from "./sound.js";
@@ -8,20 +5,15 @@ import { loadShaka } from "./player.js";
 import { $t, LANG, REGION } from "./i18n.js";
 import { topicShelves } from "./pages.js";
 
-// ---------------------------------------------------------------- server
 const M = "/api/p/yt/music/";
 const get = (what, p = {}, ttl = 600000) => api(`${M}${what}?${new URLSearchParams({ ...p, hl: LANG, region: REGION })}`, { ttl });
 const img = (u) => `${M}img?u=${encodeURIComponent(u)}`;
-// a song's picture: the album cover when YouTube Music gave one, else the video's thumbnail (cropped square by CSS)
 const cover = (s) => (s.art ? img(s.art) : thumb(s.id, "mqdefault"));
 const bigCover = (s) => (s.art ? img(s.art) : thumb(s.id, "maxresdefault"));
 const imgTag = (s, big = false) => `<img loading="lazy" alt="" src="${esc(big ? bigCover(s) : cover(s))}"${!s.art && big
   ? ` onerror="this.onerror=null;this.src='${thumb(s.id, "hqdefault")}'" onload="if(this.naturalWidth<=120)this.src='${thumb(s.id, "hqdefault")}'"` : ""}>`;
 const slim = (s) => ({ id: s.id, title: s.title || "", artist: s.artist || "", artistId: s.artistId || "", len: s.len || 0, art: s.art || "", album: s.album || "", albumId: s.albumId || "" });
 
-// ---------------------------------------------------------------- what this browser remembers (only here)
-// kept in this browser, and on the server too when it keeps a library (not a public instance), so the
-// apps and other browsers share it: each change goes up, the server's lists come down when Music opens
 const MLISTS = ["recent", "likes", "opened", "searches"];
 const mstate = (body) => modeReady.then((pub) => pub ? null : api("/api/p/yt/mstate", body ? { method: "POST", body, quiet: true } : { quiet: true })).catch(() => null);
 const store = {
@@ -31,7 +23,6 @@ const store = {
   drop(k, id) { store.set(k, store.get(k).filter((x) => x.id !== id)); mstate({ k, drop: id }); },
 };
 let mSynced = false;
-// the server's lists replace these; the first time, what only this browser had goes up first
 async function pullMusic() {
   if (!mSynced) {
     mSynced = true;
@@ -52,14 +43,12 @@ function toggleLike(s) {
   paint();
 }
 
-// ---------------------------------------------------------------- the player
 const audio = new Audio();
 audio.preload = "auto";
 const MP = { queue: [], i: -1, orig: null, shuffle: false, repeat: local.get("music.repeat", "off"), sp: null, from: "",
   radioFor: "", lyrics: null, lyricsFor: "", tab: local.get("music.tab", "queue"), open: false };
 const cur = () => MP.queue[MP.i];
 let seq = 0;
-// the sound: this song's loudness, the effects, and a level for fading (between songs, the sleep timer)
 const snd = sound(audio, "music");
 const FX = { speed: +local.get("music.speed", 1) || 1, pitch: local.get("music.pitch", true) !== false, fade: +local.get("music.fade", 0) || 0,
   sleepAt: 0, sleepEnd: false, inFrom: 0, inNext: false };
@@ -69,13 +58,11 @@ function rate() {
 }
 rate();
 const SLEEP_FADE = 10000;
-// ten times a second while playing: how loud, from the fades
 function fadeTick() {
   const now = Date.now(), d = audio.duration || cur()?.len || 0, t = audio.currentTime;
   let v = 1;
   const fs_ = FX.fade || (FX.sleepEnd ? 6 : 0);
   if (FX.fade && FX.inFrom) v = Math.min(v, (now - FX.inFrom) / (FX.fade * 1000));
-  // the end of a song, unless it plays again right away
   if (fs_ && d > fs_ * 3 && MP.repeat !== "one" && (FX.sleepEnd || MP.i + 1 < MP.queue.length || MP.repeat === "all")) v = Math.min(v, (d - t) / FX.speed / fs_);
   if (FX.sleepAt) {
     const left = FX.sleepAt - now;
@@ -110,7 +97,6 @@ const musicFx = {
   sleepLeft: () => (FX.sleepEnd ? -1 : FX.sleepAt ? FX.sleepAt - Date.now() : null),
 };
 async function openSound() { (await import("./soundui.js")).soundDialog(musicFx); }
-// an iPad says it is a Mac; its touch screen gives it away
 const APPLE_TOUCH = IPHONE || /iPad/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 
 async function engine() {
@@ -125,11 +111,9 @@ async function engine() {
       retryParameters: { maxAttempts: 8, baseDelay: 300, backoffFactor: 1.5, timeout: 30000, stallTimeout: 10000, connectionTimeout: 10000 } },
     abr: { enabled: false, defaultBandwidthEstimate: 1e9 },
   });
-  // a stream that breaks while playing: the plain file from where it stopped
   sp.addEventListener("error", (e) => { const s = cur(); if (e.detail?.severity === 2 && s && MP.loaded === s.id && MP.direct !== s.id) direct(s, audio.currentTime); });
   return (MP.sp = sp);
 }
-// the plain way: the m4a sound track as a file (iPhone without MSE, or when the manifest fails)
 async function direct(s, at = 0) {
   if (!s || MP.direct === s.id) { if (s) failed(s); return; }
   MP.direct = s.id;
@@ -144,16 +128,12 @@ function failed(s) {
   if (MP.i + 1 < MP.queue.length) setTimeout(() => { if (cur() === s) start(MP.i + 1); }, 1200);
 }
 
-// Shaka lets go of the <audio> element (it would keep its own MediaSource on it)
 async function dropEngine() {
   const sp = MP.sp;
   MP.sp = null;
   MP.loaded = "";
   if (sp) try { await sp.destroy(); } catch { }
 }
-// ---------------------------------------------------------------- a music video -> the song's own recording
-// Lyrics are timed for the song; a music video adds an intro, a scene, an ending, so they would run early.
-// Like YouTube Music, a music video plays as the song (its album track), found once and kept here.
 const VIDEOISH = /\b(M\/?V|music video|official (video|audio)|lyrics?( video)?|visuali[sz]er|audio)\b|뮤직비디오|뮤비|[‘’'"“”\[\]|]/i;
 const songOfs = () => { const o = local.get("music.songof", {}); return o && typeof o === "object" ? o : {}; };
 const asked = new Map();
@@ -171,12 +151,11 @@ function songOf(s) {
         if (ks.length > 600) for (const k of ks.slice(0, ks.length - 600)) delete o[k];
         local.set("music.songof", o);
         return r;
-      }, () => null));        // not now (YouTube didn't answer): the video, and ask again next time
+      }, () => null));
   }
   return asked.get(s.id);
 }
 const within = (p, ms) => Promise.race([p, new Promise((ok) => setTimeout(() => ok(null), ms))]);
-// the same sound already (a few seconds of rounding): keep what was chosen
 const swapTo = (s, r) => r && r.id !== s.id && !(s.len && r.len && Math.abs(s.len - r.len) <= 2);
 
 async function start(i, { at = 0 } = {}) {
@@ -203,17 +182,13 @@ async function start(i, { at = 0 } = {}) {
     paint();
     paintQueue();
   }
-  // the next one, while this one plays
   setTimeout(() => songOf(MP.queue[MP.i + 1]), 3000);
   store.push("recent", slim(s), 80);
   if (MP.tab === "lyrics" && MP.open) loadLyrics();
-  // how loud YouTube says it is (the server has it from the same answer as the streams)
   if (settings.soundNorm !== false) {
     const id = s.id;
     videoInfoFast(id).then((d) => { if (cur()?.id === id && d && !d.error) snd.level(d.loudnessDb); }, () => { });
   }
-  // iPhone and iPad: the plain file. Their MediaSource stops taking pieces when the screen is off or the app is
-  // in the background, and then the song never ends: no next song, and the time runs on past its length in silence
   const plain = APPLE_TOUCH || !(window.MediaSource || window.ManagedMediaSource);
   if (plain) { MP.direct = ""; return direct(s, at); }
   try {
@@ -227,7 +202,6 @@ async function start(i, { at = 0 } = {}) {
     if (my !== seq || e?.code === 7000) return;
     direct(s, at);
   }
-  // near the end of the list: carry on with songs like the last one (as music apps do)
   if (MP.repeat === "off" && MP.i >= MP.queue.length - 2) extend();
 }
 async function extend() {
@@ -276,7 +250,6 @@ function setRepeat() {
   toast({ off: $t("반복 안 함"), all: $t("전체 반복"), one: $t("한 곡 반복") }[MP.repeat]);
   paint();
 }
-/** play these songs from song i (shuffled, or followed by a radio when the list runs out) */
 export function playList(songs, i = 0, { shuffle = false, from = "" } = {}) {
   songs = (songs || []).filter((s) => s && s.id);
   if (!songs.length) return;
@@ -289,7 +262,6 @@ export function playList(songs, i = 0, { shuffle = false, from = "" } = {}) {
   if (shuffle) setShuffle(true);
   start(MP.i);
 }
-/** a song and then the songs like it */
 export async function playRadio(s, from = "") {
   playList([s], 0, { from: from || $t("{0} 라디오", s.title) });
   MP.radioFor = "";
@@ -327,10 +299,8 @@ function stop() {
   if (navigator.mediaSession) navigator.mediaSession.metadata = null;
 }
 
-// a video starting stops the music, and the other way round (start() pauses the video)
 if (player.video) player.video.addEventListener("play", () => { if (!audio.paused) audio.pause(); });
 
-// lock screen / headphone buttons
 function session() {
   const ms = navigator.mediaSession, s = cur();
   if (!ms || !s || typeof MediaMetadata === "undefined") return;
@@ -349,7 +319,6 @@ if (navigator.mediaSession) {
   on("seekforward", (d) => { audio.currentTime = Math.min(audio.duration || 0, audio.currentTime + (d.seekOffset || 10)); });
 }
 
-// ---------------------------------------------------------------- the bar at the bottom and the full screen
 const eq = `<span class="m-eq" aria-hidden="true"><i></i><i></i><i></i></span>`;
 function show() {
   if (!$("#mbar")) build();
@@ -385,7 +354,6 @@ function build() {
     else if (a === "lyrics" || a === "queue") openFull(a);
     else if (a === "close") stop();
   });
-  // tap / drag on the thin line seeks
   const pr = $(".mb-prog", bar);
   pr.addEventListener("click", (e) => { const r = pr.getBoundingClientRect(); if (audio.duration) audio.currentTime = ((e.clientX - r.left) / r.width) * audio.duration; });
 
@@ -450,10 +418,8 @@ function build() {
   const range = $(".mf-seek input", full);
   range.addEventListener("input", () => { MP.seeking = true; $(".mf-times span", full).textContent = fmtTime((range.value / 1000) * (audio.duration || 0)); paintRange(); });
   range.addEventListener("change", () => { if (audio.duration) audio.currentTime = (range.value / 1000) * audio.duration; MP.seeking = false; });
-  // reading the lyrics by hand: stop following the song for a moment
   const lyr = $(".mf-lyrics", full);
   for (const ev of ["wheel", "touchmove"]) lyr.addEventListener(ev, () => { MP.handScroll = Date.now(); }, { passive: true });
-  // swipe the cover down to close (phones)
   let y0 = null;
   $(".mf-top", full).addEventListener("touchstart", (e) => { y0 = e.touches[0].clientY; }, { passive: true });
   full.addEventListener("touchend", (e) => { if (y0 != null && e.changedTouches[0].clientY - y0 > 90) closeFull(); y0 = null; }, { passive: true });
@@ -466,7 +432,6 @@ function openFull(tab) {
   f.removeAttribute("hidden");
   requestAnimationFrame(() => f.classList.add("in"));
   document.documentElement.classList.add("mfull-open");
-  // phones: the lyrics or the list take the cover's place only when asked for
   f.classList.toggle("panel", !!tab);
   setTab(tab || MP.tab);
   paint();
@@ -481,13 +446,11 @@ function hideFull() {
   setTimeout(() => { if (!MP.open) f.setAttribute("hidden", ""); }, 260);
   return true;
 }
-/** close the full screen, then (after its history entry is gone) do `then`, e.g. open a page */
 function closeFull(then) {
   const was = hideFull();
   if (was && history.state?.mfull) { MP.after = typeof then === "function" ? then : null; MP.backing = true; history.back(); }
   else if (typeof then === "function") then();
 }
-// the back button (and a phone's back gesture) closes the full screen first; the capture phase runs before the router's
 addEventListener("popstate", (e) => {
   if (MP.backing) {
     MP.backing = false;
@@ -510,7 +473,6 @@ function setTab(t, tapped = false) {
   local.set("music.tab", MP.tab);
   const f = $("#mfull");
   if (!f) return;
-  // phones: tapping a tab opens its panel over the cover; tapping the open one again closes it
   if (tapped) f.classList.toggle("panel", !(was === MP.tab && f.classList.contains("panel")));
   $$(".mf-tabs [data-tab]", f).forEach((b) => { b.classList.toggle("on", b.dataset.tab === MP.tab); b.setAttribute("aria-selected", b.dataset.tab === MP.tab); });
   $(".mf-queue", f).hidden = MP.tab !== "queue";
@@ -556,7 +518,6 @@ function paint() {
     f.classList.toggle("playing", playing);
     if (MP.open) paintQueue();
   }
-  // the lists on the page: which song is playing
   $$(".m-row[data-id]").forEach((r) => {
     const on = r.dataset.id === s.id && (!r.closest(".mf-queue") || +r.dataset.k === MP.i);
     r.classList.toggle("on", on);
@@ -578,11 +539,9 @@ function paintQueue(force = false) {
     + up.map((s, k) => (k === firstAuto ? `<div class="mq-h mq-auto">${icon("radio")}${$t("비슷한 곡 자동 재생")}</div>` : "") + row(s, MP.i + 1 + k, { queue: true })).join("");
 }
 
-// progress
 let lastPos = 0;
 audio.addEventListener("timeupdate", () => {
   const d = audio.duration || cur()?.len || 0, t = audio.currentTime;
-  // past the song's own length and still going (a stream that never says it ended): the next song, once
   const len = cur()?.len || 0;
   if (len > 0 && t > len + 8 && MP.overran !== cur()?.id + MP.i) { MP.overran = cur()?.id + MP.i; next(true); return; }
   const bar = $("#mbar");
@@ -616,7 +575,6 @@ audio.addEventListener("playing", () => $("#mbar")?.classList.remove("wait"));
 audio.addEventListener("ended", () => next(true));
 audio.addEventListener("error", () => { const s = cur(); if (s && MP.direct === s.id) failed(s); });
 
-// ---------------------------------------------------------------- lyrics (LRCLIB, asked only when opened)
 async function loadLyrics() {
   const s = cur();
   const box = $("#mfull .mf-lyrics");
@@ -647,7 +605,6 @@ async function loadLyrics() {
     box.addEventListener("retry", loadLyrics, { once: true });
   }
 }
-// the listener's nudge for a song's lyrics (ms; more = later), kept in this browser for the next time
 const lyOffs = () => { const o = local.get("music.lyoff", {}); return o && typeof o === "object" ? o : {}; };
 function lyOff() { const s = cur(); return (s && lyOffs()[s.id]) || 0; }
 function setLyOff(v, done) {
@@ -673,8 +630,6 @@ function paintLySync() {
   $(".mf-lyrics", $("#mfull"))?.classList.toggle("ly-tapping", !!MP.lySync);
   $(".ly-sync-tap", bar).textContent = MP.lySync ? $t("지금 부르는 줄을 눌러 주세요") : $t("지금 부르는 줄 누르기");
 }
-// the line being sung fills from left to right (a wrapped line row after row), as far as the song is
-// between its start and the next line's; one animation frame at a time while it plays
 let lyRaf = 0;
 function lyFill() {
   if (lyRaf) return;
@@ -707,13 +662,11 @@ function followLyrics(t, jump = false) {
   const p = ps[k];
   lyFill();
   if (p && Date.now() - (MP.handScroll || 0) > 3500) {
-    // the line being sung in the middle of the box
     const at = box.scrollTop + p.getBoundingClientRect().top - box.getBoundingClientRect().top;
     box.scrollTo({ top: at - (box.clientHeight - p.offsetHeight) / 2, behavior: jump ? "auto" : "smooth" });
   }
 }
 
-// ---------------------------------------------------------------- song rows, cards, menus
 const LISTS = new Map();
 let listKey = 0;
 function reg(songs, mode) { LISTS.set(++listKey, { songs, mode }); if (LISTS.size > 80) LISTS.delete(LISTS.keys().next().value); return listKey; }
@@ -725,7 +678,6 @@ function row(s, k, { num = false, album = true, queue = false } = {}) {
     ${s.len ? `<span class="m-len">${fmtTime(s.len)}</span>` : ""}
     <button class="ib m-more" data-mmore aria-label="${$t("작업 메뉴")}">${icon("more")}</button></div>`;
 }
-/** a list of songs: "list" plays them from the one clicked, "radio" plays the one clicked and songs like it */
 function songList(songs, { mode = "list", cls = "", num = false, album = true, limit = 0 } = {}) {
   const k = reg(songs, mode);
   const rows = songs.map((s, i) => row(s, i, { num, album }).replace(/^<div class="m-row/, limit && i >= limit ? '<div hidden class="m-row' : '<div class="m-row')).join("");
@@ -785,7 +737,6 @@ function songMenu(anchor, s, { playing = false } = {}) {
   });
 }
 
-// clicks anywhere in the music pages (capture: before the router turns a card into a page change)
 document.addEventListener("click", (e) => {
   const t = e.target;
   const more = t.closest("[data-mmore]");
@@ -825,7 +776,6 @@ document.addEventListener("keydown", (e) => {
   if ((e.key === "Enter" || e.key === " ") && e.target.matches?.(".m-row")) { e.preventDefault(); e.target.click(); }
 });
 
-// ---------------------------------------------------------------- pages
 const searchBox = (q = "") => `<form class="m-search" role="search">${icon("search")}
   <input name="q" type="search" enterkeyhint="search" autocomplete="off" placeholder="${$t("노래, 앨범, 아티스트 검색")}" value="${esc(q)}" aria-label="${$t("음악 검색")}">
   ${q ? `<a class="ib m-sclear" href="/feed/music" data-nav aria-label="${$t("지우기")}">${icon("close")}</a>` : ""}</form>`;
@@ -849,12 +799,10 @@ function bindPlayAll(page, lists) {
     if (L) playList(L.songs, 0, { shuffle: how === "shuffle", from: L.from });
   });
 }
-// the page re-marks the playing song when it is drawn
 const marked = (page) => { paint(); return page; };
 
 export async function musicHome(page, m, alive) {
   document.title = $t("음악") + " - " + siteName();
-  // the other devices' songs: drawn again once they arrive
   pullMusic().then((changed) => { if (changed && (!alive || alive()) && page.isConnected) musicHome(page, m, alive); });
   const recent = store.get("recent"), likes = store.get("likes"), opened = store.get("opened"), searches = store.get("searches");
   const hour = new Date().getHours();
@@ -886,7 +834,6 @@ export async function musicHome(page, m, alive) {
   }
   rest.innerHTML = html;
   marked(page);
-  // quick picks: the songs like the one heard last
   if (recent.length) {
     const base = recent[0];
     const qb = $(".m-quickbox", page);
@@ -902,7 +849,6 @@ export async function musicHome(page, m, alive) {
       } else qb.innerHTML = "";
     } catch { qb.innerHTML = ""; }
   }
-  // YouTube's own music shelves (videos), below
   if (!alive()) return;
   const yb = $(".m-ytbox", page);
   const ok = await topicShelves(yb, "music", alive);

@@ -1,7 +1,4 @@
 @font-face { font-family: "Roboto"; src: url("font/Roboto.ttf") format("truetype"); font-weight: 100 900; font-display: swap; }
-/* TubeHaus - the layout follows the classic YouTube look of varun-jasti/Youtube-UI-UX (MIT):
-   white header + 72px icon rail + light grey background + 4-column grid + square-cornered thumbnails.
-   The player progress bar and volume slider follow pncsoares/youtube-video-player-clone (MIT). */
 :root {
   --bg: #f9f9f9; --bg2: #fff; --fg: #030303; --fg2: #606060; --fg3: #909090;
   --line: #e5e5e5; --hover: #ebebeb; --chip: #f2f2f2; --chip-h: #e5e5e5; --chip-on: #030303; --chip-on-fg: #fff;
@@ -35,7 +32,6 @@ img { display: block; }
 .ib:active { background: var(--hover); }
 .sub { color: var(--fg2); }
 
-/* ------------------------------------------------ header */
 #mast { position: fixed; z-index: 300; top: 0; left: 0; right: 0; height: var(--mast); display: flex; align-items: center; justify-content: space-between;
   background: var(--bg2); border-bottom: 1px solid var(--line); padding: var(--sat) max(16px, env(safe-area-inset-right, 0px)) 0 max(16px, env(safe-area-inset-left, 0px)); gap: 8px; }
 .m-start { display: flex; align-items: center; gap: 16px; flex: none; }
@@ -68,12 +64,10 @@ img { display: block; }
 #msearch { display: none; }
 .badge { position: absolute; top: 4px; right: 2px; background: #cc0000; color: #fff; font-size: 11px; padding: 1px 5px; border-radius: 10px; border: 2px solid var(--bg2); line-height: 14px; }
 .acct span { width: 32px; height: 32px; border-radius: 50%; background: #3949ab; color: #fff; display: flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 500; }
-/* header button tooltips */
 [aria-label]:is(#voice, #bell, #acct, .sbtn, #guideBtn):hover::after { content: attr(aria-label); position: absolute; top: 48px; left: 50%; transform: translateX(-50%);
   background: #616161; color: #fff; font-size: 12px; padding: 6px 8px; border-radius: 2px; white-space: nowrap; pointer-events: none; z-index: 20; }
 .sbtn { position: relative; }
 
-/* ------------------------------------------------ side menu */
 #mguide { position: fixed; z-index: 200; left: 0; top: var(--mast); bottom: 0; width: var(--mg); background: var(--bg2); padding-top: 4px; }
 #mguide a { height: 74px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; font-size: 10px; }
 #mguide a:hover { background: var(--hover); }
@@ -83,10 +77,8 @@ img { display: block; }
 body.guide-open #guide { transform: none; }
 #scrim { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 390; background: rgba(0,0,0,.5); opacity: 0; pointer-events: none; transition: opacity .2s; }
 body.guide-open #scrim { opacity: 1; pointer-events: auto; }
-/* Settings: no Music tab, no logo */
 html.no-music .gi[data-r="music"], html.no-music #mguide a[data-r="music"], html.no-music #bnav a[data-r="music"] { display: none !important; }
 html.no-logo .logo { display: none !important; }
-/* back and forward: only where the browser's own aren't there (installed as an app) */
 .g-nav { display: none; padding: 0 12px 4px; gap: 4px; }
 .installed .g-nav { display: flex; }
 .tv .g-nav { display: none; }
@@ -110,7 +102,6 @@ html.no-logo .logo { display: none !important; }
 .av.xxs { width: 16px; height: 16px; } .av.xs { width: 24px; height: 24px; } .av.sm { width: 24px; height: 24px; }
 .av.md { width: 40px; height: 40px; } .av.xl { width: 136px; height: 136px; } .av.xxl { width: 80px; height: 80px; }
 
-/* ------------------------------------------------ content */
 #page { padding: 24px 24px 80px; max-width: 2200px; margin: 0 auto; }
 .loading, .sentinel { display: flex; justify-content: center; padding: 32px; }
 .spinner { width: 32px; height: 32px; border-radius: 50%; border: 3px solid var(--line); border-top-color: var(--fg2); animation: spin 1s linear infinite; margin: auto; }
@@ -127,7 +118,6 @@ html.no-logo .logo { display: none !important; }
 .pill.white { background: var(--fg); color: var(--bg2); }
 .pill.round { width: 36px; padding: 0; justify-content: center; }
 
-/* chips */
 .chips { display: flex; gap: 12px; overflow-x: auto; scrollbar-width: none; margin: -24px -24px 24px; padding: 12px 24px; background: var(--bg2);
   border-bottom: 1px solid var(--line); position: sticky; top: var(--mast); z-index: 50; }
 .chips::-webkit-scrollbar { display: none; }
@@ -137,7 +127,6 @@ html.no-logo .logo { display: none !important; }
 .chip:active { transform: scale(.96); }
 .chip.on { background: var(--chip-on); color: var(--chip-on-fg); border-color: transparent; }
 
-/* ------------------------------------------------ cards */
 .vgrid { display: grid; grid-template-columns: repeat(4, 1fr); column-gap: 16px; row-gap: 40px; }
 @media (max-width: 1000px) { .vgrid { grid-template-columns: repeat(3, 1fr); } }
 @media (max-width: 750px) { .vgrid { grid-template-columns: repeat(2, 1fr); } }
@@ -189,17 +178,14 @@ html.no-logo .logo { display: none !important; }
 .card.pl .th.stack::before { content: ""; position: absolute; top: -4px; right: 8px; bottom: auto; left: 8px; height: 4px; background: var(--fg3); }
 .card.pl .th .dur { left: auto; right: 4px; }
 .card.pl .s { color: var(--fg2); margin-top: 4px; }
-/* a playlist has no channel picture: its title starts under the thumbnail's edge, as on YouTube */
 .card.grid.pl .meta { grid-template-columns: 1fr 24px; }
 .card.grid.pl .meta .tx { grid-column: 1; }
 .card.short .th { aspect-ratio: 9/16; border-radius: 8px; background: var(--chip); }
-/* the fallback hqdefault is 4:3 with the picture in its middle 3/4: zoom past the bars */
 .card.short .th img.lb { transform: scale(1.34); }
 @media (hover: hover) { .card.short:hover .th img.lb { transform: scale(1.4); } }
 .card.short .meta { margin-top: 8px; padding-right: 24px; }
 .card.short .t { font-size: 16px; line-height: 22px; }
 .card.short .dots { position: absolute; right: 0; bottom: 20px; }
-/* a topic page (Music, Live, News...): YouTube's own shelves, each with a title */
 .topic-shelf { margin-bottom: 40px; padding-bottom: 32px; border-bottom: 1px solid var(--line); }
 .topic-shelf:last-child { border-bottom: 0; }
 .topic-shelf .continue-shelf { margin: 8px 0 24px; }
@@ -212,7 +198,6 @@ html.no-logo .logo { display: none !important; }
 .shorts-grid { grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); }
 .hrow { display: grid; grid-auto-flow: column; grid-auto-columns: 210px; gap: 8px; overflow-x: auto; padding-bottom: 8px; }
 
-/* ------------------------------------------------ search */
 .search-page { max-width: 1280px; margin: 0 auto; }
 .sp-top { border-bottom: 1px solid var(--line); padding-bottom: 8px; margin-bottom: 16px; }
 .sp-top .pill { background: none; color: var(--fg2); text-transform: uppercase; }
@@ -232,7 +217,6 @@ html.no-logo .logo { display: none !important; }
 .row-pl .card.pl { display: flex; gap: 16px; margin-bottom: 16px; }
 .row-pl .card.pl .th { width: 360px; flex: none; }
 
-/* ------------------------------------------------ watch page */
 body[data-route="watch"] #page, body[data-route="shorts"] #page { padding: 0; max-width: none; }
 body[data-route="watch"] { padding-left: 0; }
 body[data-route="watch"] #mguide { display: none; }
@@ -332,7 +316,6 @@ label.tr-lang { display: flex; align-items: center; gap: 8px; }
 .plp-it .tx { min-width: 0; }
 .plp-it .t { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 14px; font-weight: 500; line-height: 20px; }
 .plp-it .s { font-size: 12px; color: var(--fg2); }
-/* comments */
 .w-comments { margin-top: 24px; }
 .cm-h { display: flex; align-items: center; gap: 24px; margin-bottom: 24px; }
 .cm-h h3 { margin: 0; font-size: 16px; font-weight: 400; }
@@ -360,7 +343,6 @@ label.tr-lang { display: flex; align-items: center; gap: 8px; }
 .rep-btn .ic { width: 20px; height: 20px; }
 .replies { padding-top: 8px; }
 
-/* ------------------------------------------------ channel */
 .channel { margin: -24px -24px 0; }
 .banner { height: calc((100vw - 72px) / 6.2 - 1px); max-height: 300px; background: center/cover no-repeat #ccc; }
 .ch-head { display: flex; align-items: center; gap: 24px; padding: 16px max(24px, calc((100% - 1284px) / 2)) 8px; background: var(--bg2); }
@@ -386,7 +368,6 @@ label.tr-lang { display: flex; align-items: center; gap: 8px; }
 .pc { margin: 8px 0; line-height: 20px; }
 .pimg { max-width: 100%; margin: 8px 0; }
 
-/* ------------------------------------------------ playlist */
 .plpage { display: flex; gap: 24px; margin: -24px -24px 0; }
 .pl-hero { width: 360px; flex: none; background: var(--bg2); padding: 24px; min-height: calc(100vh - var(--mast)); position: sticky; top: var(--mast); align-self: flex-start; }
 .pl-cover { position: relative; display: block; aspect-ratio: 16/9; overflow: hidden; }
@@ -403,7 +384,6 @@ label.tr-lang { display: flex; align-items: center; gap: 8px; }
 .plrow .idx { width: 24px; text-align: center; color: var(--fg2); flex: none; }
 .plrow .card { flex: 1; margin: 0; padding: 8px 0; }
 
-/* ------------------------------------------------ feeds, history, you */
 .feedhead { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
 .feedhead h2 { margin: 0; font-size: 16px; font-weight: 500; }
 .sub-strip { display: flex; gap: 16px; overflow-x: auto; margin-bottom: 24px; scrollbar-width: none; }
@@ -426,14 +406,11 @@ label.tr-lang { display: flex; align-items: center; gap: 8px; }
 .you-h h3 { margin: 0; font-size: 16px; font-weight: 500; }
 .chlist .chrow { display: flex; align-items: center; justify-content: space-between; padding: 12px 0; border-bottom: 1px solid var(--line); }
 .chrow a { display: flex; align-items: center; gap: 16px; font-size: 16px; }
-/* calm mode: no Shorts, trending or recommendations anywhere */
 html.calm .gi[data-r="shorts"], html.calm #mguide a[data-r="shorts"], html.calm .g-explore,
 html.calm .shorts-shelf, html.calm .chips:not(.small), html.calm .w-related { display: none !important; }
-/* no right column left over: the video in the middle, a little wider (a playlist or panel keeps the column) */
 html.calm .w-secondary:not(:has(.w-panel > *, .w-plpanel > *)) { display: none; }
 html.calm .w-cols:not(:has(.w-panel > *, .w-plpanel > *)) { max-width: 1280px; }
 .cm-open { margin: 16px 0; }
-/* public instance: nothing that would be shared between strangers */
 html.public .w-actions .cast { display: none !important; }
 .pub-note { padding: 10px 12px; border-radius: 10px; background: var(--chip); color: var(--fg); margin: 8px 0 16px; }
 .imp { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin: 16px 0 24px; }
@@ -451,7 +428,6 @@ html.public .w-actions .cast { display: none !important; }
 .rank { display: flex; gap: 16px; }
 .rank > b { width: 24px; font-size: 18px; color: var(--fg2); padding-top: 4px; flex: none; text-align: center; }
 .rank .card { flex: 1; }
-/* settings */
 .settings h2 { font-weight: 400; }
 .settings h3 { font-size: 16px; font-weight: 500; margin: 32px 0 8px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
 .set-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 0; }
@@ -464,7 +440,6 @@ html.public .w-actions .cast { display: none !important; }
 .chk i { width: 12px; height: 12px; border-radius: 2px; }
 .set-btns { display: flex; flex-wrap: wrap; gap: 8px; }
 
-/* ------------------------------------------------ popups, dialogs, toasts */
 #popup { position: fixed; z-index: 600; background: var(--pop); box-shadow: var(--shadow); padding: 8px 0; min-width: 220px; max-width: min(480px, calc(100vw - 16px)); max-height: 70vh; overflow-y: auto; display: none; }
 #popup.show { display: block; }
 #popup .mi { display: flex; align-items: center; gap: 16px; padding: 0 20px 0 16px; height: 36px; cursor: pointer; font-size: 14px; white-space: nowrap; }
@@ -538,7 +513,6 @@ kbd { background: var(--chip); padding: 2px 8px; border-radius: 4px; font-family
 #toast.show { transform: none; visibility: visible; }
 #toast button { color: #3ea6ff; font-weight: 500; text-transform: uppercase; }
 
-/* ------------------------------------------------ mini player */
 #mini { position: fixed; z-index: 500; right: 12px; bottom: 12px; width: 400px; background: var(--bg2); box-shadow: var(--shadow); display: none; }
 #mini.show { display: block; }
 .mp-video { position: relative; aspect-ratio: 16/9; background: #000; cursor: pointer; }
@@ -548,7 +522,6 @@ kbd { background: var(--chip); padding: 2px 8px; border-radius: 4px; font-family
 .mp-t { font-weight: 500; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .mp-a { font-size: 12px; color: var(--fg2); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 
-/* ------------------------------------------------ Shorts */
 body[data-route="shorts"] { overflow: hidden; }
 .shorts-view { position: relative; height: calc(100vh - var(--mast)); height: calc(100dvh - var(--mast)); }
 .sv-scroll { height: 100%; overflow-y: scroll; scroll-snap-type: y mandatory; scrollbar-width: none; }
@@ -579,12 +552,8 @@ body[data-route="shorts"] { overflow: hidden; }
 .sheet-h button { width: 40px; height: 40px; display: flex; align-items: center; justify-content: center; }
 .sheet-body { overflow-y: auto; padding: 16px; }
 
-/* ================================================= player */
 .ytp { position: relative; width: 100%; height: 100%; background: #000; overflow: hidden; color: #eee; font-family: Roboto, "Noto Sans KR", Arial, sans-serif; outline: 0; user-select: none; -webkit-user-select: none; touch-action: manipulation; }
 .ytp video { position: absolute; top: 0; right: 0; bottom: 0; left: 0; width: 100%; height: 100%; object-fit: contain; background: #000; }
-/* Never keep an always-on layer over the video: Chrome then cannot hand the video to a hardware overlay
-   (decoder straight to screen) and composites it on the GPU - 39 dropped frames/s at 8K60 (measured on an
-   Intel Arc 130V). Without the layer: 0. */
 .ytp-poster { position: absolute; top: 0; right: 0; bottom: 0; left: 0; background: center/cover no-repeat #000; opacity: 0; transition: opacity .3s; pointer-events: none; }
 .ytp.poster .ytp-poster { opacity: 1; }
 .ytp-scrubimg { position: absolute; display: none; background-repeat: no-repeat; z-index: 2; pointer-events: none; }
@@ -631,7 +600,6 @@ body[data-route="shorts"] { overflow: hidden; }
 .ytp-bottom::before { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 160px; background: linear-gradient(transparent, rgba(0,0,0,.75)); pointer-events: none; z-index: -1; }
 .ytp.ctl .ytp-bottom, .ytp.paused .ytp-bottom, .ytp.ended .ytp-bottom { opacity: 1; }
 .ytp:not(.ctl):not(.paused) { cursor: none; }
-/* progress bar: 3px normally, 5px on hover (as in pncsoares) */
 .ytp-prog { position: relative; height: 20px; display: flex; align-items: flex-end; cursor: pointer; margin: 0 0 -6px; touch-action: none; padding-bottom: 7px; }
 .ytp-segs { flex: 1; display: flex; gap: 2px; height: 3px; transition: height .1s; }
 .ytp-prog:not(.chaptered) .ytp-segs { gap: 0; }
@@ -645,7 +613,6 @@ body[data-route="shorts"] { overflow: hidden; }
 .ytp-sbmarks { position: absolute; left: 0; right: 0; bottom: 7px; height: 3px; pointer-events: none; }
 .ytp-prog:hover .ytp-sbmarks, .ytp.scrubbing .ytp-sbmarks { height: 5px; }
 .ytp-sbmarks i { position: absolute; top: 0; bottom: 0; opacity: .8; }
-/* "Most replayed": a soft white wave rising over the bar while the pointer is on it, as on YouTube */
 .ytp-heat { position: absolute; left: 0; width: 100%; bottom: 12px; height: 36px; pointer-events: none; opacity: 0; transform: scaleY(.3); transform-origin: bottom; transition: opacity .2s, transform .3s cubic-bezier(.2, 0, 0, 1); }
 .ytp-heat path { fill: rgba(255, 255, 255, .28); }
 .ytp-prog:hover .ytp-heat, .ytp.scrubbing .ytp-heat { opacity: 1; transform: none; }
@@ -663,11 +630,9 @@ body[data-route="shorts"] { overflow: hidden; }
 .ytp-bar button:hover { opacity: 1; }
 .ytp-bar .ic { width: 28px; height: 28px; }
 .ytp-bar .b-play .ic { width: 34px; height: 34px; }
-/* volume slider */
 .ytp-vol { display: flex; align-items: center; }
 .ytp-volbar { width: 0; overflow: hidden; transition: width .2s; display: flex; align-items: center; }
 .ytp-vol:hover .ytp-volbar, .ytp-volbar:focus-within { width: 84px; }
-/* the bar is thin but the whole 32px-tall strip around it takes clicks and drags (#32) */
 .ytp-volbar input { appearance: none; width: 72px; height: 32px; background: transparent; margin: 0 6px; cursor: pointer; }
 .ytp-volbar input::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: linear-gradient(90deg, #fff var(--p, 100%), rgba(255,255,255,.25) var(--p, 100%)); }
 .ytp-volbar input::-moz-range-track { height: 4px; border-radius: 2px; background: linear-gradient(90deg, #fff var(--p, 100%), rgba(255,255,255,.25) var(--p, 100%)); }
@@ -698,15 +663,13 @@ body[data-route="shorts"] { overflow: hidden; }
 .ytp-bar button { position: relative; }
 .ytp-r button[title]:last-child:hover::before { right: 4px; }
 @media (pointer: coarse) { .ytp-bar button[title]:hover::before { display: none; } }
-/* small player (phone portrait): hide the less used buttons */
 @container (max-width: 560px) {
   .ytp .b-theater, .ytp .b-mini, .ytp .b-pip, .ytp .ytp-chap { display: none !important; }
   .ytp-bar button { width: 40px; }
-  .ytp.native .b-pip { display: flex !important; }   /* iPhone's native player: the one PiP button, always */
+  .ytp.native .b-pip { display: flex !important; }
   .ytp-bar .ic { width: 24px; height: 24px; }
   .ytp-bottom { padding: 0 6px; }
 }
-/* settings menu */
 .ytp-menu, .ytp-ctx { position: absolute; z-index: 20; background: rgba(28,28,28,.92); border-radius: 12px; padding: 8px 0; display: none; min-width: 260px; max-height: calc(100% - 80px); overflow-y: auto; font-size: 14px; text-shadow: 0 0 2px rgba(0,0,0,.5); }
 .ytp-menu { right: 12px; bottom: 60px; }
 .ytp-menu.show, .ytp-ctx.show { display: block; }
@@ -728,7 +691,6 @@ body[data-route="shorts"] { overflow: hidden; }
 .ytp-menu .spd input { width: 100%; accent-color: #fff; }
 .ytp-ctx { min-width: 240px; border-radius: 8px; }
 .ytp-ctx .ic { width: 20px; height: 20px; }
-/* end screen / errors / stats */
 .ytp-end, .ytp-err { position: absolute; top: 0; right: 0; bottom: 0; left: 0; z-index: 12; display: none; align-items: center; justify-content: center; background: rgba(0,0,0,.7); padding: 16px; }
 .ytp-end.show, .ytp-err.show { display: flex; }
 .nx { width: min(420px, 90%); }
@@ -751,7 +713,6 @@ body[data-route="shorts"] { overflow: hidden; }
 .ytp-stats b { min-width: 120px; text-align: right; font-weight: 600; }
 .ytp-stats .x { position: absolute; right: 4px; top: 4px; }
 .ytp-stats .x .ic { width: 18px; height: 18px; }
-/* inside the mini player: only the progress bar */
 .ytp.mini .ytp-bar, .ytp.mini .ytp-top, .ytp.mini .ytp-center, .ytp.mini .ytp-menu, .ytp.mini .ytp-stats { display: none !important; }
 .ytp.mini .ytp-bottom { opacity: 1; padding: 0; }
 .ytp.mini .ytp-bottom::before { display: none; }
@@ -762,7 +723,6 @@ body[data-route="shorts"] { overflow: hidden; }
 .ytp.fs .ytp-bar { height: 54px; }
 .ytp.fs .ytp-bar .ic { width: 34px; height: 34px; }
 
-/* ================================================= narrow screens */
 @media (max-width: 1312px) { .w-cols { gap: 24px; } .watch { --sec: 360px; } }
 @media (max-width: 1000px) {
   .w-cols { flex-direction: column; padding: 0; }
@@ -783,7 +743,7 @@ body[data-route="shorts"] { overflow: hidden; }
 @media (max-width: 792px) {
   body { padding-left: 0; padding-bottom: 48px; }
   #mguide { display: none; }
-  body #bnav { display: flex; }   /* the base #bnav rule further down hides it */
+  body #bnav { display: flex; }
   .m-center { display: none; margin: 0; }
   #msearch { display: inline-flex; }
   body.msearch .m-start, body.msearch .m-end { display: none; }
@@ -837,7 +797,6 @@ body[data-route="shorts"] { overflow: hidden; }
 #bnav a { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: 10px; }
 #bnav a.act .ic { color: var(--red); }
 
-/* grey placeholders while loading */
 .sk .skt, .sk .skl { display: block; background: var(--chip); border-radius: 2px; animation: shim 1.2s ease-in-out infinite; }
 .sk .skt { aspect-ratio: 16/9; }
 .sk .skl { height: 16px; margin-top: 12px; width: 90%; }
@@ -848,18 +807,15 @@ body[data-route="shorts"] { overflow: hidden; }
 @media (max-width: 792px) { .sk.row { flex-direction: column; } .sk.row .skt { width: 100%; } }
 @keyframes shim { 50% { opacity: .5; } }
 .sk-title { height: 26px; width: 70%; margin: 16px 0; background: var(--chip); animation: shim 1.2s infinite; }
-/* moving thumbnails */
 .hover-preview { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; pointer-events: none; opacity: 0; }
 .hover-preview.ready { opacity: 1; }
 @keyframes fadein { from { opacity: 0; } }
-/* phones: fold comments */
 .w-comments.teaser { background: var(--chip); padding: 12px; border-radius: 12px; cursor: pointer; margin: 16px 12px 0; }
 .w-comments.teaser .cm-h { margin-bottom: 8px; }
 .w-comments.teaser .cm-h .pill { display: none; }
 .w-comments.teaser .cm-list > :not(:first-child), .w-comments.teaser .sentinel, .w-comments.teaser .cm-act, .w-comments.teaser .rep-btn { display: none !important; }
 .w-comments.teaser .cm-text { -webkit-line-clamp: 2; }
 
-/* Shorts: keep the right-hand buttons from overlapping on short screens */
 @media (max-height: 720px) {
   .ss-act { gap: 8px; }
   .sa .ic { width: 40px; height: 40px; padding: 9px; }
@@ -870,7 +826,6 @@ body[data-route="shorts"] { overflow: hidden; }
   .ss-act { gap: 6px; }
 }
 
-/* ================================================= TV mode (Android TV remote) */
 html.tv { --mastc: 64px; }
 html.tv body { font-size: 17px; }
 html.tv :focus { outline: none; }
@@ -906,13 +861,11 @@ html.tv #popup .mi { height: 48px; font-size: 17px; }
 html.tv #popup .mi:focus { background: var(--hover); outline: none; }
 html.tv #q { font-size: 20px; }
 
-/* TV, full page: hide header and menu, show remote focus in the control bar, hide buttons useless on a TV */
 html.tv body.tvfull #mast, html.tv body.tvfull #mguide { visibility: hidden; }
 html.tv .ytp-bar button:focus { outline: 3px solid #fff; outline-offset: -3px; border-radius: 50%; background: rgba(255,255,255,.18); }
 html.tv .ytp-bar .ytp-chap:focus, html.tv .ytp-bar .ytp-livebadge:focus { border-radius: 18px; }
 html.tv .b-mini, html.tv .b-theater, html.tv .b-pip { display: none !important; }
 
-/* TV, full page: do not draw the page behind (only the player - less rendering work) */
 html.tv body.tvfull #page > :not(.watch), html.tv body.tvfull .w-cols { visibility: hidden; }
 html.tv body.tvfull { overflow: hidden; }
 
@@ -923,15 +876,11 @@ html.tv .ytp.ctl .ytp-tvhint { display: block; position: absolute; top: 18px; ri
   background: rgba(0,0,0,.55); padding: 6px 12px; border-radius: 16px; pointer-events: none; }
 html.tv .ytp-menu.show ~ .ytp-tvhint { display: none; }
 
-/* language picker */
 .langs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 16px 24px 24px; }
 .langs .lang { height: 44px; border: 1px solid var(--line); background: var(--bg2); color: var(--fg); border-radius: 10px; font: inherit; font-size: 15px; cursor: pointer; }
 .langs .lang:hover, .langs .lang:focus { background: var(--hover); outline: 0; }
 .langs .lang.on { border-color: var(--blue); color: var(--blue); font-weight: 600; }
 
-/* ------------------------------------------------ Flow look (2026-11)
-   The same pages, drawn as today's apps are: one calm background, glass header, rounded pictures and boxes,
-   pill buttons and tabs, a soft teal for "you are here", bolder titles. Placed last so it wins over the classic look above. */
 :root {
   --bg: #ffffff; --bg2: #ffffff; --box: #f2f3f5; --box2: #ffffff; --chip: #eef0f2; --chip-h: #e1e4e8; --hover: #f1f2f4; --line: #e6e8eb;
   --fg2: #5f6368; --acc: #0d9488; --acc-soft: rgba(20, 184, 166, .16); --glass: rgba(255, 255, 255, .8); --r: 16px; --mg: 80px;
@@ -945,13 +894,11 @@ html.tv .ytp-menu.show ~ .ytp-tvhint { display: none; }
 :root { --font: Roboto, "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont, system-ui, "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", sans-serif; }
 body { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
 html { scrollbar-color: var(--chip-h) transparent; }
-/* menu icons carry both shapes: outlined, filled for the page you are on */
 .ic.duo .f { display: none; }
 .act > .ic.duo .o { display: none; }
 .act > .ic.duo .f { display: inline; }
 ::selection { background: var(--acc-soft); }
 
-/* header: see-through glass, a big pill search box */
 #mast { background: var(--glass); -webkit-backdrop-filter: saturate(1.8) blur(20px); backdrop-filter: saturate(1.8) blur(20px); border-bottom: 0; }
 .logo span { font-weight: 800; letter-spacing: -.6px; }
 #sform { border-radius: 22px; transition: box-shadow .15s; }
@@ -965,7 +912,6 @@ html { scrollbar-color: var(--chip-h) transparent; }
 .acct span { background: linear-gradient(135deg, #ff3355, var(--acc)); font-weight: 700; }
 [aria-label]:is(#voice, #bell, #acct, .sbtn, #guideBtn):hover::after { border-radius: 8px; background: #2b2d31; }
 
-/* side rail: the icon sits in a pill, filled for the page you're on */
 #mguide { background: var(--bg); padding-top: 8px; }
 html:not(.tv) #mguide { width: var(--mg); }
 #mguide a { height: 70px; gap: 4px; font-size: 11px; font-weight: 500; color: var(--fg2); }
@@ -974,7 +920,6 @@ html:not(.tv) #mguide a .ic { width: 56px; height: 32px; padding: 4px 16px; bord
 #mguide a:hover .ic { background: var(--hover); }
 #mguide a.act { color: var(--fg); font-weight: 700; }
 #mguide a.act .ic { background: var(--acc-soft); color: var(--fg); }
-/* the full menu: rounded edge, rounded rows */
 #guide { border-radius: 0 24px 24px 0; }
 .g-sec { padding: 8px 12px; border-bottom: 0; }
 .g-sec + .g-sec { border-top: 1px solid var(--line); }
@@ -984,11 +929,9 @@ html:not(.tv) #mguide a .ic { width: 56px; height: 32px; padding: 4px 16px; bord
 .g-label { padding: 8px 12px; font-weight: 700; }
 .g-empty { padding: 8px 12px; }
 
-/* chips: pills on glass */
 .chips { background: var(--glass); -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); gap: 8px; border-bottom: 0; }
 .chip { height: 36px; padding: 0 16px; border-radius: 18px; font-weight: 600; transition: background .15s, color .15s; }
 
-/* cards: rounded pictures that lean in on hover, bolder titles */
 .vgrid { column-gap: 20px; row-gap: 36px; }
 .th { border-radius: var(--r); background: var(--box); isolation: isolate; }
 .th img { transition: transform .4s cubic-bezier(.2, .7, .2, 1); }
@@ -1015,7 +958,6 @@ html:not(.tv) #mguide a .ic { width: 56px; height: 32px; padding: 4px 16px; bord
 .pill.ghost:hover { background: var(--chip-h); }
 .empty .ic { color: var(--acc); opacity: .7; }
 
-/* watch page: a rounded player, a bold title, everything below in pills and soft boxes */
 .w-cols { gap: 28px; }
 .w-slot { border-radius: 20px; overflow: hidden; }
 .w-title { font-size: 21px; font-weight: 700; line-height: 29px; margin: 14px 0 12px; letter-spacing: -.3px; }
@@ -1042,7 +984,6 @@ html:not(.tv) #mguide a .ic { width: 56px; height: 32px; padding: 4px 16px; bord
 .w-comments.teaser { background: var(--box); border-radius: 18px; }
 @media (max-width: 1000px) { .w-slot { border-radius: 0; } }
 
-/* channel: a rounded banner, a big name, pill tabs */
 .banner { margin: 16px 24px 0; border-radius: 24px; background-color: var(--box); }
 .ch-head, .ctabs { background: var(--bg); }
 .ch-info h1 { font-size: 32px; font-weight: 800; letter-spacing: -.6px; }
@@ -1054,7 +995,6 @@ html:not(.tv) #mguide a .ic { width: 56px; height: 32px; padding: 4px 16px; bord
 .sec { font-size: 20px; font-weight: 800; }
 .post { border: 0; border-radius: 18px; background: var(--box); }
 
-/* playlists: the cover big and round, its colours blurred behind the side panel */
 .pl-hero { background: var(--box); isolation: isolate; overflow: hidden; border-radius: 28px; }
 .pl-hero::before { content: ""; position: absolute; top: -80px; right: -80px; bottom: -80px; left: -80px; background: var(--cover, none) center / cover; filter: blur(60px) saturate(1.8); opacity: .95; z-index: -2; }
 .pl-hero::after { content: ""; position: absolute; top: 0; right: 0; bottom: 0; left: 0; z-index: -1;
@@ -1069,7 +1009,6 @@ html:not(.tv) #mguide a .ic { width: 56px; height: 32px; padding: 4px 16px; bord
 }
 @media (max-width: 1000px) { .pl-hero { margin: 12px; position: relative; } }
 
-/* "You": lists in rounded grey boxes, each with its icon in a circle */
 .you-sec { border-bottom: 0; }
 .you-h h3 { font-size: 22px; font-weight: 800; letter-spacing: -.4px; }
 .you-top h1 { font-weight: 800; letter-spacing: -.5px; }
@@ -1086,11 +1025,9 @@ html:not(.tv) #mguide a .ic { width: 56px; height: 32px; padding: 4px 16px; bord
 .chlist .chrow { border-bottom: 0; border-radius: 16px; padding: 10px 12px; }
 .chlist .chrow:hover { background: var(--hover); }
 .settings h3 { border-bottom: 0; font-weight: 800; }
-/* shelves: a thin bar that shows only while the pointer is over them */
 .hrow { gap: 14px; scrollbar-width: thin; scrollbar-color: transparent transparent; }
 .hrow:hover { scrollbar-color: var(--chip-h) transparent; }
 
-/* menus, dialogs, toasts, mini player */
 #popup { border-radius: 20px; padding: 8px 0; }
 .dlg { border-radius: 24px; }
 #popup .mi { margin: 0 8px; padding: 0 12px 0 8px; border-radius: 12px; }
@@ -1100,7 +1037,6 @@ html:not(.tv) #mguide a .ic { width: 56px; height: 32px; padding: 4px 16px; bord
 .rep-btn .ic { width: 20px; height: 20px; }
 .replies { padding-top: 8px; }
 
-/* phones: a glass bottom bar with the same pill under the current tab */
 #bnav { height: 56px; background: var(--glass); -webkit-backdrop-filter: saturate(1.8) blur(20px); backdrop-filter: saturate(1.8) blur(20px); border-top: 0; }
 #bnav a { gap: 3px; font-weight: 500; color: var(--fg2); }
 #bnav a .ic { width: 52px; height: 28px; padding: 2px 14px; border-radius: 14px; }
@@ -1118,7 +1054,6 @@ html:not(.tv) #mguide a .ic { width: 56px; height: 32px; padding: 4px 16px; bord
 
 .pill.white:hover { background: var(--fg); opacity: .88; }
 
-/* ---------- Music (2026-11): search, albums, artists, the bar at the bottom and the full player ---------- */
 .mpage { max-width: 1320px; margin: 0 auto; padding: 4px 24px 48px; }
 .m-hello { display: flex; align-items: flex-end; justify-content: space-between; gap: 20px 32px; flex-wrap: wrap; margin: 20px 0 22px; }
 .m-hello small { display: block; color: var(--acc); font-weight: 800; font-size: 13px; letter-spacing: .4px; margin-bottom: 6px; }
@@ -1145,7 +1080,6 @@ html:not(.tv) #mguide a .ic { width: 56px; height: 32px; padding: 4px 16px; bord
 .m-pall { height: 36px; padding: 0 16px 0 10px; gap: 4px; font-weight: 700; flex: none; }
 .m-pall .ic { width: 22px; height: 22px; }
 
-/* songs */
 .m-list { display: flex; flex-direction: column; min-width: 0; }
 .m-row { display: flex; align-items: center; gap: 14px; padding: 8px; border-radius: 12px; cursor: pointer; min-width: 0; position: relative; outline: 0; transition: background-color .15s; }
 .m-row:hover, .m-row:focus-visible { background: var(--hover); }
@@ -1184,7 +1118,6 @@ html:not(.tv) #mguide a .ic { width: 56px; height: 32px; padding: 4px 16px; bord
 .m-quick .m-row { scroll-snap-align: start; }
 .m-morebtn { margin: 10px 0 0 8px; }
 
-/* albums, artists, playlists */
 .m-hrow { display: grid; grid-auto-flow: column; grid-auto-columns: 184px; gap: 22px; overflow-x: auto; padding-bottom: 8px; scroll-snap-type: x proximity; scrollbar-width: thin; }
 .m-card { display: flex; flex-direction: column; gap: 3px; min-width: 0; scroll-snap-align: start; }
 .m-cv { position: relative; aspect-ratio: 1; border-radius: 16px; overflow: hidden; background: var(--box); display: flex; align-items: center; justify-content: center;
@@ -1204,7 +1137,6 @@ html:not(.tv) #mguide a .ic { width: 56px; height: 32px; padding: 4px 16px; bord
 .m-cplay:hover { transform: scale(1.08) !important; }
 @media (hover: none) { .m-cplay { opacity: 1; transform: none; width: 38px; height: 38px; right: 8px; bottom: 8px; } .m-cplay .ic { width: 24px; height: 24px; } }
 
-/* search: the best match next to the songs */
 .m-topgrid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.55fr); gap: 0 32px; align-items: start; }
 .m-topgrid > :only-child { grid-column: 1 / -1; }
 .m-top { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 18px; padding: 24px; border-radius: 26px; overflow: hidden; cursor: pointer;
@@ -1220,7 +1152,6 @@ html:not(.tv) #mguide a .ic { width: 56px; height: 32px; padding: 4px 16px; bord
 .m-tbtn { margin-top: auto; }
 .m-tbtn .pill { height: 46px; padding: 0 22px 0 16px; font-weight: 700; gap: 6px; font-size: 15px; }
 
-/* album / artist header: the cover big, its colours blurred behind */
 .m-head { position: relative; isolation: isolate; overflow: hidden; display: flex; align-items: flex-end; gap: 36px; padding: 36px; border-radius: 32px;
   background: var(--box); margin: 16px 0 28px; min-height: 304px; }
 .m-head::before { content: ""; position: absolute; top: -90px; right: -90px; bottom: -90px; left: -90px; background: var(--cover) center / cover; filter: blur(72px) saturate(1.8); opacity: .8; z-index: -2; }
@@ -1260,7 +1191,6 @@ a.m-by:hover { text-decoration: underline; }
 .m-about p { color: var(--fg2); line-height: 1.65; white-space: pre-line; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; margin: 0 0 10px; max-width: 920px; }
 .m-about.open p { display: block; }
 
-/* the bar at the bottom */
 #mbar { position: fixed; z-index: 480; left: 0; right: 0; bottom: 0; height: 76px; display: flex; align-items: center; gap: 16px; padding: 0 16px;
   background: var(--glass); -webkit-backdrop-filter: saturate(1.8) blur(24px); backdrop-filter: saturate(1.8) blur(24px); box-shadow: 0 -1px 0 var(--line); }
 #mbar[hidden] { display: none; }
@@ -1289,7 +1219,6 @@ body[data-route="watch"] #mbar, body[data-route="shorts"] #mbar { display: none;
 body.has-mbar[data-route="watch"], body.has-mbar[data-route="shorts"] { padding-bottom: 0; }
 html.mfull-open, html.mfull-open body { overflow: hidden; }
 
-/* the full player */
 #mfull { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 550; background: var(--bg2); color: var(--fg); display: flex; flex-direction: column; overflow: hidden; isolation: isolate;
   opacity: 0; transform: translateY(48px); transition: opacity .25s, transform .32s cubic-bezier(.2, .8, .2, 1); }
 #mfull.in { opacity: 1; transform: none; }
@@ -1347,13 +1276,11 @@ html.mfull-open, html.mfull-open body { overflow: hidden; }
 .mq-auto { color: var(--acc); }
 .mq-empty { color: var(--fg2); padding: 28px 8px; text-align: center; }
 .mf-queue .m-row:hover { background: color-mix(in srgb, var(--fg) 7%, transparent); }
-/* lyrics */
 .mf-lyrics { padding: 0 14px; -webkit-mask-image: linear-gradient(transparent, #000 9%, #000 86%, transparent); mask-image: linear-gradient(transparent, #000 9%, #000 86%, transparent); }
 .ly p { margin: 0; padding: 7px 4px; font-size: 26px; font-weight: 800; line-height: 1.32; letter-spacing: -.4px; word-break: keep-all; overflow-wrap: anywhere; }
 .ly.synced p { color: color-mix(in srgb, var(--fg) 30%, transparent); transition: color .35s, transform .35s; transform-origin: left center; cursor: pointer; }
 .ly.synced p.past { color: color-mix(in srgb, var(--fg) 52%, transparent); }
 .ly.synced p.on { color: var(--fg); transform: scale(1.025); }
-/* the sung part of the line: filled left to right (an inline span, so a wrapped line fills row by row) */
 .ly.synced p.on span { color: transparent; -webkit-background-clip: text; background-clip: text;
   background-image: linear-gradient(90deg, var(--fg) calc(var(--p, 0) * 100%), color-mix(in srgb, var(--fg) 38%, transparent) calc(var(--p, 0) * 100%)); }
 .ly.synced p:hover { color: var(--fg); }
@@ -1361,7 +1288,6 @@ html.mfull-open, html.mfull-open body { overflow: hidden; }
 .ly .ly-gap { min-height: 18px; }
 .ly-pad { height: 26vh; }
 .ly-src { font-size: 12px; color: var(--fg2); padding: 20px 4px 44px; }
-/* lyrics timing: nudge or "this line is now" */
 .ly-sync { position: sticky; top: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px;
   margin: 0 0 4px; padding: 8px 10px; border-radius: 16px; background: color-mix(in srgb, var(--box) 82%, transparent); backdrop-filter: blur(14px); font-size: 13px; }
 .ly-sync-t { color: var(--fg2); font-weight: 600; min-width: 0; }
@@ -1431,10 +1357,6 @@ html.mfull-open, html.mfull-open body { overflow: hidden; }
   body.has-mbar #toast { bottom: calc(56px + 80px + env(safe-area-inset-bottom, 0px)); }
 }
 
-/* ---------------------------------------------------------------- Motion (1.0)
-   Every page rises in, cards arrive one after another, pictures fade in once they have loaded,
-   menus and dialogs grow from where they open, buttons give under the finger. Weak TVs and
-   "reduce motion" get none of it. */
 :root { --e-out: cubic-bezier(.2, .8, .2, 1); --e-spring: cubic-bezier(.34, 1.56, .64, 1); }
 
 @keyframes pageIn { from { opacity: 0; transform: translateY(10px); } }
@@ -1448,11 +1370,9 @@ html.mfull-open, html.mfull-open body { overflow: hidden; }
 @keyframes rise { from { opacity: 0; transform: translateY(100%); } }
 @keyframes shimmer { from { background-position: 150% 0; } to { background-position: -50% 0; } }
 
-/* a new page: its first layer rises in (the watch page and Shorts keep the player still) */
 #page.enter > * { animation: pageIn var(--page-in, .4s) var(--e-out) backwards; }
 body[data-route="watch"] #page.enter > *, body[data-route="shorts"] #page.enter > * { animation: fadeIn .25s ease backwards; }
 
-/* cards arrive one after another, row by row; more cards from scrolling just fade up */
 .vgrid > .card:not(.sk), .m-hrow > *, .m-list > .m-row, .chan-row > * { animation: cardIn var(--card-in, .5s) var(--e-out) backwards; }
 .vgrid > .card:nth-child(2), .m-hrow > :nth-child(2), .m-list > .m-row:nth-child(2) { animation-delay: 30ms; }
 .vgrid > .card:nth-child(3), .m-hrow > :nth-child(3), .m-list > .m-row:nth-child(3) { animation-delay: 60ms; }
@@ -1466,24 +1386,20 @@ body[data-route="watch"] #page.enter > *, body[data-route="shorts"] #page.enter 
 .vgrid > .card:nth-child(11) { animation-delay: 300ms; }
 .vgrid > .card:nth-child(12) { animation-delay: 330ms; }
 
-/* pictures fade in once they are there, instead of popping in line by line */
 html.imgfx .th img:not(.ld), html.imgfx .m-cv img:not(.ld), html.imgfx img.av:not(.ld) { opacity: 0; }
 html.imgfx .th img { transition: opacity .4s ease, transform .5s cubic-bezier(.2, .7, .2, 1); }
 html.imgfx .m-cv img { transition: opacity .4s ease, transform .5s cubic-bezier(.2, .7, .2, 1); }
 html.imgfx img.av { transition: opacity .3s ease; }
 
-/* skeletons: a soft light sweeping across instead of blinking */
 .sk .skt, .sk .skl, .sk-title {
   background: linear-gradient(100deg, var(--box) 30%, var(--chip-h) 50%, var(--box) 70%) 0 0 / 200% 100% var(--box);
   animation: shimmer 1.5s linear infinite; }
 
-/* menus grow from their button, dialogs rise, the message slides up with a little bounce */
 #popup.show { animation: popIn .17s var(--e-out); transform-origin: top right; }
 #modal.show { animation: fadeIn .2s ease; }
 #modal.show .dlg { animation: dlgIn .32s var(--e-spring); }
 #toast { transition: transform .38s var(--e-spring), visibility .38s; }
 
-/* buttons give a little under the finger */
 :is(.pill, .chip, .subbtn, .seg-btn button, .sa, #bnav a, #mguide a, .m-cplay, .mb-ctl button, .mf-ctl button, .mf-tabs button, #mbar .mb-x, .ib, .icon-btn) {
   transition: transform .16s var(--e-out), background-color .15s, color .15s, opacity .15s, box-shadow .2s; }
 :is(.pill, .chip, .subbtn, .seg-btn button, .sa, .m-cplay, .mb-ctl button, .mf-ctl button, .mf-tabs button, .ib, .icon-btn):active { transform: scale(.94); }
@@ -1491,14 +1407,11 @@ html.imgfx img.av { transition: opacity .3s ease; }
 #bnav a .ic, html:not(.tv) #mguide a .ic { transition: background-color .25s, transform .2s var(--e-out); }
 #bnav a.act .ic, #mguide a.act .ic { animation: navPop .38s var(--e-spring); }
 
-/* like, subscribe */
 .seg-btn .like.on .ic, .sa.like.on .ic, .mb-like.on .ic, .mf-like.on .ic, .m-like.on .ic { animation: likePop .5s var(--e-spring); }
 .subbtn.on { animation: subPulse .6s ease-out; }
 
-/* the music bar comes up from the bottom the first time */
 #mbar:not([hidden]) { animation: rise .45s var(--e-spring) backwards; }
 
-/* hover: cards lift a little on computers */
 @media (hover: hover) {
   .card .th { transition: box-shadow .3s, transform .3s var(--e-out); }
   .card:hover .th { box-shadow: 0 10px 28px -12px rgba(0, 0, 0, .45); }
@@ -1515,15 +1428,12 @@ html[data-motion="reduced"] *, html[data-motion="reduced"] *::before, html[data-
 .edit-profile label { display: grid; gap: 6px; }
 .edit-profile input { box-sizing: border-box; max-width: 100%; padding: 8px 12px; background: var(--box); color: var(--fg); border: 1px solid var(--line); border-radius: 8px; }
 
-/* weak TVs: no motion work; people who asked their device for less motion: none either */
 html.tv #page.enter > *, html.tv .vgrid > .card, html.tv .m-hrow > *, html.tv .m-list > .m-row { animation: none; }
 html.tv.imgfx img { opacity: 1 !important; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
 }
 
-/* ---------------------------------------------------------------- Phones (1.0): one video per row, like the YouTube app
-   (two columns of 170px left titles of three words and pushed the menu button off the screen) */
 .card.grid .meta { grid-template-columns: 46px minmax(0, 1fr) 24px; }
 @media (max-width: 560px) {
   .vgrid { grid-template-columns: minmax(0, 1fr); row-gap: 22px; }
@@ -1531,7 +1441,6 @@ html.tv.imgfx img { opacity: 1 !important; }
   .card.grid .t { font-size: 15px; line-height: 21px; max-height: 42px; }
 }
 
-/* ---------------------------------------------------------------- 1.0 welcome card on Home */
 .hi10 { position: relative; margin: 4px 0 28px; padding: 22px 24px; border-radius: 24px; overflow: hidden;
   background: radial-gradient(120% 140% at 0% 0%, color-mix(in srgb, var(--acc) 26%, transparent), transparent 60%),
     radial-gradient(90% 120% at 100% 100%, color-mix(in srgb, #7c4dff 18%, transparent), transparent 60%), var(--box);
@@ -1565,17 +1474,12 @@ html.tv.imgfx img { opacity: 1 !important; }
 }
 html.tv .hi10 { display: none; }
 
-/* a card's text column may shrink below its longest word (playlist cards in search pushed the page sideways) */
 .card .tx { min-width: 0; }
 .card.grid.pl .meta { grid-template-columns: minmax(0, 1fr) 24px; }
-/* phones: the page's side padding is 12px, so the trending tabs reach out 12px, not 24 */
 @media (max-width: 792px) { .trend-head + .ctabs { margin: 0 -12px 16px; } }
-/* phones: playlist results stack like video results (the picture took the whole width and pushed the text off) */
 @media (max-width: 792px) { .row-pl .card.pl { flex-direction: column; gap: 8px; margin-bottom: 24px; } .row-pl .card.pl .meta { min-width: 0; } }
-/* the like count stays on one line ("39.9만" broke after "39.") */
-.seg-btn button, .w-actions > * { white-space: nowrap; flex: none; }   /* the row scrolls sideways instead of squeezing */
+.seg-btn button, .w-actions > * { white-space: nowrap; flex: none; }
 
-/* Settings (1.0): grouped cards, a section list, segmented choices, modern switches */
 input.sw { width: 44px; height: 26px; border-radius: 13px; background: color-mix(in srgb, var(--fg) 18%, transparent); margin: 0; transition: background .2s; }
 input.sw::after { top: 3px; left: 3px; width: 20px; height: 20px; background: #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, .25); transition: left .22s cubic-bezier(.3, 1.4, .5, 1); }
 input.sw:checked { background: var(--acc, var(--blue)); }
@@ -1646,7 +1550,6 @@ label.sx-row { cursor: pointer; }
 .sx-about { margin: 6px 0 12px; color: var(--fg2); font-size: 13px; line-height: 1.6; }
 .sx-about a { color: var(--acc, var(--blue)); font-weight: 600; }
 .sx-acct .pill { flex: none; }
-/* a wide choice (five themes) goes under its title instead of squeezing it */
 .sx-row.wide { flex-wrap: wrap; }
 .sx-row.wide > .sx-tx { flex: 1 0 auto; }
 .sx-row.wide .sx-seg { flex-wrap: wrap; max-width: 100%; }
@@ -1684,10 +1587,6 @@ label.sx-row { cursor: pointer; }
 html.tv .sx { grid-template-columns: minmax(0, 1fr); }
 html.tv .sx-nav { display: none; }
 
-/* ------------------------------------------------ TubeHaus 1.5 (2026-11)
-   The apps' 2.0 design on the web (Settings → Design): a deep blue night or a cool paper white, periwinkle for
-   "you are here"; on Home a greeting and today's picks large across the top, their colours behind the page;
-   "at a glance" under a video; the watch-together panel. html[data-look="2"]; "1" keeps the Flow look. */
 [data-look="2"] {
   --bg: #f7f8fc; --bg2: #f7f8fc; --box: #ebeef7; --box2: #ffffff; --chip: #e5e9f4; --chip-h: #dde2f0; --hover: #eef1f8; --line: #dde2f0;
   --fg2: #59607a; --acc: #3f5bd8; --acc-soft: rgba(63, 91, 216, .13); --glass: rgba(247, 248, 252, .82);
@@ -1698,7 +1597,6 @@ html.tv .sx-nav { display: none; }
 }
 [data-look="2"] .card .thumb, [data-look="2"] .card .th { border-radius: 18px; }
 
-/* home: the greeting, then what was left half-watched */
 .h2 { margin: 6px 0 14px; }
 .h2-hello h1 { margin: 0; font-size: clamp(26px, 3vw, 36px); font-weight: 800; letter-spacing: -.8px; }
 .h2-hello p { margin: 4px 0 0; color: var(--fg2); font-size: 15px; }
@@ -1714,7 +1612,6 @@ html.tv .sx-nav { display: none; }
 .h2-c small { color: var(--fg2); font-size: 12px; }
 @media (max-width: 640px) { .h2-cont-row { grid-auto-columns: 70%; } }
 
-/* under a video: this video at a glance */
 .glance { margin: 14px 0 4px; padding: 16px; border-radius: 20px; background: linear-gradient(135deg, var(--acc-soft), var(--box) 55%); }
 .gl-h { display: flex; align-items: center; gap: 8px; width: 100%; border: 0; background: none; color: inherit; font: inherit; padding: 0; cursor: pointer; text-align: left; }
 .gl-h svg { color: var(--acc); }
@@ -1732,7 +1629,6 @@ html.tv .sx-nav { display: none; }
 .gl-find input { height: 40px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg2); color: var(--fg); padding: 0 12px; font: inherit; }
 .gl-hits small { display: block; color: var(--fg2); font-size: 12px; margin: 6px 0 2px; }
 
-/* watching together */
 #party { position: fixed; z-index: 470; right: 16px; bottom: 16px; width: 320px; max-height: min(460px, 70vh); display: flex; flex-direction: column;
   background: var(--glass); -webkit-backdrop-filter: blur(20px) saturate(1.4); backdrop-filter: blur(20px) saturate(1.4); border-radius: 22px; box-shadow: var(--shadow);
   animation: rise .45s var(--e-spring) backwards; }
@@ -1756,19 +1652,14 @@ html.tv .sx-nav { display: none; }
   #party { left: 8px; right: 8px; width: auto; bottom: calc(68px + env(safe-area-inset-bottom, 0px)); max-height: 50vh; }
 }
 
-/* watching together: reactions float up over the video */
 .py-react { display: flex; gap: 2px; }
 .py-react button { font-size: 18px; width: 38px; height: 34px; border-radius: 10px; }
 .py-fx { position: absolute; z-index: 30; bottom: 18%; font-size: 34px; pointer-events: none; animation: pyfx 2.4s var(--e-out) forwards; }
 @keyframes pyfx { 0% { transform: translateY(0) scale(.6); opacity: 0; } 15% { transform: translateY(-20px) scale(1.15); opacity: 1; } 100% { transform: translateY(-220px) scale(1); opacity: 0; } }
 .py-fx-host { position: relative; }
 
-/* medium player: a shorter chapter name, so it never runs under the buttons beside it */
 @container (max-width: 820px) { .ytp-chap { max-width: 150px; } }
 
-/* ------------------------------------------------ segmented lists (as the apps' 1.6.1)
-   Each row of a settings card is a rounded piece of its own, 2px from the next: the group's outer
-   corners large, the inner ones small, no lines between. The card's title sits above the pieces. */
 html:not(.tv) .sx-card { background: none; padding: 0; border-radius: 0; }
 html:not(.tv) .settings .sx-card h3 { margin: 6px 0 10px; padding: 0 6px; }
 html:not(.tv) .sx-rows { display: flex; flex-direction: column; gap: 2px; border-radius: 24px; overflow: hidden; }
@@ -1780,9 +1671,6 @@ html:not(.tv) .sx-seg, html:not(.tv) .sx-sel select, html:not(.tv) .sx-in { back
 html:not(.tv) .sx-seg { background: color-mix(in srgb, var(--fg) 7%, var(--box)); }
 @media (max-width: 640px) { html:not(.tv) .sx-rows > * { padding-left: 16px; padding-right: 16px; } html:not(.tv) .sx-rows { border-radius: 20px; } }
 
-/* ------------------------------------------------ the player on a touch screen (as the apps' 1.6.1)
-   a light dim with darker edges, previous and next as bare icons, play in a round button that squeezes
-   under the finger and pops its icon, the time in a small dark pill, the seek bar easing thicker */
 @media (pointer: coarse) {
   .ytp-center { background: rgba(0,0,0,.22); gap: 12%; }
   .ytp-center::before, .ytp-center::after { content: ""; position: absolute; left: 0; right: 0; height: 72px; pointer-events: none; }
@@ -1807,16 +1695,11 @@ html:not(.tv) .sx-seg { background: color-mix(in srgb, var(--fg) 7%, var(--box))
 .ytp-swipe span { font-size: 13px; font-weight: 650; color: var(--acc, #8fa6ff); }
 .ytp.swiping .ytp-swipe { opacity: 1; transform: translate(-50%, -50%); }
 .ytp.swiping .ytp-center { opacity: 0 !important; }
-/* the "You" page's lists as segmented groups too: a piece per row, the icon in the accent colour, no circle */
 html:not(.tv) .rgroup { background: none; padding: 0; display: flex; flex-direction: column; gap: 2px; border-radius: 24px; overflow: hidden; }
 html:not(.tv) .rgroup > .grow { background: var(--box); border-radius: 6px; padding: 14px 18px; }
 html:not(.tv) .rgroup > .grow:hover { background: color-mix(in srgb, var(--fg) 5%, var(--box)); }
 html:not(.tv) .grow .gic { background: none; width: 26px; height: 26px; color: var(--acc, var(--fg)); }
 
-/* ------------------------------------------------ TubeHaus 1.8 refresh (2026-11)
-   Softer and lighter: buttons as tonal pills that light up in the accent under the pointer, one accent
-   "do it" button (Subscribe), a search field that is one rounded piece with a glow when typing,
-   rounded chips, raised panels with a soft shadow instead of flat grey boxes. html[data-look="2"] only. */
 [data-look="2"] {
   --shadow-1: 0 1px 2px rgba(20, 28, 60, .06), 0 2px 8px rgba(20, 28, 60, .05);
   --shadow-2: 0 4px 14px rgba(20, 28, 60, .10), 0 1px 3px rgba(20, 28, 60, .06);
@@ -1825,7 +1708,6 @@ html:not(.tv) .grow .gic { background: none; width: 26px; height: 26px; color: v
   --shadow-1: 0 1px 2px rgba(0, 0, 0, .35), 0 2px 10px rgba(0, 0, 0, .25);
   --shadow-2: 0 6px 18px rgba(0, 0, 0, .45), 0 1px 3px rgba(0, 0, 0, .3);
 }
-/* buttons */
 [data-look="2"] .pill { height: 40px; padding: 0 18px; border-radius: 999px; font-weight: 600; letter-spacing: -.1px;
   box-shadow: var(--shadow-1); }
 [data-look="2"] .pill:hover { box-shadow: var(--shadow-2); }
@@ -1835,21 +1717,15 @@ html:not(.tv) .grow .gic { background: none; width: 26px; height: 26px; color: v
 [data-look="2"] .subbtn { height: 40px; padding: 0 20px; border-radius: 999px; text-transform: none; font-weight: 700; box-shadow: var(--shadow-1); }
 [data-look="2"] .subbtn:hover { box-shadow: var(--shadow-2); }
 [data-look="2"] :is(.pill, .subbtn, .chip, .seg-btn button, .ib, .icon-btn):focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
-/* chips */
 [data-look="2"] .chip { height: 34px; padding: 0 14px; border-radius: 999px; box-shadow: var(--shadow-1); font-weight: 600; }
-/* the search field: one rounded piece; it glows in the accent while typing */
 [data-look="2"] #voice { box-shadow: var(--shadow-1); }
-/* the bar on top: frosted */
 [data-look="2"] #mast { -webkit-backdrop-filter: saturate(1.6) blur(18px); backdrop-filter: saturate(1.6) blur(18px); }
-/* panels: raised instead of flat grey */
 [data-look="2"] .w-desc { box-shadow: var(--shadow-1); border-radius: 20px; }
 [data-look="2"] .w-desc.collapsed:hover { box-shadow: var(--shadow-2); }
 [data-look="2"] :is(#popup, .dlg) { border-radius: 18px; box-shadow: var(--shadow-2); }
-/* cards: titles a touch bolder, the picture lifts under the pointer */
 [data-look="2"] .card .thumb, [data-look="2"] .card .th { transition: transform .25s var(--e-out), box-shadow .25s; }
 [data-look="2"] .card:hover .thumb, [data-look="2"] .card:hover .th { transform: translateY(-2px); box-shadow: var(--shadow-2); }
 
-/* the player's menus: frosted glass, rounded rows, accent switches; they grow from the gear and each page slides in */
 [data-look="2"] :is(.ytp-menu, .ytp-ctx) { background: rgba(18, 20, 30, .72); -webkit-backdrop-filter: blur(22px) saturate(1.5); backdrop-filter: blur(22px) saturate(1.5);
   border-radius: 18px; padding: 6px; box-shadow: 0 12px 40px rgba(0, 0, 0, .45), inset 0 0 0 1px rgba(255, 255, 255, .08); text-shadow: none; }
 [data-look="2"] .ytp-menu { transform-origin: bottom right; }
@@ -1865,7 +1741,6 @@ html:not(.tv) .grow .gic { background: none; width: 26px; height: 26px; color: v
 [data-look="2"] .ytp-menu .tg i { left: 2px; top: 2px; width: 20px; height: 20px; background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, .35); transition: left .22s cubic-bezier(.3, 1.4, .5, 1); }
 [data-look="2"] .ytp-menu .tg.on i { left: 18px; }
 
-/* the sound panel (soundui.js) */
 .mf-tr { display: flex; gap: 8px; }
 .dlg.snd-dlg { max-width: 600px; }
 .snd .sx-row { padding: 12px 0; min-height: 52px; }
@@ -1889,11 +1764,9 @@ html:not(.tv) .grow .gic { background: none; width: 26px; height: 26px; color: v
 .snd-foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
 @media (max-width: 520px) { .snd .sx-range input { width: 130px; } .snd-band input { height: 110px; } }
 
-/* Hikari's warm palette and optional navigation. */
 :root { --hi-accent: #a1491f; }
 :root[data-theme="dark"] { --hi-accent: #ffbb80; }
 :root:not(.spatial), :root:not(.spatial)[data-look="2"] { --acc: var(--hi-accent); }
-/* everything that used the stock teal or blue follows the picked accent */
 :root:not(.spatial) { --acc-soft: color-mix(in srgb, var(--acc) 18%, transparent); --blue: var(--acc); }
 :root[data-theme="dark"]:not(.spatial) :is(.pill.blue, .snd-presets .chip.on) { color: #1a1a1a; }
 :root:not(.spatial) #toast button { color: var(--acc); }
@@ -1909,7 +1782,6 @@ html:not(.tv) .grow .gic { background: none; width: 26px; height: 26px; color: v
 .logo #region { display: none; }
 .no-subs [data-r="subs"], .no-subs #guide .g-subs, .no-notifications #bell { display: none !important; }
 
-/* Desktop navigation occupies its own column and overlays the watch page. */
 @media (min-width: 960px) {
   body.guide-open:not([data-route="watch"]) { padding-left: var(--guide); }
   body.guide-open .chips { left: var(--guide); }
@@ -1970,7 +1842,6 @@ html:not(.tv) .grow .gic { background: none; width: 26px; height: 26px; color: v
 .sx-list button:hover, .sx-list button:focus-visible { background: var(--hover); }
 .sx-index [hidden] { display: none !important; }
 
-/* Optional providers and navigation settings */
 #bnav a, #mguide a { min-width: 0; }
 #bnav a .ic { width: min(52px, 100%); }
 #mguide { overflow-y: auto; }

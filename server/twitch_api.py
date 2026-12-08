@@ -81,7 +81,6 @@ def browse(saved, query, game=""):
             rows = saved_live + _helix("streams", first=60)
             categories = _helix("games/top", first=12)
         streams = {row["user_login"]: row for row in rows}
-        # Helix allows 100 broadcaster IDs per request.
         rows = list(streams.values())
         safe = _safe_live(rows[:100]) + _safe_live(rows[100:])
         result["channels"] = [

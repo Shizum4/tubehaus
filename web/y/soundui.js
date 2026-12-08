@@ -1,5 +1,3 @@
-// The sound panel: loudness matching, the equalizer and the effects; from the music player also its speed,
-// the fade between songs and the sleep timer. Opened from the music player's full screen and from Settings.
 import { $, $$, icon, settings, toast } from "./util.js";
 import { dialog } from "./core.js";
 import { $t } from "./i18n.js";
@@ -11,9 +9,6 @@ const PRESET_NAMES = () => [["flat", $t("평탄")], ["bass", $t("저음 강화")
 const hz = (f) => (f >= 1000 ? f / 1000 + "k" : String(f));
 const db = (g) => (g > 0 ? "+" : "") + g;
 
-/**
- * music: { speed, setSpeed, pitch, setPitch, fade, setFade, sleep, setSleep, sleepLeft } from the music player
- */
 export function soundDialog(music = null) {
   const f = fx();
   const tog = (k, on, label, sub = "") => `<label class="sx-row"><span class="sx-tx"><b>${label}</b>${sub ? `<small>${sub}</small>` : ""}</span><input type="checkbox" class="sw" data-s="${k}" ${on ? "checked" : ""}></label>`;

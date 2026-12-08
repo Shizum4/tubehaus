@@ -1,7 +1,3 @@
-// yt-dlp's EJS solver (yt.solver.*.min.js beside this file, release 0.8.0, Unlicense) on YouTube's
-// player script, for tubehaus_server.py. Runs under deno or node:
-//   <runtime> solve.js <this dir> load  <pre.js>   stdin: the player script -> writes its preprocessed form, prints "ok"
-//   <runtime> solve.js <this dir> solve <pre.js>   stdin: [{"type":"n"|"sig","challenges":[...]}] -> prints the answers (JSON)
 const isDeno = typeof Deno !== 'undefined';
 const [dir, mode, pre] = isDeno ? Deno.args : process.argv.slice(2);
 const read = (p) => isDeno ? Deno.readTextFileSync(p) : require('fs').readFileSync(p, 'utf8');

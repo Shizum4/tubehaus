@@ -1,7 +1,5 @@
 name: Labeler
 
-# Labels pull requests by the files they touch (.github/labeler.yml).
-# pull_request_target so it can label PRs from forks; it never checks out their code.
 on:
   pull_request_target:
     types: [opened, synchronize, reopened]

@@ -1,4 +1,3 @@
-// The 2.0 home's top, as in the apps: a greeting for the time of day, then the videos left half-watched.
 import { el, esc, fmtTime, thumb, lib } from "./util.js";
 import { $t } from "./i18n.js";
 
@@ -7,7 +6,6 @@ function greeting() {
   return h < 5 ? $t("늦은 밤이에요") : h < 12 ? $t("좋은 아침이에요") : h < 18 ? $t("좋은 오후예요") : $t("좋은 저녁이에요");
 }
 
-/** put the greeting (and, under it, what was left half-watched) before `before`; returns no ids (the grid keeps all) */
 export function hero(before) {
   if (!before) return [];
   before.before(el(`<section class="h2"><div class="h2-hello"><h1>${greeting()}</h1><p>${$t("오늘 고른 영상이에요")}</p></div></section>`));
@@ -15,7 +13,6 @@ export function hero(before) {
   return [];
 }
 
-/** under the greeting: the videos left half-watched, each from where it stopped (as the apps' "Continue watching") */
 export async function continueRow(before) {
   if (!before) return;
   let items = [];

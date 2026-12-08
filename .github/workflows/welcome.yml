@@ -1,7 +1,5 @@
 name: Welcome
 
-# Says hello on a first-time contributor's first pull request.
-# pull_request_target only to be allowed to comment: nothing from the pull request is checked out or run.
 on:
   pull_request_target:
     types: [opened]

@@ -1,4 +1,3 @@
-// TubeHaus interface text: vi (Tiếng Việt). Key = the Korean original.
 export default {
  "평탄": "Phẳng",
  "저음 강화": "Tăng bass",

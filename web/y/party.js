@@ -1,6 +1,3 @@
-// Watch together: a room on this server that keeps everyone on the same video and moment. Open one from
-// the watch page (or join with its six-letter code / link); whoever plays, pauses, seeks or opens another
-// video moves everyone, and there is a short chat beside it. The server keeps rooms in memory only.
 import { $, esc, icon, api, local, toast, el } from "./util.js";
 import { player, navigate, popup, mi } from "./core.js";
 import { watchState as W } from "./watch.js";
@@ -23,7 +20,6 @@ async function myName() {
 const now = () => Date.now() / 1000 + P.skew;
 const shareUrl = () => `${location.origin}/watch?v=${encodeURIComponent(P.state?.v || W.id || "")}&party=${P.code}`;
 
-/** the button on the watch page: open a room, join one, or (in one) show it */
 export function partyMenu(anchor) {
   if (P.code) { panel(true); return; }
   popup(anchor, mi("new", "add", $t("같이 보기 방 만들기")) + mi("join", "link", $t("코드로 들어가기")), async (a) => {
@@ -53,8 +49,6 @@ async function join(code) {
   } catch (e) { toast(e.message); P.code = ""; keep(); }
 }
 
-/** just came in (or opened the room's video): follow the room, not the player's own autoplay or resume point,
- *  and say nothing to the others until it has caught up */
 function follow() {
   P.quiet = Date.now() + 5000;
   apply(P.state, true);
@@ -83,7 +77,6 @@ function copyLink() {
   navigator.clipboard?.writeText(shareUrl()).then(() => toast($t("링크를 복사했어요")), () => prompt($t("이 링크를 보내세요"), shareUrl()));
 }
 
-// ------------------------------------------------------------------ keeping in step
 async function poll() {
   if (P.polling) return;
   P.polling = true;
@@ -105,7 +98,6 @@ async function poll() {
   P.polling = false;
 }
 
-/** someone else moved: the same video, the same moment, playing or paused as they have it */
 function apply(st, first = false) {
   if (!st) return;
   if (st.v !== W.id) { if (P.going !== st.v) { P.going = st.v; navigate(`/watch?v=${st.v}&party=${P.code}`); } return; }
@@ -118,11 +110,9 @@ function apply(st, first = false) {
   if (!first && st.by) toast($t("{0}님이 {1}", st.by, st.playing ? $t("재생했어요") : $t("멈췄어요")), null, null, 1800);
 }
 
-/** what this player did, for the others (not what it did because of them) */
 function send() {
   if (!P.code || Date.now() - P.applying < 1200 || Date.now() < (P.quiet || 0) || !W.id) return;
   const v = player.video, st = P.state;
-  // already where the room is (a late echo of a change that came from the room): nothing to tell
   if (st && st.v === W.id && st.playing === !v.paused && Math.abs((v.currentTime || 0) - (st.t + (st.playing ? Math.max(0, now() - st.at) : 0))) < 1.5) return;
   api("/api/p/yt/party/update", { method: "POST", body: { code: P.code, me: P.me, v: W.id, t: v.currentTime || 0, playing: !v.paused }, quiet: true })
     .catch(() => { });
@@ -139,18 +129,15 @@ function bind() {
   v.addEventListener("seeked", soon);
 }
 
-/** the watch page opened a video: in a room, it is the room's video now (or it came from the room) */
 export function onWatch(id, code) {
   P.going = "";
   if (code && code !== P.code) { join(code.toUpperCase()); return; }
   if (!P.code) { const s = saved(); if (s && s.code) { join(s.code); return; } return; }
   panel(false);
   if (P.state && P.state.v === id) { follow(); return; }
-  // this one was opened here: everyone comes along (once it has started)
   setTimeout(send, 1500);
 }
 
-// ------------------------------------------------------------------ the panel
 function panel(open) {
   if (!P.code) return;
   if (!P.box) {
@@ -201,7 +188,6 @@ function paint() {
   shown = P.chat.length;
 }
 
-/** a reaction rises over the video (anyone's, this one's at once) */
 function float(e) {
   const host = $(".w-playerbox") || document.body;
   host.classList.add("py-fx-host");

@@ -21,7 +21,6 @@ def read_export(name, text):
 
     found = {}
     for key in groups.keys() & export.keys():
-        # Instagram exports timestamps and titles in either string_list_data or string_map_data.
         nodes = [(export[key], "", groups[key])]
         while nodes:
             node, title, group = nodes.pop()

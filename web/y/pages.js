@@ -1,4 +1,3 @@
-// List pages: home, search, channel, playlist, subscriptions, history, you, trending, settings
 import { $, $$, el, esc, icon, api, lib, settings, local, toast, fmtTime, fmtViews, ago, thumb, normVideo, pickThumb, localUrl, safeHtml, linkify, dropCache, PUBLIC, GUEST, localLibrary, IPHONE, IPAD, siteName, KEEP, kept, modeReady, SERVER_SETTINGS, ACCENTS } from "./util.js";
 import { state, card, metaLine, chAvatar, channelCard, playlistCard, norm, remember, known, fillProgress, infinite, avatar, subBtn, isSub, navigate, popup, mi, videoMenu, dialog, loadLib, setList, pageCleanup, renderGuideSubs } from "./core.js";
 import { SB_CATS } from "./player.js";
@@ -19,16 +18,13 @@ function append(box, list, kind, extra) {
   fillProgress(box);
 }
 
-// feed item (the server's digest of the RSS feeds) -> card object
 const feedNorm = (items) => remember(items.map((x) => normVideo({ ...x, authorThumb: state.lib.subs[x.authorId]?.thumb })));
 
-// ---------------------------------------------------------------- home
 const CHIPS = [
   ["all", $t("전체")], ["live", $t("실시간")], ["music", $t("음악")], ["news", $t("뉴스")], ["game", $t("게임")],
   ["sports", $t("스포츠")], ["learn", $t("학습")], ["fashion", $t("패션·뷰티")], ["movie", $t("영화")], ["cook", $t("요리")],
   ["recent", $t("최근에 업로드된 동영상")], ["watched", $t("감상한 동영상")],
 ];
-// chips that open YouTube's own topic page (the server reads it): its shelves, in YouTube's order
 const CHIP_TOPIC = { live: "live", music: "music", news: "news", game: "gaming", sports: "sports", learn: "learning", fashion: "fashion" };
 const CHIP_SEARCH = {
   live: { q: $t("라이브"), features: "live", sort: "relevance" },
@@ -42,7 +38,6 @@ const CHIP_SEARCH = {
 };
 
 export async function home(page, m, alive) {
-  // calm mode: the home screen is just your subscriptions, newest first
   const chip = settings.calm ? "recent" : new URLSearchParams(location.search).get("chip") || "all";
   page.innerHTML = `<div class="chips">${CHIPS.map(([k, l]) => `<a class="chip ${k === chip ? "on" : ""}" href="/?chip=${k}" data-nav>${l}</a>`).join("")}</div>
     <div data-ctx="home">${grid("home")}</div>`;
@@ -52,8 +47,6 @@ export async function home(page, m, alive) {
   if (chip === "all" && settings.resume) void continueWatching(box.parentElement, alive);
   let pool = [];
   let more = null;
-  // a topic: YouTube's shelves for it; when the region has none (News in some countries) or the
-  // server can't reach YouTube, the search or trending list below as before
   if (CHIP_TOPIC[chip] && await topicShelves(box, CHIP_TOPIC[chip], alive)) return;
   if (chip === "all") {
     pool = await homeMix();
@@ -80,7 +73,6 @@ export async function home(page, m, alive) {
       : empty("info", $t("영상이 없어요"));
     return;
   }
-  // render a bit more on every scroll instead of everything at once
   let i = 0;
   const step = () => { const part = pool.slice(i, i + 24); i += 24; append(box, part, "grid", ""); return i < pool.length; };
   step();
@@ -107,7 +99,6 @@ async function continueWatching(feed, alive) {
     feed.before(section);
     fillProgress(section);
   } catch {
-    // The main feed remains available when history is offline.
   }
 }
 
@@ -119,11 +110,10 @@ export async function topicShelves(box, key, alive) {
     const items = s.items || [];
     const vids = norm(items.filter((x) => x.type === "video"));
     const byId = new Map(vids.map((v) => [v.id, v]));
-    // keep YouTube's order of videos and playlists
     return { title: s.title, list: items.map((x) => (x.type === "playlist" ? { pl: x } : byId.get(x.videoId))).filter(Boolean) };
   }).filter((s) => s.list.length);
   if (!shelves.length) return false;
-  const SHOW = 8;   // two rows of a wide window; the rest behind "N more"
+  const SHOW = 8;
   const cardOf = (x) => (x.pl ? playlistCard(x.pl) : card(x, x.short ? "short" : "grid"));
   const wrap = el(`<div class="topic"></div>`);
   wrap.innerHTML = shelves.map((s, i) => {
@@ -157,7 +147,6 @@ async function homeMix() {
   const watched = new Set();
   const histItems = hist.status === "fulfilled" ? hist.value.items : [];
   histItems.forEach((h) => watched.add(h.id));
-  // related videos of recently watched ones = recommendations to your taste
   const rel = (await Promise.allSettled(histItems.slice(0, 3).map((h) => api(`/api/v1/videos/${h.id}`, { ttl: 1800000 }))))
     .filter((r) => r.status === "fulfilled").map((r) => norm(r.value.recommendedVideos || []));
   const feedItems = feed.status === "fulfilled" ? feedNorm(feed.value.items.filter((x) => !x.short)) : [];
@@ -172,7 +161,6 @@ async function homeMix() {
   while (added) {
     added = false;
     for (const p of pools) {
-      // mix: two from the subscription feed, then one of the rest
       for (let k = 0; k < (p === pools[0] ? 2 : 1); k++) {
         const v = p.shift();
         if (!v) break;
@@ -199,7 +187,6 @@ async function homeMix() {
   return out;
 }
 
-// ---------------------------------------------------------------- search
 const FILTERS = {
   date: [$t("업로드 날짜"), [["", $t("전체")], ["hour", $t("지난 1시간")], ["today", $t("오늘")], ["week", $t("이번 주")], ["month", $t("이번 달")], ["year", $t("올해")]]],
   type: [$t("구분"), [["all", $t("전체")], ["video", $t("동영상")], ["channel", $t("채널")], ["playlist", $t("재생목록")], ["movie", $t("영화")]]],
@@ -216,13 +203,12 @@ export async function search(page, m, alive) {
   const f = { date: sp.get("date") || "", type: sp.get("type") || "all", duration: sp.get("duration") || "", features: (sp.get("features") || "").split(",").filter(Boolean), sort: sp.get("sort") || "relevance", min_views: viewLimit(sp.get("min_views")), max_views: viewLimit(sp.get("max_views")) };
   if (!FILTERS.sort[1].some(([v]) => v === f.sort)) f.sort = "relevance";
   const ranged = f.min_views !== "" || f.max_views !== "";
-  // fewest views / oldest first and the view range are worked out here over the loaded results: videos only
   const localMode = ranged || LOCAL_SORTS.has(f.sort);
   if (localMode) f.type = "video";
   const query = (nf) => {
     const u = new URLSearchParams({ search_query: q });
     for (const [k, v] of Object.entries(nf)) { const s = Array.isArray(v) ? v.join(",") : v; if (s !== "" && !(k === "type" && s === "all") && !(k === "sort" && s === "relevance")) u.set(k, s); }
-    u.set("filters", "1");                           // the filter panel stays open after a pick
+    u.set("filters", "1");
     return "/results?" + u;
   };
   const open = sp.get("filters") === "1";
@@ -235,7 +221,7 @@ export async function search(page, m, alive) {
     const nf = { ...f, features: [...f.features] };
     if (k === "features") nf.features = on ? nf.features.filter((x) => x !== v) : [...nf.features, v];
     else nf[k] = on && v && k !== "type" && k !== "sort" ? "" : v;
-    if (k === "type" && !["all", "video"].includes(v)) {          // channels and playlists have no view counts
+    if (k === "type" && !["all", "video"].includes(v)) {
       nf.min_views = nf.max_views = "";
       if (LOCAL_SORTS.has(nf.sort)) nf.sort = "relevance";
     }
@@ -282,11 +268,10 @@ export async function search(page, m, alive) {
   if (!alive()) return;
   box.innerHTML = "";
   if (localMode) {
-    // the order changes as more results come in, so the list is drawn again each time and grows by a button
     const loaded = [], seen = new Set();
     const render = (items) => {
       for (const x of items) if (x.videoId && !seen.has(x.videoId)) { seen.add(x.videoId); loaded.push(x); }
-      const done = !items.length;                     // an empty page ends the search; no matches doesn't
+      const done = !items.length;
       const hits = refineSearch(loaded, f);
       box.innerHTML = "";
       if (hits.length) draw(hits);
@@ -311,16 +296,13 @@ export async function search(page, m, alive) {
     draw(first);
     infinite(box, async () => { const r = await api(url(++pg), { ttl: 120000 }); if (!alive()) return false; draw(r); return r.length > 0; });
   }
-  // search history (this device)
   const h = local.get("sh", []).filter((x) => x !== q);
   h.unshift(q);
   local.set("sh", h.slice(0, 30));
 }
 
-// ---------------------------------------------------------------- channel
 const ucidCache = new Map();
 async function resolveChannel(path) {
-  // /channel/UC.., /@handle, /c/name, /user/name → UC id
   const m = path.match(/^\/channel\/(UC[\w-]{22})/);
   if (m) return m[1];
   const key = (path.match(/^\/(@[^/]+|c\/[^/]+|user\/[^/]+)/) || [path])[0];
@@ -411,7 +393,6 @@ export async function channel(page, m, alive) {
     if (!g.children.length) body.innerHTML = empty("search", $t("검색결과가 없어요"));
     return;
   }
-  // videos | shorts | streams
   const sort = sp.get("sort") || "newest";
   body.innerHTML = (tab !== "shorts" ? `<div class="chips small">${[["newest", $t("최신순")], ["popular", $t("인기순")], ["oldest", $t("날짜순")]].map(([k, l]) =>
     `<a class="chip ${k === sort ? "on" : ""}" href="${base}/${tab}?sort=${k}" data-nav>${l}</a>`).join("")}</div>` : "") + `<div class="vgrid ${tab === "shorts" ? "shorts-grid" : ""}"></div>`;
@@ -432,9 +413,7 @@ export async function channel(page, m, alive) {
 }
 const fmtSubCount = (n) => (n == null ? "?" : fmtShort(+n));
 
-// ---------------------------------------------------------------- playlist
 export async function loadPlaylist(id) {
-  // WL / LL / my playlists (HP…) / YouTube playlists (PL…, RD… mixes)
   if (id === "WL" || id === "LL") {
     await state.libReady;
     const items = id === "WL" ? state.lib.wl : state.lib.likes;
@@ -454,7 +433,6 @@ export async function loadPlaylist(id) {
   }
   const p = await api(`/api/v1/playlists/${id}`, { ttl: 600000 });
   let videos = p.videos || [];
-  // long playlists: load the next pages too (up to 5)
   for (let pg = 2; videos.length < (p.videoCount || 0) && pg <= 5; pg++) {
     const more = await api(`/api/v1/playlists/${id}?page=${pg}`, { ttl: 600000 }).catch(() => null);
     if (!more || !more.videos?.length) break;
@@ -525,7 +503,6 @@ export async function playlist(page, m, alive) {
   });
 }
 
-// ---------------------------------------------------------------- subscriptions
 export async function subscriptions(page, m, alive) {
   await state.libReady;
   const subs = Object.entries(state.lib.subs);
@@ -589,9 +566,7 @@ export async function channelsMgr(page) {
   };
   draw();
 }
-// Your data is never stuck here: export everything, import from other apps
 export function exportDialog() {
-  // public instance: the library lives in this browser, so send it along and let the server only convert it
   const f = (fmt, label, desc) => PUBLIC
     ? `<button class="exp-row" data-fmt="${fmt}"><b>${label}</b><span>${desc}</span></button>`
     : `<a class="exp-row" href="/api/p/yt/export?format=${fmt}" download><b>${label}</b><span>${desc}</span></a>`;
@@ -610,11 +585,8 @@ export function exportDialog() {
     document.body.append(a); a.click(); a.remove();
   }));
 }
-// Takeout's watch-history.html can be hundreds of MB, more than a request may carry: only the cells that
-// name a video are sent (the newest 20000, all the server keeps), the rest of the page is markup
 function slimTakeout(text) {
   if (text.length >= 8e6 && /^\s*\[/.test(text)) {
-    // watch-history.json: the newest 20000 entries (Takeout lists newest first)
     try { const a = JSON.parse(text); if (Array.isArray(a) && a[0] && "titleUrl" in a[0]) return JSON.stringify(a.slice(0, 20000)); } catch { }
     return text;
   }
@@ -633,7 +605,6 @@ function slimTakeout(text) {
   return out.length ? "<html><body>" + out.join(" ") + "</body></html>" : text;
 }
 export async function importFile(file) { return importFiles(file ? [file] : []); }
-// several at once: Takeout gives one CSV per playlist
 export async function importFiles(files) {
   files = [...(files || [])];
   if (!files.length) return false;
@@ -653,7 +624,6 @@ export async function importFiles(files) {
   toast($t("가져왔어요: 구독 {0}개, 재생목록 {1}개, 시청 기록 {2}개", sum.subs, sum.playlists, sum.hist));
   return true;
 }
-// ---------------------------------------------------------------- history
 export async function history(page, m, alive) {
   page.innerHTML = `<div class="histpage"><div class="hist-main" data-ctx="hist"><h2>${$t("시청 기록")}</h2><div class="results"></div></div>
     <aside class="hist-side"><form class="hs">${icon("search")}<input placeholder="${$t("시청 기록 검색")}"></form>
@@ -693,7 +663,6 @@ export async function history(page, m, alive) {
 
 }
 
-// ---------------------------------------------------------------- you (library)
 export async function you(page, m, alive) {
   await state.libReady;
   const [h, kp] = await Promise.all([lib("hist?n=20", { ttl: 15000 }).catch(() => ({ items: [] })), kept()]);
@@ -701,7 +670,6 @@ export async function you(page, m, alive) {
   const keptList = Object.values(kp).map(keptVideo);
   const L = state.lib;
   const pls = Object.entries(L.playlists).sort((a, b) => (b[1].updated || 0) - (a[1].updated || 0));
-  // a row of the grey box: the icon in a circle, the name, a line under it, an arrow
   const row = (ic, title, sub, href) => `<a class="grow" href="${href}" data-nav><span class="gic">${icon(ic)}</span><span class="gtx"><b>${title}</b>${sub ? `<small>${esc(sub)}</small>` : ""}</span>${icon("right")}</a>`;
   const shelf = (title, href, list, kind = "grid") => `<section class="you-sec"><div class="you-h"><h3>${title}</h3>${href ? `<a class="pill ghost" href="${href}" data-nav>${$t("모두 보기")}</a>` : ""}</div>
     <div class="hrow">${list.length ? list.map((v) => card(v, kind)).join("") : `<p class='sub'>${$t("아직 없어요")}</p>`}</div></section>`;
@@ -726,9 +694,7 @@ export async function you(page, m, alive) {
   </div>`;
   fillProgress(page);
 }
-// a video kept on the server (#126), as a card shows it
 const keptVideo = (x) => normVideo({ videoId: x.id, title: x.title, author: x.author, authorId: x.authorId, lengthSeconds: x.len });
-// the videos kept on the server (#126): they play from the server's file on every device; deleting frees the space
 export async function saved(page, m, alive) {
   const r = await api("/api/p/yt/saved", { quiet: true }).catch(() => ({ items: [], used: 0, max: 0 }));
   if (!alive()) return;
@@ -766,7 +732,6 @@ export async function playlists(page) {
   };
 }
 
-// ---------------------------------------------------------------- trending (explore)
 export async function trending(page, m, alive) {
   const type = new URLSearchParams(location.search).get("type") || "";
   const tabs = [["", $t("지금 뜨는 실시간")], ["gaming", $t("게임")], ["music", $t("음악")], ["news", $t("뉴스")]];
@@ -786,7 +751,6 @@ export function hashtag(page, m) {
   navigate(`/results?search_query=${encodeURIComponent("#" + decodeURIComponent(m[1]))}`, { replace: true });
 }
 
-// ---------------------------------------------------------------- settings
 function youtubeAccountSettings(page) {
   const actions = $(".youtube-account-actions", page);
   if (!actions) return;
@@ -897,8 +861,6 @@ export function settingsPage(page) {
   const S = settings;
   const sub = (t) => (t ? `<small>${t}</small>` : "");
   const sel = (k, opts) => `<span class="sx-sel"><select data-k="${k}">${opts.map(([v, l]) => `<option value="${v}" ${String(S[k]) === String(v) ? "selected" : ""}>${l}</option>`).join("")}</select>${icon("down", "sm")}</span>`;
-  // a short list of choices, side by side
-  // the buffer slider's stops (seconds; 0 = automatic) and their labels
   const BUF_STOPS = [0, 10, 20, 30, 60, 90, 120, 180, 300];
   const bufLabel = (s) => !s ? $t("자동") : s < 60 ? $t("{0}초", s) : $t("{0}분", s / 60);
   const seg = (k, opts) => `<div class="sx-seg" role="radiogroup">${opts.map(([v, l, ic]) => `<label><input type="radio" name="sx-${k}" data-k="${k}" value="${v}" ${String(S[k]) === String(v) ? "checked" : ""}><span>${ic ? icon(ic, "sm") : ""}${l}</span></label>`).join("")}</div>`;
@@ -1030,7 +992,7 @@ export function settingsPage(page) {
     if (k === "rememberSpeed" && S.rememberSpeed) S.speed = +sessionStorage.getItem("yt.speed") || 1;
     if (k === "sponsor") $(".sx-cats", page).classList.toggle("off", !t.checked);
     if (k === "theme") page.querySelectorAll(".sx-systh").forEach((r) => r.classList.toggle("off", S.theme !== "system"));
-    if (k === "lang" || k === "calm") return location.reload();     // the whole interface changes
+    if (k === "lang" || k === "calm") return location.reload();
     toast($t("저장됨"));
   });
   $(".unhide", page).onclick = () => {
@@ -1069,7 +1031,6 @@ export function settingsPage(page) {
     }
     void refreshBridge();
   }
-  // signed-in account on an instance that requires one
   api("/api/p/auth/me", { quiet: true }).then((d) => {
     if (!d?.accounts || !d.user) return;
     const r = el(`<div class="sx-row sx-acct"><span class="sx-tx"><b>${esc($t("{0} 으로 로그인했어요", d.user))}</b></span><button class="pill ghost chpw">${$t("비밀번호 바꾸기")}</button><button class="pill ghost logout">${$t("로그아웃")}</button></div>`);
@@ -1078,7 +1039,6 @@ export function settingsPage(page) {
       await api("/api/p/auth/logout", { method: "POST", body: {} }).catch(() => { });
       location.href = "/login";
     };
-    // a new password signs every other device out (the server bumps the session generation)
     $(".chpw", r).onclick = () => {
       if ($(".pwform", page)) return $(".pwform input[name=old]", page).focus();
       const f = el(`<form class="pwform" autocomplete="on">

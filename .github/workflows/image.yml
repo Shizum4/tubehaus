@@ -1,7 +1,5 @@
 name: Image
 
-# Builds the TubeHaus container (server + WARP + yt-dlp + whisper.cpp) for amd64 and arm64
-# on native runners and publishes it as ghcr.io/<owner>/tubehaus.
 on:
   release:
     types: [published]

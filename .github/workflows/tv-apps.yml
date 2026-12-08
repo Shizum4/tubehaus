@@ -1,9 +1,5 @@
 name: TV apps
 
-# Small Samsung (Tizen) and LG (webOS) apps that open your TubeHaus server (tv-apps/).
-# webOS: a ready .ipk, installed with the webOS developer tools on a TV in Developer Mode.
-# Tizen: a .wgt must be signed with a certificate made for your own TV in Tizen Studio, so the
-# project is attached as a zip to build and install from there (see tv-apps/README.md).
 on:
   push:
     branches: [main]
@@ -17,7 +13,6 @@ permissions:
 
 jobs:
   tv:
-    # server releases (v1.5.0); app releases are app-v*
     if: github.event_name != 'release' || startsWith(github.event.release.tag_name, 'v')
     runs-on: ubuntu-latest
     steps:

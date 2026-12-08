@@ -1,12 +1,3 @@
-// Package manager files for one app release, from its checksums:
-//   node scripts/packaging.mjs 1.0.5
-// reads SHA256SUMS-desktop.txt of app-v1.0.5 on GitHub and rewrites
-//   Casks/tubehaus.rb                 Homebrew (macOS):  brew tap biolend83/tubehaus https://github.com/biolend83/tubehaus
-//   bucket/tubehaus.json              Scoop (Windows):   scoop bucket add tubehaus https://github.com/biolend83/tubehaus
-//   packaging/winget/...              winget manifests, to send to microsoft/winget-pkgs
-//   packaging/chocolatey/...          Chocolatey package, to push to community.chocolatey.org
-//   packaging/aur/PKGBUILD, .SRCINFO  Arch Linux (AUR) package tubehaus-bin
-// Run after the release's desktop files are attached (the README's download links are bumped then too).
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -36,7 +27,6 @@ function write(rel, text) {
 }
 const DESC = "Private YouTube client with no Google account, no ads and no tracking";
 
-// ------------------------------------------------------------------ Homebrew
 write("Casks/tubehaus.rb", `# brew tap biolend83/tubehaus https://github.com/biolend83/tubehaus
 # brew trust biolend83/tubehaus
 # brew install --cask tubehaus
@@ -79,7 +69,6 @@ cask "tubehaus" do
 end
 `);
 
-// ------------------------------------------------------------------ Scoop
 write("bucket/tubehaus.json", JSON.stringify({
   version: v,
   description: DESC,
@@ -101,7 +90,6 @@ write("bucket/tubehaus.json", JSON.stringify({
   },
 }, null, 4) + "\n");
 
-// ------------------------------------------------------------------ winget
 const wg = `packaging/winget/manifests/b/biolend83/TubeHaus/${v}`;
 fs.rmSync(path.join(root, "packaging/winget/manifests"), { recursive: true, force: true });
 write(`${wg}/biolend83.TubeHaus.yaml`, `# yaml-language-server: $schema=https://aka.ms/winget-manifest.version.1.9.0.schema.json
@@ -152,8 +140,6 @@ ManifestType: defaultLocale
 ManifestVersion: 1.9.0
 `);
 
-// ------------------------------------------------------------------ Chocolatey
-// choco pack packaging/chocolatey/tubehaus.nuspec, then choco push with an API key from community.chocolatey.org
 const x = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 write("packaging/chocolatey/tubehaus.nuspec", `<?xml version="1.0" encoding="utf-8"?>
 <package xmlns="http://schemas.microsoft.com/packaging/2015/06/nuspec.xsd">
@@ -191,7 +177,6 @@ Install-ChocolateyPackage -PackageName 'tubehaus' -FileType 'msi' \`
   -SilentArgs '/qn /norestart' -ValidExitCodes @(0, 3010, 1641)
 `);
 
-// ------------------------------------------------------------------ AUR (tubehaus-bin)
 const pkgbuild = `# Maintainer: biolend83 <258010694+biolend83@users.noreply.github.com>
 pkgname=tubehaus-bin
 pkgver=${v}

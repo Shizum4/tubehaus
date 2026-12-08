@@ -1,8 +1,7 @@
-# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
 language: en-US
 
 reviews:
-  profile: chill                 # fewer nitpicks; contributors are often first-timers
+  profile: chill
   request_changes_workflow: false
   high_level_summary: true
   poem: false
@@ -12,7 +11,7 @@ reviews:
     enabled: true
     drafts: false
   path_filters:
-    - "!web/y/lib/**"            # vendored Shaka Player
+    - "!web/y/lib/**"
     - "!**/*.png"
     - "!**/*.jpg"
   path_instructions:

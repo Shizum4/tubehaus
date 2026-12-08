@@ -1,4 +1,3 @@
-// TubeHaus interface text: zh. Key = the Korean original.
 export default {
  "평탄": "平直",
  "저음 강화": "低音增强",

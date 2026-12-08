@@ -1,6 +1,4 @@
 <!doctype html>
-<!-- TubeHaus for Samsung (Tizen) and LG (webOS) TVs: remembers your server's address and opens it.
-     The TubeHaus web app turns on its TV mode by itself on these TVs (remote arrows, OK, Back, media keys). -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -40,8 +38,6 @@
     return v;
   }
   function open(v) {
-    // only a web address: the scheme is one of two fixed words and the rest is escaped, so a saved
-    // or typed "javascript:..." can never run here
     var m = /^(https?):\/\/([^\s\/?#]+)([^\s]*)$/i.exec(v || "");
     if (!m) return;
     try { localStorage.setItem(KEY, v); } catch (e) { }
@@ -55,20 +51,17 @@
   }
   go.addEventListener("click", submit);
   addr.addEventListener("keydown", function (e) { if (e.keyCode === 13) { e.preventDefault(); submit(); } });
-  // remote arrows: between the box and the button
   document.addEventListener("keydown", function (e) {
     if (timer) { clearTimeout(timer); timer = null; msg.textContent = ko ? "주소를 바꾸고 열기를 누르세요" : "Change the address, then press Open"; }
     if (e.keyCode === 40 && document.activeElement === addr) { e.preventDefault(); go.focus(); }
     else if (e.keyCode === 38 && document.activeElement === go) { e.preventDefault(); addr.focus(); }
     else if (e.keyCode === 10009 || e.keyCode === 461) {
-      // Back on this screen closes the app
       try { window.tizen.application.getCurrentApplication().exit(); } catch (x) { try { window.close(); } catch (y) { } }
     }
   });
 
   if (saved) {
     addr.value = saved;
-    // opens by itself; any key in the next 3 seconds stays here to change the address
     msg.textContent = ko ? "잠시 후 열려요 · 주소를 바꾸려면 아무 버튼이나 누르세요" : "Opening in a moment · press any button to change the address";
     go.focus();
     timer = setTimeout(function () { open(saved); }, 3000);

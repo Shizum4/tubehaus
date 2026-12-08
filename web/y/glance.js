@@ -1,6 +1,3 @@
-// "This video at a glance" under the video, as in the apps: made in this browser from the captions (nothing
-// is sent anywhere). The words the video keeps coming back to, the moments that say the most (a click jumps
-// there) and a search for any word said in it. Plain counting, no AI model.
 import { $, esc, icon, fmtTime } from "./util.js";
 import { player } from "./core.js";
 import { capText } from "./player.js";
@@ -53,8 +50,6 @@ export function analyze(cues, len) {
   const picked = [];
   for (const [w] of scored) { if (picked.length >= k) break; if (picked.every((p) => Math.abs(p.s - w.s) >= gap)) picked.push(w); }
   const moments = picked.sort((a, b) => a.s - b.s).map((w) => ({ s: w.s, text: w.text.length > 160 ? w.text.slice(0, 157).trimEnd() + "…" : w.text }));
-  // chapters for a long video that has none: about one every four minutes, each starting at the longest
-  // pause near its place, named by the words said most in it
   const chapters = [];
   if (total >= 360 && n >= 20) {
     const parts = Math.max(3, Math.min(8, Math.floor(total / 240)));
@@ -80,10 +75,9 @@ export function analyze(cues, len) {
   return { keywords, moments, chapters: chapters.length >= 3 ? chapters : [] };
 }
 
-/** the card, put into `box` once the captions have come */
 export async function glance(box, info) {
   let list = [];
-  for (let i = 0; i < 12 && box?.isConnected; i++) {   // the player lists the captions a moment after it starts
+  for (let i = 0; i < 12 && box?.isConnected; i++) {
     list = player.captionList().filter((c) => !c.liveCc && !c.poll);
     if (list.length) break;
     await new Promise((ok) => setTimeout(ok, 700));
@@ -96,7 +90,6 @@ export async function glance(box, info) {
   const a = analyze(cues, info.lengthSeconds || 0);
   if (!a || (!a.moments.length && !a.keywords.length)) return;
   const seek = (s) => { player.seek(s); if (player.video.paused) player.video.play().catch(() => { }); };
-  // no chapters of its own: the seek bar shows the ones made here
   const made = a.chapters.length && !player.chapters.length && player.info?.videoId === info.videoId;
   if (made) { player.chapters = a.chapters; player.drawSegs(); }
   box.innerHTML = `<section class="glance">

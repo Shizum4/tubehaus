@@ -81,7 +81,7 @@ export async function savedTwitchLinks(box) {
       box.insertAdjacentHTML("beforeend", '<p class="provider-form">' +
         saved.filter(channelId).map((id) => external(twitchUrl(id), esc(id))).join("") + '</p>');
     }
-  } catch { /* The Live page has its own connection status. */ }
+  } catch {  }
 }
 
 function twitchFrame(channel, chat = false) {
