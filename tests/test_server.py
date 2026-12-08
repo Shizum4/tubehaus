@@ -204,6 +204,38 @@ class Library(unittest.TestCase):
         self.assertEqual([x["id"] for x in ts.ytlib_query("/api/p/yt/hist", {})["items"]], ["bbbbbbbbbbb"])
 
 
+    def test_groups_merge_replace_and_download_args(self):
+        a, b = "UC" + "a" * 22, "UC" + "b" * 22
+        ts.ytlib_post("/api/p/yt/groups", {"groups": [{"name": "News", "channels": [a, "junk"]}]})
+        ts.ytlib_post("/api/p/yt/groups", {"merge": True, "groups": [{"name": "News", "channels": [b, a]}]})
+        self.assertEqual(ts.ytlib_get()["groups"], [{"name": "News", "channels": [a, b]}])
+        ts.ytlib_post("/api/p/yt/groups", {"groups": []})
+        self.assertEqual(ts.ytlib_get()["groups"], [])
+        self.assertEqual(ts.ytlib_post("/api/p/yt/groups", {})[0], 400)
+        d = {"groups": [{"name": "../x", "channels": [a, b]}], "subs": {a: {}}, "hist": [{"id": "seenseenaaa"}]}
+        feed = {a: [{"id": "freshvideo1", "published": 100}, {"id": "seenseenaaa", "published": 100},
+                    {"id": "oldoldoldol", "published": 1}]}
+        args = ts.group_dl_args("../x", "new", d, feed, 100 + 7 * 86400)
+        self.assertEqual(args[args.index("--") + 1:], ["https://www.youtube.com/watch?v=freshvideo1"])
+        self.assertTrue(os.path.normpath(args[args.index("-o") + 1]).startswith(ts.GROUP_DIR + os.sep))
+        self.assertEqual(ts.group_dl_args("../x", "all", d, feed, 0)[-1], "https://www.youtube.com/channel/%s/videos" % a)
+        self.assertEqual(ts.group_dl_args("nope", "all", d, feed, 0), [])
+
+    def test_phone_listener_waits_for_its_address(self):
+        import socket
+        import threading
+        with socket.socket() as taken:
+            taken.bind(("127.0.0.1", 0))
+            taken.listen()
+            port, up = taken.getsockname()[1], threading.Event()
+            box = []
+            threading.Thread(target=ts.serve_phone, args=("127.0.0.1", "private", port, 0.05,
+                             lambda server: (box.append(server), up.set())), daemon=True).start()
+            self.assertFalse(up.wait(0.2))
+        self.assertTrue(up.wait(3))
+        box[0].shutdown()
+        box[0].server_close()
+
     def test_music_state(self):
         song = {"id": "aaaaaaaaaaa", "title": "Song", "artist": "Band", "len": 200}
         self.assertEqual(ts.ytlib_post("/api/p/yt/mstate", {"k": "recent", "item": song})[0], 200)

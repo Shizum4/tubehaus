@@ -1612,11 +1612,94 @@ def _hikari_profile(body):
     return {"name": name.strip(), "avatar": avatar}
 
 
+def _groups(raw):
+    out = {}
+    for g in raw if isinstance(raw, list) else []:
+        name = str(g.get("name") or "").strip()[:60] if isinstance(g, dict) else ""
+        if name:
+            out.setdefault(name, {}).update(dict.fromkeys(
+                c for c in g.get("channels") or [] if isinstance(c, str) and UCID.fullmatch(c)))
+    return [{"name": n, "channels": list(c)} for n, c in list(out.items())[:200]]
+
+
+GROUP_DIR = env("HT_GROUP_DIR", os.path.expanduser("~/Videos/Hikari"))
+group_dl = {"proc": None, "name": "", "done": 0, "total": 0, "failed": 0}
+group_dl_lock = threading.Lock()
+
+
+def group_dl_state():
+    proc = group_dl["proc"]
+    return {"running": bool(proc and proc.poll() is None), "name": group_dl["name"], "done": group_dl["done"],
+            "total": group_dl["total"], "failed": group_dl["failed"], "dir": GROUP_DIR}
+
+
+def group_dl_args(name, mode, d, items, now):
+    """yt-dlp arguments for a group: "all" is every upload of its channels, "new" the unwatched ones
+    of the last 7 days that the subscription feed already knows"""
+    group = next((g for g in d.get("groups") or [] if g["name"] == name), None)
+    chans = [c for c in group["channels"] if c in d["subs"]] if group else []
+    if mode == "all":
+        urls = ["https://www.youtube.com/channel/%s/videos" % c for c in chans]
+    else:
+        seen = {h["id"] for h in d["hist"]}
+        urls = ["https://www.youtube.com/watch?v=" + e["id"] for c in chans for e in items.get(c, [])
+                if e["id"] not in seen and not e.get("short") and e.get("published", 0) >= now - 7 * 86400]
+    if not urls:
+        return []
+    folder = re.sub(r'[\\/:*?"<>|%\x00-\x1f]+', " ", name).strip(" .") or "Group"
+    args = [YTDLP, "--ignore-errors", "--no-progress", "--newline", "--windows-filenames",
+            "-f", "bv*[height<=?1080]+ba/b[height<=?1080]", "--match-filter", "!is_live",
+            "--download-archive", os.path.join(GROUP_DIR, folder, ".downloaded"),
+            "-o", os.path.join(GROUP_DIR, folder, "%(channel)s", "%(title).150B [%(id)s].%(ext)s")]
+    if YT_PROXY:
+        args += ["--proxy", "http://" + YT_PROXY]
+    return args + ["--"] + urls
+
+
+def _group_dl_watch(proc):
+    for line in proc.stdout:
+        item = re.match(r"\[download\] Downloading item (\d+) of (\d+)", line)
+        if item:
+            group_dl["done"], group_dl["total"] = int(item.group(1)), int(item.group(2))
+        elif line.startswith("ERROR:"):
+            group_dl["failed"] += 1
+            log("group-dl", line.strip()[:160], every=30)
+    proc.wait()
+
+
+def group_dl_post(b):
+    with group_dl_lock:
+        proc = group_dl["proc"]
+        running = bool(proc and proc.poll() is None)
+        if b.get("stop"):
+            if running:
+                proc.terminate()
+            return 200, {"ok": True}
+        if running:
+            return 409, {"error": "A group download is already running"}
+        with yt_lock:
+            d = _yt_load()
+        name = str(b.get("name") or "")
+        args = group_dl_args(name, str(b.get("mode") or "new"), d, yt_feed["items"], time.time())
+        if not args:
+            return 404, {"error": "No videos to download in this group"}
+        os.makedirs(GROUP_DIR, exist_ok=True)
+        if os.statvfs(GROUP_DIR).f_bavail * os.statvfs(GROUP_DIR).f_frsize < 10e9:
+            return 507, {"error": "Not enough disk space on the server"}
+        try:
+            proc = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
+        except OSError:
+            return 502, {"error": "yt-dlp is not installed on this PC"}
+        group_dl.update(proc=proc, name=name, done=0, total=0, failed=0)
+        threading.Thread(target=_group_dl_watch, args=(proc,), daemon=True).start()
+    return 200, group_dl_state()
+
+
 def ytlib_get():
     with yt_lock:
         d = _yt_load()
     return {"subs": d["subs"], "wl": d["wl"], "likes": d["likes"], "dislikes": d["dislikes"],
-            "profile": d.get("profile"),
+            "profile": d.get("profile"), "groups": d.get("groups") or [],
             "historyRevision": _hikari_history_revision(d["hist"]),
             "playlists": {k: _pl_summary(v) for k, v in d["playlists"].items()}}
 
@@ -1632,6 +1715,11 @@ def ytlib_post(path, b):
             except ValueError as exc:
                 return 400, {"error": str(exc)}
             res["profile"] = d["profile"]
+        elif path.endswith("/yt/groups"):
+            if not isinstance(b.get("groups"), list):
+                return 400, {"error": "bad groups"}
+            d["groups"] = _groups((d.get("groups") or [] if b.get("merge") else []) + b["groups"])
+            res["groups"] = d["groups"]
         elif path.endswith("/yt/mstate"):
             if not music_state_post(d, b):
                 return 400, {"error": "bad music item"}
@@ -1776,7 +1864,7 @@ def ytlib_export(fmt, d=None):
             d = _yt_load()
     else:
         d = {k: d.get(k) or ({} if k in ("subs", "pos", "playlists") else []) for k in
-             ("subs", "hist", "pos", "wl", "likes", "dislikes", "playlists")}
+             ("subs", "hist", "pos", "wl", "likes", "dislikes", "playlists", "groups")}
     day = time.strftime("%Y-%m-%d")
     if fmt == "invidious":
         body = {"subscriptions": list(d["subs"]), "watch_history": [h["id"] for h in d["hist"]], "preferences": {},
@@ -1969,6 +2057,7 @@ def ytlib_parse_import(text, name=""):
                                      "items": [m for m in (meta(x) for x in p.get("items") or []) if m]})
         out["pos"] = {k: v for k, v in (data.get("pos") or {}).items()
                       if VID.fullmatch(k) and isinstance(v, list) and len(v) == 3}
+        out["groups"] = _groups(data.get("groups"))
         out["shorts"] = data.get("shorts") if isinstance(data.get("shorts"), dict) else None
         return out
     if isinstance(data, dict) and isinstance(data.get("subscriptions"), list):
@@ -2085,6 +2174,8 @@ def ytlib_import(b):
             ids = {x["id"] for x in d[lst]}
             d[lst] = (d[lst] + [m for m in p[lst] if m["id"] not in ids])[:5000]
         d["dislikes"] = list(dict.fromkeys(d["dislikes"] + p["dislikes"]))
+        if p.get("groups"):
+            d["groups"] = _groups((d.get("groups") or []) + p["groups"])
         for k, v in p["pos"].items():
             if k not in d["pos"] or d["pos"][k][2] < v[2]:
                 d["pos"][k] = v
@@ -8255,6 +8346,8 @@ class H(BaseHTTPRequestHandler):
         if "/yt/" in p and "/api/p/" in p:
             if p.endswith("/yt/lib"):
                 return self.send(200, ytlib_get())
+            if p.endswith("/yt/groups/download"):
+                return self.send(200, group_dl_state())
             d = ytlib_query(p, self.qs())
             return self.send(404 if d.get("error") else 200, d)
         if "/hls/" in p:
@@ -8464,6 +8557,10 @@ class H(BaseHTTPRequestHandler):
             return self.send(*party_update(body))
         if p.endswith("/yt/dl"):
             return self.send(*ytdl_start(body))
+        if p.endswith("/yt/groups/download"):
+            if not _music_bridge_local(self.client_address[0], self.headers):
+                return self.send(403, {"error": "Start group downloads on the Hikari PC"})
+            return self.send(*group_dl_post(body))
         if p.endswith("/yt/saved/del"):
             return self.send(*saved_del(body))
         if p.endswith("/yt/import"):
@@ -8972,6 +9069,25 @@ class Server(ThreadingHTTPServer):
                 self.slots.release()
 
 
+def serve_phone(addr, peer, port=None, wait=10, ready=None):
+    failed = False
+    while True:
+        try:
+            phone = Server((addr, BIND[1] if port is None else port), H)
+            break
+        except OSError as ex:
+            if not failed:
+                log("start", "Phone listener on %s waiting: %s" % (addr, ex), every=0)
+            failed = True
+            time.sleep(wait)
+    phone.allowed_peer = peer
+    if failed:
+        log("start", "Phone listener on %s is up" % addr, every=0)
+    if ready:
+        ready(phone)
+    phone.serve_forever()
+
+
 if __name__ == "__main__":
     import sys
     if "--doctor" in sys.argv:
@@ -8986,16 +9102,8 @@ if __name__ == "__main__":
     threading.Thread(target=stats_loop, daemon=True).start()
     log("start", "TubeHaus server on %s:%d, built-in YouTube engine%s" % (BIND[0], BIND[1], ", through " + YT_PROXY if YT_PROXY else ""), every=0)
     with Server(BIND, H) as local:
-        tail_bind = env("HIKARI_TAIL_BIND", "")
         tail_peer = env("HIKARI_TAIL_PEER", "")
-        for addr in (a.strip() for a in tail_bind.split(",") if tail_peer):
-            if not addr:
-                continue
-            try:
-                phone = Server((addr, BIND[1]), H)
-            except OSError as ex:
-                log("start", "Phone listener on %s unavailable: %s" % (addr, ex), every=0)
-            else:
-                phone.allowed_peer = tail_peer
-                threading.Thread(target=phone.serve_forever, name="phone-sync " + addr, daemon=True).start()
+        for addr in (a.strip() for a in env("HIKARI_TAIL_BIND", "").split(",") if tail_peer):
+            if addr:
+                threading.Thread(target=serve_phone, args=(addr, tail_peer), name="phone-sync " + addr, daemon=True).start()
         local.serve_forever()
