@@ -30,6 +30,7 @@ class ServerSync(
     private val onReconnect: () -> Unit,
     private val afterSync: () -> Unit,
 ) {
+    internal val nearby = PeerLibrarySync(store, scope)
     val problem = MutableStateFlow<String?>(null)
     val syncedAt = MutableStateFlow(0L)
 

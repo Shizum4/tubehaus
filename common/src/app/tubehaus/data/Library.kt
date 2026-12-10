@@ -116,6 +116,8 @@ data class Settings(
     val serverUser: String = "",
     val serverPass: String = "",
     val serverToken: String = "",
+    val peerCode: String = "",
+    val peerAddresses: String = "",
     val checkUpdates: Boolean = true,
     val textScale: Float = 1f,
     val motion: String = "system",

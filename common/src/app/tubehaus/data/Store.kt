@@ -109,6 +109,7 @@ data class HomeSnapshot(val profile: String = "", val videos: List<Video> = empt
 class Store(dir: Path) {
     private val scope = CoroutineScope(SupervisorJob() + Sys.IO)
     val lib = JsonFile(dir / "library.json", Library.serializer(), Library(), scope)
+    internal val peerLibrary = JsonFile(dir / "peer-library.json", kotlinx.serialization.serializer<PeerLibrary>(), emptyMap(), scope)
     val taste = JsonFile(dir / "taste.json", Taste.serializer(), Taste(), scope)
     val settings = JsonFile(dir / "settings.json", Settings.serializer(), Settings(), scope)
     val profiles = JsonFile(dir / "profiles.json", MapSerializer(String.serializer(), Taste.serializer()), emptyMap(), scope)
@@ -119,7 +120,7 @@ class Store(dir: Path) {
     val homeSnapshot = JsonFile(dir / "home-feed.json", HomeSnapshot.serializer(), HomeSnapshot(), scope)
     val people = JsonFile(dir / "people.json", People.serializer(), People(), scope)
     private val base = dir
-    private val own get() = listOf(lib to "library.json", taste to "taste.json", settings to "settings.json", profiles to "profiles.json",
+    private val own get() = listOf(lib to "library.json", peerLibrary to "peer-library.json", taste to "taste.json", settings to "settings.json", profiles to "profiles.json",
         queue to "sync-queue.json", stats to "stats.json", music to "music.json", homeSnapshot to "home-feed.json")
     private fun folder(id: String) = base / "people" / id
 
@@ -162,7 +163,7 @@ class Store(dir: Path) {
     var onVideoLike: ((Video, Boolean) -> Boolean)? = null
 
     fun flush() {
-        lib.flushNow(); taste.flushNow(); settings.flushNow(); profiles.flushNow(); queue.flushNow(); avatars.flushNow()
+        lib.flushNow(); peerLibrary.flushNow(); taste.flushNow(); settings.flushNow(); profiles.flushNow(); queue.flushNow(); avatars.flushNow()
         stats.flushNow(); music.flushNow(); homeSnapshot.flushNow()
     }
 
