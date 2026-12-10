@@ -5,6 +5,8 @@ import app.tubehaus.engine.Fallback
 import app.tubehaus.engine.YouTube
 import app.tubehaus.cast.Lan as NearLan
 import android.os.Build
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
@@ -67,6 +69,9 @@ val Context.tube: TubeApp get() = applicationContext as TubeApp
 private const val RELEASE_KEY_SHA256 = "2d827d6ab148e56e3b45d6b84ec6e7cf8e36a4c6bb90babbb994f2fb7dfea595"
 
 class AndroidPlatform(private val app: Application) : Platform {
+    @Composable
+    override fun playerStatusBarInsets(): WindowInsets = WindowInsets.statusBarsIgnoringVisibility
+
     private val musicAccount by lazy { PhoneYouTubeAccount(app) }
     override val youtubeAccountSettings: @androidx.compose.runtime.Composable (app.tubehaus.ui.AppState) -> Unit =
         { state -> PhoneYouTubeSettings(state, musicAccount) }

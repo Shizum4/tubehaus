@@ -10,6 +10,10 @@ import app.tubehaus.engine.Sys
 import okio.Path
 
 interface Platform {
+    @androidx.compose.runtime.Composable
+    fun playerStatusBarInsets(): androidx.compose.foundation.layout.WindowInsets =
+        androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0)
+
     val appVersion: String get() = VERSION
     val name: String
     val dataDir: Path

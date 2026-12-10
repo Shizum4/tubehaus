@@ -74,7 +74,6 @@ import app.tubehaus.rec.Learn
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -83,7 +82,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -220,7 +218,7 @@ private fun Controls(app: AppState, fullscreen: Boolean, sideGestures: Boolean) 
         return
     }
     val touch = app.platform.touch
-    val statusBarInsets = WindowInsets.statusBarsIgnoringVisibility
+    val statusBarInsets = app.platform.playerStatusBarInsets()
     val player = app.player
     val st by player.state.collectAsState()
     var shown by remember { mutableStateOf(true) }
