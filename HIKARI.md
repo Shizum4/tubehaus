@@ -13,6 +13,23 @@ Hikari is a personal video library with a Kotlin and Compose Android app and a d
 - Open the playback queue from Library, the player, or a video menu. Changes to the playback queue are local to the phone.
 - If the desktop stream fails, Hikari can show the official YouTube player and offer a link to the video. The embedded player uses YouTube’s own controls.
 
+## Direct library sync in the native apps
+
+In the native Android or desktop app, open **Settings → Your data → Direct
+library sync**. Generate a pairing code and enter it on the intended profile
+on each device. If this device is currently connected to the Hikari server,
+disconnect from it first.
+
+Paired devices on the same network discover and sync with each other while
+the apps are running. They exchange subscriptions, groups, watch history and
+positions, watch-later items, likes, dislikes and playlists. Each device keeps
+its own downloads. If discovery is unavailable, enter an address the other
+device can reach, such as a private mesh address. Direct sync uses TCP and UDP
+port 18796. Both devices need to be reachable at the same time.
+
+The desktop website and TV clients still use the Hikari server. The existing
+Hikari Connect playback controls use their configured server.
+
 ## Running and updating
 
 `systemctl --user status hikari` shows the desktop service state. Data is under `~/.local/state/hikari`. The unit is in `deploy/hikari.service`.
